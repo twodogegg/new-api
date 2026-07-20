@@ -16,73 +16,76 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Settings, Zap, BarChart3 } from 'lucide-react'
+import { BarChart3, Settings, Zap } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
-import { AnimateInView } from '@/components/animate-in-view'
+import { useGsapReveal } from '@/hooks/use-gsap-reveal'
 
 export function HowItWorks() {
   const { t } = useTranslation()
+  const sectionRef = useGsapReveal<HTMLElement>()
 
   const steps = [
     {
-      num: '1',
-      title: t('Configure'),
+      title: t('Declare the policy'),
       desc: t(
-        'Add your API keys, set up channels and configure access permissions'
+        'Set the model rules, fallback order, budgets, and access boundary.'
       ),
       icon: <Settings className='size-6' strokeWidth={1.5} />,
     },
     {
-      num: '2',
-      title: t('Connect'),
-      desc: t(
-        'Connect through OpenAI, Claude, Gemini, and other compatible API routes'
-      ),
+      title: t('Open one contract'),
+      desc: t('Point your product at one stable endpoint and keep shipping.'),
       icon: <Zap className='size-6' strokeWidth={1.5} />,
     },
     {
-      num: '3',
-      title: t('Monitor'),
-      desc: t('Track usage, costs and performance with real-time analytics'),
+      title: t('Watch the signal'),
+      desc: t(
+        'See latency, spend, and provider health before they become incidents.'
+      ),
       icon: <BarChart3 className='size-6' strokeWidth={1.5} />,
     },
   ]
 
   return (
-    <section className='border-border/40 relative z-10 border-t px-6 py-24 md:py-32'>
-      <div className='mx-auto max-w-6xl'>
-        <AnimateInView className='mb-16 text-center md:mb-20'>
-          <p className='text-muted-foreground mb-3 text-xs font-medium tracking-widest uppercase'>
-            {t('How It Works')}
-          </p>
-          <h2 className='text-2xl font-bold tracking-tight md:text-3xl'>
-            {t('Three steps to get started')}
+    <section
+      ref={sectionRef}
+      className='relative z-10 border-t border-white/10 bg-[#050507] px-6 py-24 text-white md:py-32'
+    >
+      <div className='mx-auto grid max-w-6xl gap-12 lg:grid-cols-[0.8fr_1.2fr] lg:gap-20'>
+        <div data-gsap-reveal className='max-w-md'>
+          <h2 className='text-4xl leading-[0.95] font-semibold tracking-[-0.055em] md:text-6xl'>
+            {t('From intent to signal in three moves.')}
           </h2>
-        </AnimateInView>
+          <p className='mt-5 text-base leading-relaxed text-white/50'>
+            {t('Make the infrastructure legible to the people who operate it.')}
+          </p>
+        </div>
 
-        <div className='grid gap-8 md:grid-cols-3 md:gap-12'>
-          {steps.map((step, i) => (
-            <AnimateInView
-              key={step.num}
-              delay={i * 150}
-              animation='fade-up'
-              className='relative flex flex-col items-center text-center'
-            >
-              <div className='relative mb-6'>
-                <div className='text-muted-foreground border-border/50 bg-muted/30 flex size-16 items-center justify-center rounded-2xl border transition-colors'>
+        <div className='relative'>
+          <div
+            aria-hidden='true'
+            className='absolute top-7 bottom-7 left-5 w-px bg-white/15'
+          />
+          <div className='space-y-8'>
+            {steps.map((step) => (
+              <div
+                key={step.title}
+                data-gsap-reveal
+                className='relative grid grid-cols-[42px_minmax(0,1fr)] gap-5'
+              >
+                <div className='z-10 flex size-10 items-center justify-center border border-[#d8ff3e]/50 bg-[#d8ff3e] text-black'>
                   {step.icon}
                 </div>
-                <div className='bg-foreground text-background absolute -top-2 -right-2 flex size-6 items-center justify-center rounded-full text-xs font-bold'>
-                  {step.num}
+                <div className='border border-white/15 bg-white/[0.035] p-5'>
+                  <h3 className='text-base font-semibold'>{step.title}</h3>
+                  <p className='mt-2 max-w-xl text-sm leading-relaxed text-white/45'>
+                    {step.desc}
+                  </p>
                 </div>
               </div>
-              <h3 className='mb-2 text-base font-semibold'>{step.title}</h3>
-              <p className='text-muted-foreground max-w-[240px] text-sm leading-relaxed'>
-                {step.desc}
-              </p>
-            </AnimateInView>
-          ))}
+            ))}
+          </div>
         </div>
       </div>
     </section>

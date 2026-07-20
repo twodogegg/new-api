@@ -16,7 +16,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useRef, useEffect, useCallback } from 'react'
+import { gsap } from 'gsap'
+import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 
 interface CounterProps {
@@ -32,40 +33,42 @@ function Counter(props: CounterProps) {
   const ref = useRef<HTMLSpanElement>(null)
   const startedRef = useRef(false)
 
-  const formatValue = useCallback(
-    (v: number) =>
-      decimals > 0 ? v.toFixed(decimals) : Math.round(v).toLocaleString(),
-    [decimals]
-  )
-
-  const animate = useCallback(() => {
-    const el = ref.current
-    if (!el) return
-    const start = performance.now()
-    const step = (now: number) => {
-      const progress = Math.min((now - start) / duration, 1)
-      const eased = 1 - Math.pow(1 - progress, 3)
-      el.textContent = `${prefix}${formatValue(eased * end)}${suffix}`
-      if (progress < 1) requestAnimationFrame(step)
-    }
-    requestAnimationFrame(step)
-  }, [end, duration, prefix, suffix, formatValue])
-
   useEffect(() => {
     const el = ref.current
     if (!el) return
-
-    const mq = window.matchMedia('(prefers-reduced-motion: reduce)')
-    if (mq.matches) {
-      el.textContent = `${prefix}${formatValue(end)}${suffix}`
-      return
-    }
+    const media = gsap.matchMedia()
 
     const observer = new IntersectionObserver(
       ([entry]) => {
         if (entry.isIntersecting && !startedRef.current) {
           startedRef.current = true
-          animate()
+          media.add(
+            {
+              motion: '(prefers-reduced-motion: no-preference)',
+              reduced: '(prefers-reduced-motion: reduce)',
+            },
+            (context) => {
+              const value = { current: 0 }
+              const formatValue = (number: number) =>
+                decimals > 0
+                  ? number.toFixed(decimals)
+                  : Math.round(number).toLocaleString()
+
+              if (context.conditions?.reduced) {
+                el.textContent = `${prefix}${formatValue(end)}${suffix}`
+                return
+              }
+
+              gsap.to(value, {
+                current: end,
+                duration: duration / 1000,
+                ease: 'power3.out',
+                onUpdate: () => {
+                  el.textContent = `${prefix}${formatValue(value.current)}${suffix}`
+                },
+              })
+            }
+          )
           observer.unobserve(el)
         }
       },
@@ -73,8 +76,11 @@ function Counter(props: CounterProps) {
     )
 
     observer.observe(el)
-    return () => observer.disconnect()
-  }, [animate, end, prefix, suffix, formatValue])
+    return () => {
+      observer.disconnect()
+      media.revert()
+    }
+  }, [decimals, duration, end, prefix, suffix])
 
   return (
     <span ref={ref} className='tabular-nums'>
@@ -105,18 +111,22 @@ export function Stats(_props: StatsProps) {
   ]
 
   return (
-    <div className='border-border/40 bg-muted/10 relative z-10 border-y'>
-      <div className='mx-auto max-w-6xl px-6 py-10 md:py-12'>
+    <div className='relative z-10 border-y border-white/10 bg-[#050507] text-white'>
+      <div className='mx-auto grid max-w-[1400px] gap-8 px-6 py-10 md:grid-cols-[220px_minmax(0,1fr)] md:px-8 md:py-14'>
+        <div className='flex items-start gap-3 text-xs font-semibold tracking-[0.18em] text-white/40 uppercase'>
+          <span className='mt-1 size-2 bg-[#d8ff3e]' />
+          {t('Overview')}
+        </div>
         <div className='grid grid-cols-2 gap-8 md:grid-cols-4 md:gap-12'>
           {stats.map((s) => (
             <div
               key={s.label}
-              className='flex flex-col items-center text-center'
+              className='flex flex-col items-start border-l border-white/15 pl-4 text-left'
             >
-              <span className='text-2xl font-bold tracking-tight md:text-3xl'>
+              <span className='text-3xl font-bold tracking-[-0.06em] md:text-5xl'>
                 <Counter end={s.end} suffix={s.suffix} decimals={s.decimals} />
               </span>
-              <span className='text-muted-foreground mt-1.5 text-xs'>
+              <span className='mt-2 text-xs leading-relaxed text-white/40'>
                 {s.label}
               </span>
             </div>
