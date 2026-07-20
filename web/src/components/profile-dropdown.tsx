@@ -36,11 +36,12 @@ import { useIsSidebarModuleVisible } from '@/hooks/use-sidebar-config'
 import { useUserDisplay } from '@/hooks/use-user-display'
 import { getUserAvatarFallback, getUserAvatarStyle } from '@/lib/avatar'
 import { ROLE } from '@/lib/roles'
+import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
 
 const avatarFallbackClassName = 'font-semibold text-white'
 
-export function ProfileDropdown() {
+export function ProfileDropdown(props: { variant?: 'default' | 'public' }) {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const [open, setOpen] = useDialogState()
@@ -70,7 +71,15 @@ export function ProfileDropdown() {
             </AvatarFallback>
           </Avatar>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align='end' sideOffset={8} className='w-56'>
+        <DropdownMenuContent
+          align='end'
+          sideOffset={8}
+          className={cn(
+            'w-56',
+            props.variant === 'public' &&
+              'rounded-none border border-white/15 bg-[#0b0b0d] p-1.5 text-white shadow-[0_24px_70px_-28px_rgba(0,0,0,0.95)] ring-0 [&_[data-slot=dropdown-menu-item]]:rounded-none [&_[data-slot=dropdown-menu-item]]:px-2.5 [&_[data-slot=dropdown-menu-item]]:py-2 [&_[data-slot=dropdown-menu-item]]:text-white/75 [&_[data-slot=dropdown-menu-item]]:focus:bg-[#d8ff3e] [&_[data-slot=dropdown-menu-item]]:focus:text-black [&_[data-slot=dropdown-menu-separator]]:bg-white/12'
+          )}
+        >
           <div className='flex items-center gap-2 px-1.5 py-1.5'>
             <Avatar className='size-8'>
               <AvatarFallback
@@ -81,17 +90,39 @@ export function ProfileDropdown() {
               </AvatarFallback>
             </Avatar>
             <div className='flex flex-1 flex-col gap-0.5 overflow-hidden'>
-              <p className='text-foreground truncate text-sm font-medium'>
+              <p
+                className={cn(
+                  'text-foreground truncate text-sm font-medium',
+                  props.variant === 'public' && 'text-white'
+                )}
+              >
                 {displayName}
               </p>
               <div className='flex items-center gap-1.5'>
-                <span className='text-muted-foreground text-xs'>
+                <span
+                  className={cn(
+                    'text-muted-foreground text-xs',
+                    props.variant === 'public' && 'text-white/45'
+                  )}
+                >
                   {roleLabel}
                 </span>
                 {user?.group && (
                   <>
-                    <span className='text-muted-foreground text-xs'>·</span>
-                    <span className='text-muted-foreground truncate text-xs'>
+                    <span
+                      className={cn(
+                        'text-muted-foreground text-xs',
+                        props.variant === 'public' && 'text-white/30'
+                      )}
+                    >
+                      ·
+                    </span>
+                    <span
+                      className={cn(
+                        'text-muted-foreground truncate text-xs',
+                        props.variant === 'public' && 'text-white/45'
+                      )}
+                    >
                       {String(user.group)}
                     </span>
                   </>
