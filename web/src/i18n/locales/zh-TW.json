@@ -2029,7 +2029,7 @@
     "footer.columns.related.links.oneApi": "One API",
     "footer.columns.related.title": "相關項目",
     "footer.defaultCopyright": "版權所有。",
-    "footer.new\u0061pi.projectAttributionSuffix": "版權所有，由項目貢獻者設計與開發。",
+    "footer.newapi.projectAttributionSuffix": "版權所有，由項目貢獻者設計與開發。",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "對於 2025 年 5 月 10 日之後新增的渠道，在部署時無需從模型名稱中移除 \".\"",
     "For private deployments, format: https://fastgpt.run/api/openapi": "對於私有部署，格式為：https://fastgpt.run/api/openapi",
     "Force a syntactically valid JSON response": "強制返回語法合法的 JSON",
@@ -5214,6 +5214,17 @@
     "Zero retention": "零數據保留",
     "Zhipu": "智譜",
     "Zhipu V4": "智譜 V4",
-    "Zoom": "縮放"
+    "Zoom": "縮放",
+    "Charge a flat price per image by size tier (1K / 2K / 4K) and optional quality (low / medium / high). Request pixel sizes such as 1024x1024 are auto-classified into these tiers. Leave a cell empty to fall back: size×quality → size-only → default → built-in price.": "按尺寸檔位（1K / 2K / 4K）與可選質量（低 / 中 / 高）對每張圖片收取固定費用。請求中的像素尺寸（如 1024x1024）會自動歸類到這些檔位。單元格留空則按回退順序：尺寸×質量 → 僅尺寸 → 預設 → 內建價格。",
+    "Size-only fallback (no quality)": "僅尺寸回退價（無質量）",
+    "Used when the request omits quality, or when the matching size×quality cell is empty.": "在請求未指定質量，或對應的尺寸×質量格子為空時使用。",
+    "Optional. Fill only the tiers you need. Empty cells use the fallbacks above.": "可選。只需填寫需要的檔位；空格使用上方回退價。",
+    "Size × quality": "尺寸 × 質量",
+    "size only": "僅尺寸",
+    "Size": "尺寸",
+    "Low": "低",
+    "Medium": "中",
+    "High": "高",
+    "Price matrix (size × quality)": "價格矩陣（尺寸 × 質量）"
   }
 }

@@ -147,6 +147,17 @@ func ImageHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *type
 		logContent = append(logContent, fmt.Sprintf("生成数量 %d", imageN))
 	}
 
+	if c.GetBool("image_per_size_billing") {
+		sizeTier := c.GetString("image_size_tier")
+		qualityTier := c.GetString("image_quality_tier")
+		tierKey := c.GetString("image_price_tier_key")
+		logContent = append(logContent, fmt.Sprintf("分辨率档位 %s", sizeTier))
+		logContent = append(logContent, fmt.Sprintf("画质 %s", qualityTier))
+		if tierKey != "" {
+			logContent = append(logContent, fmt.Sprintf("价格档位 %s", tierKey))
+		}
+	}
+
 	service.PostTextConsumeQuota(c, info, usage.(*dto.Usage), logContent)
 	return nil
 }
