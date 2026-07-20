@@ -2031,7 +2031,7 @@
     "footer.columns.related.links.oneApi": "One API",
     "footer.columns.related.title": "Projets liés",
     "footer.defaultCopyright": "Tous droits réservés.",
-    "footer.new\u0061pi.projectAttributionSuffix": "Tous droits réservés. Conçu et développé par les contributeurs du projet.",
+    "footer.newapi.projectAttributionSuffix": "Tous droits réservés. Conçu et développé par les contributeurs du projet.",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "Pour les canaux ajoutés après le 10 mai 2025, pas besoin de supprimer \".\" des noms de modèles lors du déploiement",
     "For private deployments, format: https://fastgpt.run/api/openapi": "Pour les déploiements privés, format : https://fastgpt.run/api/openapi",
     "Force a syntactically valid JSON response": "Imposer une réponse JSON syntaxiquement valide",
@@ -3486,7 +3486,7 @@
     "Price estimation": "Estimation du prix",
     "Price estimation description": "Après avoir configuré le type de matériel, l'emplacement de déploiement, le nombre de réplicas, etc., le prix sera calculé automatiquement.",
     "Price ID": "ID du prix",
-    "Price matrix (size × quality)": "Matrice de prix (taille × qualite)",
+    "Price matrix (size × quality)": "Matrice de prix (taille × qualité)",
     "Price mode (USD per 1M tokens)": "Mode de tarification (USD par 1M de jetons)",
     "Price summary": "Résumé des prix",
     "price_xxx": "price_xxx",
@@ -5198,6 +5198,16 @@
     "Zero retention": "Aucune rétention",
     "Zhipu": "Zhipu",
     "Zhipu V4": "Zhipu V4",
-    "Zoom": "Zoom"
+    "Zoom": "Zoom",
+    "Charge a flat price per image by size tier (1K / 2K / 4K) and optional quality (low / medium / high). Request pixel sizes such as 1024x1024 are auto-classified into these tiers. Leave a cell empty to fall back: size×quality → size-only → default → built-in price.": "Facturez un prix fixe par image selon le palier de taille (1K / 2K / 4K) et la qualité optionnelle (basse / moyenne / haute). Les tailles en pixels (ex. 1024x1024) sont classées automatiquement. Laissez une cellule vide pour le repli : taille×qualité → taille seule → défaut → prix intégré.",
+    "Size-only fallback (no quality)": "Repli taille seule (sans qualité)",
+    "Used when the request omits quality, or when the matching size×quality cell is empty.": "Utilisé lorsque la requête omet la qualité, ou lorsque la cellule taille×qualité correspondante est vide.",
+    "Optional. Fill only the tiers you need. Empty cells use the fallbacks above.": "Optionnel. Remplissez uniquement les paliers nécessaires. Les cellules vides utilisent les replis ci-dessus.",
+    "Size × quality": "Taille × qualité",
+    "size only": "taille seule",
+    "Size": "Taille",
+    "Low": "Basse",
+    "Medium": "Moyenne",
+    "High": "Haute"
   }
 }

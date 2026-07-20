@@ -2031,7 +2031,7 @@
     "footer.columns.related.links.oneApi": "Один API",
     "footer.columns.related.title": "Связанные проекты",
     "footer.defaultCopyright": "Все права защищены.",
-    "footer.new\u0061pi.projectAttributionSuffix": "Все права защищены. Разработано участниками проекта.",
+    "footer.newapi.projectAttributionSuffix": "Все права защищены. Разработано участниками проекта.",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "Для каналов, добавленных после 10 мая 2025 г., не нужно удалять \".\" из имён моделей при развёртывании",
     "For private deployments, format: https://fastgpt.run/api/openapi": "Для частных развертываний, формат: https://fastgpt.run/api/openapi",
     "Force a syntactically valid JSON response": "Принудительно возвращать синтаксически корректный JSON",
@@ -5198,6 +5198,16 @@
     "Zero retention": "Без хранения данных",
     "Zhipu": "Zhipu",
     "Zhipu V4": "Zhipu V4",
-    "Zoom": "Zoom"
+    "Zoom": "Zoom",
+    "Charge a flat price per image by size tier (1K / 2K / 4K) and optional quality (low / medium / high). Request pixel sizes such as 1024x1024 are auto-classified into these tiers. Leave a cell empty to fall back: size×quality → size-only → default → built-in price.": "Фиксированная цена за изображение по уровню размера (1K / 2K / 4K) и опциональному качеству (низкое / среднее / высокое). Пиксельные размеры вроде 1024x1024 автоматически относятся к этим уровням. Пустая ячейка использует запасной порядок: размер×качество → только размер → по умолчанию → встроенная цена.",
+    "Size-only fallback (no quality)": "Запасной тариф только по размеру (без качества)",
+    "Used when the request omits quality, or when the matching size×quality cell is empty.": "Используется, если в запросе нет качества или соответствующая ячейка размер×качество пуста.",
+    "Optional. Fill only the tiers you need. Empty cells use the fallbacks above.": "Необязательно. Заполните только нужные уровни. Пустые ячейки используют запасные цены выше.",
+    "Size × quality": "Размер × качество",
+    "size only": "только размер",
+    "Size": "Размер",
+    "Low": "Низкое",
+    "Medium": "Среднее",
+    "High": "Высокое"
   }
 }

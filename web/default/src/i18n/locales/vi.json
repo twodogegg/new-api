@@ -2031,7 +2031,7 @@
     "footer.columns.related.links.oneApi": "One API",
     "footer.columns.related.title": "Các Dự Án Liên Quan",
     "footer.defaultCopyright": "Bản quyền được bảo lưu.",
-    "footer.new\u0061pi.projectAttributionSuffix": "Bản quyền được bảo lưu. Được thiết kế và phát triển bởi các cộng tác viên dự án.",
+    "footer.newapi.projectAttributionSuffix": "Bản quyền được bảo lưu. Được thiết kế và phát triển bởi các cộng tác viên dự án.",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "Đối với các kênh được thêm sau ngày 10 tháng 5 năm 2025, không cần loại bỏ \".\" khỏi tên mô hình trong quá trình triển khai",
     "For private deployments, format: https://fastgpt.run/api/openapi": "Đối với các triển khai riêng tư, định dạng: https://fastgpt.run/api/openapi",
     "Force a syntactically valid JSON response": "Buộc phản hồi JSON hợp lệ về cú pháp",
@@ -5198,6 +5198,16 @@
     "Zero retention": "Không lưu dữ liệu",
     "Zhipu": "Zhipu",
     "Zhipu V4": "Zhipu V4",
-    "Zoom": "Zoom"
+    "Zoom": "Zoom",
+    "Charge a flat price per image by size tier (1K / 2K / 4K) and optional quality (low / medium / high). Request pixel sizes such as 1024x1024 are auto-classified into these tiers. Leave a cell empty to fall back: size×quality → size-only → default → built-in price.": "Tính giá cố định mỗi ảnh theo bậc kích thước (1K / 2K / 4K) và chất lượng tùy chọn (thấp / trung bình / cao). Kích thước pixel như 1024x1024 được tự phân loại. Ô trống sẽ fallback: kích thước×chất lượng → chỉ kích thước → mặc định → giá tích hợp.",
+    "Size-only fallback (no quality)": "Giá dự phòng chỉ theo kích thước (không chất lượng)",
+    "Used when the request omits quality, or when the matching size×quality cell is empty.": "Dùng khi request không có quality, hoặc ô kích thước×chất lượng tương ứng trống.",
+    "Optional. Fill only the tiers you need. Empty cells use the fallbacks above.": "Tùy chọn. Chỉ điền các bậc cần dùng. Ô trống dùng giá fallback phía trên.",
+    "Size × quality": "Kích thước × chất lượng",
+    "size only": "chỉ kích thước",
+    "Size": "Kích thước",
+    "Low": "Thấp",
+    "Medium": "Trung bình",
+    "High": "Cao"
   }
 }

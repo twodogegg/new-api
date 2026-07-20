@@ -2031,7 +2031,7 @@
     "footer.columns.related.links.oneApi": "1つのAPI",
     "footer.columns.related.title": "関連プロジェクト",
     "footer.defaultCopyright": "すべての権利を留保します。",
-    "footer.new\u0061pi.projectAttributionSuffix": "すべての権利を留保します。プロジェクトコントリビューターにより設計・開発されています。",
+    "footer.newapi.projectAttributionSuffix": "すべての権利を留保します。プロジェクトコントリビューターにより設計・開発されています。",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "2025 年 5 月 10 日以降に追加されたチャネルの場合、デプロイ時にモデル名から「.」を削除する必要はありません",
     "For private deployments, format: https://fastgpt.run/api/openapi": "プライベートデプロイメントの場合、形式: https://fastgpt.run/api/openapi",
     "Force a syntactically valid JSON response": "構文的に有効な JSON 応答を強制",
@@ -3486,7 +3486,7 @@
     "Price estimation": "料金見積もり",
     "Price estimation description": "ハードウェアタイプ、デプロイ場所、レプリカ数などを設定すると、料金が自動的に計算されます。",
     "Price ID": "価格 ID",
-    "Price matrix (size × quality)": "料金マトリクス（サイズ × 品質）",
+    "Price matrix (size × quality)": "価格マトリクス（サイズ × 品質）",
     "Price mode (USD per 1M tokens)": "価格モード (100万トークンあたりのUSD)",
     "Price summary": "価格概要",
     "price_xxx": "price_xxx",
@@ -5198,6 +5198,16 @@
     "Zero retention": "データ保持なし",
     "Zhipu": "Zhipu",
     "Zhipu V4": "Zhipu V 4",
-    "Zoom": "ズーム"
+    "Zoom": "ズーム",
+    "Charge a flat price per image by size tier (1K / 2K / 4K) and optional quality (low / medium / high). Request pixel sizes such as 1024x1024 are auto-classified into these tiers. Leave a cell empty to fall back: size×quality → size-only → default → built-in price.": "サイズ階層（1K / 2K / 4K）と任意の品質（低 / 中 / 高）に基づき、画像1枚あたりの固定料金を課金します。1024x1024 などのピクセル指定は自動で階層に分類されます。空欄はフォールバック順：サイズ×品質 → サイズのみ → 既定 → 組み込み価格。",
+    "Size-only fallback (no quality)": "サイズのみのフォールバック（品質なし）",
+    "Used when the request omits quality, or when the matching size×quality cell is empty.": "リクエストに品質がない場合、または対応するサイズ×品質セルが空のときに使用されます。",
+    "Optional. Fill only the tiers you need. Empty cells use the fallbacks above.": "任意です。必要な階層だけ入力してください。空セルは上記フォールバックを使います。",
+    "Size × quality": "サイズ × 品質",
+    "size only": "サイズのみ",
+    "Size": "サイズ",
+    "Low": "低",
+    "Medium": "中",
+    "High": "高"
   }
 }

@@ -64,16 +64,26 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { cn } from '@/lib/utils'
 
 import {
+  EMPTY_IMAGE_MATRIX_PRICES,
   EMPTY_LANE_ENABLED,
   EMPTY_LANE_PRICES,
+  IMAGE_QUALITY_TIERS,
+  IMAGE_SIZE_TIERS,
   buildPreviewRows,
   createInitialLaneState,
   createModelPricingSchema,
   hasValue,
+  imageMatrixCellKey,
   laneConfigs,
   numericDraftRegex,
+  parseImagePriceMatrixJson,
   ratioFieldByLane,
+  serializeImagePriceMatrix,
   toNumberOrNull,
+  type ImageMatrixPriceKey,
+  type ImageMatrixPrices,
+  type ImageQualityTierKey,
+  type ImageSizeTierKey,
   type LaneKey,
   type ModelPricingFormValues,
   type ModelRatioData,
@@ -162,7 +172,8 @@ export const ModelPricingEditorPanel = forwardRef<
   const [price1k, setPrice1k] = useState('')
   const [price2k, setPrice2k] = useState('')
   const [price4k, setPrice4k] = useState('')
-  const [priceMatrixJson, setPriceMatrixJson] = useState('')
+  const [imageMatrixPrices, setImageMatrixPrices] =
+    useState<ImageMatrixPrices>({ ...EMPTY_IMAGE_MATRIX_PRICES })
   const [videoPrices, setVideoPrices] = useState<Record<string, string>>({})
   const [videoDefaultSeconds, setVideoDefaultSeconds] = useState('5')
   const isEditMode = !!editData
@@ -210,7 +221,9 @@ export const ModelPricingEditorPanel = forwardRef<
       setPrice1k(editData.price1k || '')
       setPrice2k(editData.price2k || '')
       setPrice4k(editData.price4k || '')
-      setPriceMatrixJson(editData.priceMatrixJson || '')
+      setImageMatrixPrices(
+        parseImagePriceMatrixJson(editData.priceMatrixJson || '')
+      )
       setVideoPrices(
         Object.fromEntries(
           Object.entries(
@@ -248,7 +261,7 @@ export const ModelPricingEditorPanel = forwardRef<
       setPrice1k('')
       setPrice2k('')
       setPrice4k('')
-      setPriceMatrixJson('')
+      setImageMatrixPrices({ ...EMPTY_IMAGE_MATRIX_PRICES })
       setVideoPrices({})
       setVideoDefaultSeconds('5')
     }
@@ -398,20 +411,20 @@ export const ModelPricingEditorPanel = forwardRef<
             '2K': price2k,
             '4K': price4k,
           },
-          imageMatrix: priceMatrixJson,
+          imageMatrixPrices,
           videoPrices,
           videoDefaultSeconds,
         }
       ),
     [
       billingExpr,
+      imageMatrixPrices,
       laneEnabled,
       lanePrices,
       perRequestSubMode,
       price1k,
       price2k,
       price4k,
-      priceMatrixJson,
       pricingMode,
       promptPrice,
       requestRuleExpr,
@@ -421,6 +434,14 @@ export const ModelPricingEditorPanel = forwardRef<
       watchedValues,
     ]
   )
+
+  const setImageMatrixCell = (
+    key: ImageMatrixPriceKey,
+    value: string
+  ) => {
+    if (!numericDraftRegex.test(value)) return
+    setImageMatrixPrices((current) => ({ ...current, [key]: value }))
+  }
 
   const warnings = useMemo(() => {
     const nextWarnings: string[] = []
@@ -522,7 +543,7 @@ export const ModelPricingEditorPanel = forwardRef<
         data.price1k = price1k
         data.price2k = price2k
         data.price4k = price4k
-        data.priceMatrixJson = priceMatrixJson
+        data.priceMatrixJson = serializeImagePriceMatrix(imageMatrixPrices)
       }
 
       if (pricingMode === 'per-request' && perRequestSubMode === 'per-second') {
@@ -546,11 +567,11 @@ export const ModelPricingEditorPanel = forwardRef<
     },
     [
       billingExpr,
+      imageMatrixPrices,
       perRequestSubMode,
       price1k,
       price2k,
       price4k,
-      priceMatrixJson,
       pricingMode,
       requestRuleExpr,
       videoDefaultSeconds,
@@ -762,63 +783,158 @@ export const ModelPricingEditorPanel = forwardRef<
                         <FieldGroup className='gap-4'>
                           <FieldDescription>
                             {t(
-                              'Charge a flat price per image based on output resolution tier. 1K = long edge ≤ 1024px, 2K = ≤ 2048px, 4K = > 2048px. Leave empty to use the built-in default price.'
+                              'Charge a flat price per image by size tier (1K / 2K / 4K) and optional quality (low / medium / high). Request pixel sizes such as 1024x1024 are auto-classified into these tiers. Leave a cell empty to fall back: size×quality → size-only → default → built-in price.'
                             )}
                           </FieldDescription>
-                          <div className='grid gap-3 sm:grid-cols-3'>
-                            {[
-                              {
-                                label: '1K',
-                                value: price1k,
-                                setValue: setPrice1k,
-                              },
-                              {
-                                label: '2K',
-                                value: price2k,
-                                setValue: setPrice2k,
-                              },
-                              {
-                                label: '4K',
-                                value: price4k,
-                                setValue: setPrice4k,
-                              },
-                            ].map(({ label, value, setValue }) => (
-                              <Field key={label}>
-                                <FieldLabel>{label}</FieldLabel>
-                                <InputGroup>
-                                  <InputGroupAddon>$</InputGroupAddon>
-                                  <InputGroupInput
-                                    inputMode='decimal'
-                                    value={value}
-                                    onChange={(event) => {
-                                      if (
-                                        numericDraftRegex.test(
-                                          event.target.value
-                                        )
-                                      ) {
-                                        setValue(event.target.value)
-                                      }
-                                    }}
-                                  />
-                                  <InputGroupAddon align='inline-end'>
-                                    {t('/ img')}
-                                  </InputGroupAddon>
-                                </InputGroup>
-                              </Field>
-                            ))}
+                          <div className='space-y-2'>
+                            <FieldLabel>
+                              {t('Size-only fallback (no quality)')}
+                            </FieldLabel>
+                            <FieldDescription>
+                              {t(
+                                'Used when the request omits quality, or when the matching size×quality cell is empty.'
+                              )}
+                            </FieldDescription>
+                            <div className='grid gap-3 sm:grid-cols-3'>
+                              {[
+                                {
+                                  label: '1K',
+                                  value: price1k,
+                                  setValue: setPrice1k,
+                                },
+                                {
+                                  label: '2K',
+                                  value: price2k,
+                                  setValue: setPrice2k,
+                                },
+                                {
+                                  label: '4K',
+                                  value: price4k,
+                                  setValue: setPrice4k,
+                                },
+                              ].map(({ label, value, setValue }) => (
+                                <Field key={label}>
+                                  <FieldLabel>{label}</FieldLabel>
+                                  <InputGroup>
+                                    <InputGroupAddon>$</InputGroupAddon>
+                                    <InputGroupInput
+                                      inputMode='decimal'
+                                      value={value}
+                                      onChange={(event) => {
+                                        if (
+                                          numericDraftRegex.test(
+                                            event.target.value
+                                          )
+                                        ) {
+                                          setValue(event.target.value)
+                                        }
+                                      }}
+                                    />
+                                    <InputGroupAddon align='inline-end'>
+                                      {t('/ img')}
+                                    </InputGroupAddon>
+                                  </InputGroup>
+                                </Field>
+                              ))}
+                            </div>
                           </div>
-                          <Field>
+                          <div className='space-y-2'>
                             <FieldLabel>
                               {t('Price matrix (size × quality)')}
                             </FieldLabel>
-                            <textarea
-                              className='border-input bg-background min-h-32 w-full rounded-md border px-3 py-2 font-mono text-xs'
-                              value={priceMatrixJson}
-                              onChange={(event) =>
-                                setPriceMatrixJson(event.target.value)
-                              }
-                            />
-                          </Field>
+                            <FieldDescription>
+                              {t(
+                                'Optional. Fill only the tiers you need. Empty cells use the fallbacks above.'
+                              )}
+                            </FieldDescription>
+                            <div className='overflow-x-auto rounded-md border'>
+                              <table className='w-full min-w-[320px] border-collapse text-sm'>
+                                <thead>
+                                  <tr className='bg-muted/40'>
+                                    <th className='text-muted-foreground px-2 py-2 text-left font-medium'>
+                                      {t('Size')}
+                                    </th>
+                                    {(
+                                      [
+                                        ['low', 'Low'],
+                                        ['medium', 'Medium'],
+                                        ['high', 'High'],
+                                      ] as const
+                                    ).map(([quality, labelKey]) => (
+                                      <th
+                                        key={quality}
+                                        className='text-muted-foreground px-2 py-2 text-left font-medium'
+                                      >
+                                        {t(labelKey)}
+                                      </th>
+                                    ))}
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {IMAGE_SIZE_TIERS.map((size) => (
+                                    <tr key={size} className='border-t'>
+                                      <td className='px-2 py-2 font-medium uppercase'>
+                                        {size}
+                                      </td>
+                                      {IMAGE_QUALITY_TIERS.map((quality) => {
+                                        const key = imageMatrixCellKey(
+                                          size as ImageSizeTierKey,
+                                          quality as ImageQualityTierKey
+                                        )
+                                        return (
+                                          <td key={key} className='px-2 py-1.5'>
+                                            <InputGroup>
+                                              <InputGroupAddon>$</InputGroupAddon>
+                                              <InputGroupInput
+                                                inputMode='decimal'
+                                                aria-label={`${size} ${quality}`}
+                                                value={
+                                                  imageMatrixPrices[key]
+                                                }
+                                                onChange={(event) =>
+                                                  setImageMatrixCell(
+                                                    key,
+                                                    event.target.value
+                                                  )
+                                                }
+                                              />
+                                            </InputGroup>
+                                          </td>
+                                        )
+                                      })}
+                                    </tr>
+                                  ))}
+                                  <tr className='border-t'>
+                                    <td className='px-2 py-2 font-medium'>
+                                      {t('Default')}
+                                    </td>
+                                    <td
+                                      className='px-2 py-1.5'
+                                      colSpan={IMAGE_QUALITY_TIERS.length}
+                                    >
+                                      <InputGroup>
+                                        <InputGroupAddon>$</InputGroupAddon>
+                                        <InputGroupInput
+                                          inputMode='decimal'
+                                          aria-label={t('Default')}
+                                          value={imageMatrixPrices.default}
+                                          onChange={(event) =>
+                                            setImageMatrixCell(
+                                              'default',
+                                              event.target.value
+                                            )
+                                          }
+                                        />
+                                        <InputGroupAddon align='inline-end'>
+                                          {t('/ img')}
+                                        </InputGroupAddon>
+                                      </InputGroup>
+                                    </td>
+                                  </tr>
+                                </tbody>
+                              </table>
+                            </div>
+                          </div>
                         </FieldGroup>
                       )}
 
