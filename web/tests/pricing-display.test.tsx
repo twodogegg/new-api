@@ -40,7 +40,7 @@ const { ModelCard } =
   await import('../src/features/pricing/components/model-card')
 const { formatUsdUnitPrice } = await import('../src/features/pricing/lib/price')
 const { QUOTA_TYPE_VALUES } = await import('../src/features/pricing/constants')
-const { getImageSummaryPriceEntries } =
+const { getImageDetailPriceEntries, getImageSummaryPriceEntries } =
   await import('../src/features/pricing/lib/model-helpers')
 const { DEFAULT_SYSTEM_NAME, DEFAULT_LOGO } =
   await import('../src/lib/constants')
@@ -130,6 +130,52 @@ describe('pricing display', () => {
     expect(html).toContain('¥0.08')
     expect(html).toContain('¥0.15')
     expect(html).not.toContain('¥0.365')
+  })
+
+  test('lists size×quality rows for image detail pricing', () => {
+    const imagePrices = {
+      price_1k: 0.04,
+      price_2k: 0.08,
+      price_4k: 0.15,
+      price_matrix: {
+        '1k_low': 0.04,
+        '1k_high': 0.08,
+        '2k_medium': 0.08,
+        '4k_high': 0.25,
+        default: 0.06,
+      },
+    }
+
+    const entries = getImageDetailPriceEntries(imagePrices)
+    expect(entries.map((entry) => entry.key)).toEqual([
+      '1k_low',
+      '1k_high',
+      '2k_medium',
+      '4k_high',
+      'default',
+    ])
+    expect(entries.map((entry) => entry.label)).toEqual([
+      '1K · Low',
+      '1K · High',
+      '2K · Medium',
+      '4K · High',
+      'Default',
+    ])
+    expect(entries.map((entry) => entry.value)).toEqual([
+      0.04, 0.08, 0.08, 0.25, 0.06,
+    ])
+  })
+
+  test('falls back to size-only rows when quality matrix is empty', () => {
+    const imagePrices = {
+      price_1k: 0.04,
+      price_2k: 0.08,
+      price_4k: 0.15,
+      price_matrix: {},
+    }
+    const entries = getImageDetailPriceEntries(imagePrices)
+    expect(entries.map((entry) => entry.label)).toEqual(['1K', '2K', '4K'])
+    expect(entries.map((entry) => entry.value)).toEqual([0.04, 0.08, 0.15])
   })
 
   test('formats video per-second matrix prices as CNY on cards', () => {

@@ -164,6 +164,102 @@ export function getImageSummaryPriceEntries(
   }))
 }
 
+const IMAGE_QUALITY_ORDER = ['low', 'medium', 'high'] as const
+
+const IMAGE_QUALITY_LABEL: Record<
+  (typeof IMAGE_QUALITY_ORDER)[number],
+  'Low' | 'Medium' | 'High'
+> = {
+  low: 'Low',
+  medium: 'Medium',
+  high: 'High',
+}
+
+export type ImageDetailPriceEntry = {
+  /** Stable key, e.g. "1k_high" or "1k" or "default". */
+  key: string
+  /** Display label, e.g. "1K · High". */
+  label: string
+  sizeLabel: '1K' | '2K' | '4K' | 'Default'
+  qualityLabel?: 'Low' | 'Medium' | 'High'
+  value: number
+}
+
+/**
+ * True when the model has at least one size×quality matrix cell configured.
+ */
+export function hasImageQualityMatrix(prices?: ImagePerSizePrices | null): boolean {
+  if (!prices?.price_matrix) return false
+  return Object.keys(prices.price_matrix).some((key) => {
+    const k = key.toLowerCase()
+    return IMAGE_QUALITY_ORDER.some((q) => k.endsWith(`_${q}`))
+  })
+}
+
+/**
+ * Detail-page entries: prefer explicit size×quality matrix cells (sparse).
+ * Falls back to size-only summary when no quality cells are configured.
+ * Labels are English source strings for i18n (`1K · High`, `Default`, `1K`).
+ */
+export function getImageDetailPriceEntries(
+  prices: ImagePerSizePrices
+): ImageDetailPriceEntry[] {
+  const matrix = prices.price_matrix ?? {}
+  const qualityEntries: ImageDetailPriceEntry[] = []
+
+  for (const size of ['1k', '2k', '4k'] as const) {
+    for (const quality of IMAGE_QUALITY_ORDER) {
+      const key = `${size}_${quality}`
+      const value = matrix[key]
+      if (!Number.isFinite(value)) continue
+      const qualityLabel = IMAGE_QUALITY_LABEL[quality]
+      const sizeLabel = size.toUpperCase() as '1K' | '2K' | '4K'
+      qualityEntries.push({
+        key,
+        // Keep a stable English composite for display; UI can still t() parts.
+        label: `${sizeLabel} · ${qualityLabel}`,
+        sizeLabel,
+        qualityLabel,
+        value,
+      })
+    }
+  }
+
+  if (Number.isFinite(matrix.default)) {
+    qualityEntries.push({
+      key: 'default',
+      label: 'Default',
+      sizeLabel: 'Default',
+      value: matrix.default,
+    })
+  }
+
+  if (qualityEntries.length > 0) {
+    return qualityEntries
+  }
+
+  return getImageSummaryPriceEntries(prices).map((entry) => ({
+    key: entry.key,
+    label: entry.label,
+    sizeLabel: entry.label,
+    value: entry.value,
+  }))
+}
+
+/** Localize a detail price row label via t(). */
+export function formatImageDetailPriceLabel(
+  entry: ImageDetailPriceEntry,
+  t: (key: string) => string
+): string {
+  if (entry.qualityLabel) {
+    return `${entry.sizeLabel} · ${t(entry.qualityLabel)}`
+  }
+  if (entry.sizeLabel === 'Default') {
+    return t('Default')
+  }
+  return entry.label
+}
+
 /** Preferred display order for video resolution price tiers. */
 export const VIDEO_RESOLUTION_ORDER = [
   '480p',

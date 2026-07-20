@@ -68,8 +68,9 @@ import {
 } from '../lib/dynamic-price'
 import { parseTags } from '../lib/filters'
 import {
+  formatImageDetailPriceLabel,
   getAvailableGroups,
-  getImageSummaryPriceEntries,
+  getImageDetailPriceEntries,
   getOrderedVideoPriceEntries,
   getVideoPriceMatrix,
   isTokenBasedModel,
@@ -590,11 +591,15 @@ function PriceSection(props: {
   const isVideoPerSecond = isVideoPerSecondModel(props.model)
   const mediaPriceEntries = isImagePerSize
     ? (props.model.image_per_size_prices
-        ? getImageSummaryPriceEntries(props.model.image_per_size_prices)
+        ? getImageDetailPriceEntries(props.model.image_per_size_prices)
         : []
-      ).map((entry) => ({ label: entry.label, value: entry.value }))
+      ).map((entry) => ({
+        key: entry.key,
+        label: formatImageDetailPriceLabel(entry, t),
+        value: entry.value,
+      }))
     : getOrderedVideoPriceEntries(getVideoPriceMatrix(props.model)).map(
-        ([label, value]) => ({ label, value })
+        ([label, value]) => ({ key: label, label, value })
       )
   const tokenUnitLabel = props.tokenUnit === 'K' ? '1K' : '1M'
   const baseGroupKey = '_base'
@@ -656,7 +661,7 @@ function PriceSection(props: {
           <div className='divide-y'>
             {mediaPriceEntries.map((entry) => (
               <div
-                key={entry.label}
+                key={entry.key}
                 className='flex items-baseline justify-between gap-4 px-4 py-3'
               >
                 <span className='text-muted-foreground text-sm'>
@@ -927,11 +932,15 @@ function GroupPricingSection(props: {
   const isVideoPerSecond = isVideoPerSecondModel(props.model)
   const mediaPriceEntries = isImagePerSize
     ? (props.model.image_per_size_prices
-        ? getImageSummaryPriceEntries(props.model.image_per_size_prices)
+        ? getImageDetailPriceEntries(props.model.image_per_size_prices)
         : []
-      ).map((entry) => ({ label: entry.label, value: entry.value }))
+      ).map((entry) => ({
+        key: entry.key,
+        label: formatImageDetailPriceLabel(entry, t),
+        value: entry.value,
+      }))
     : getOrderedVideoPriceEntries(getVideoPriceMatrix(props.model)).map(
-        ([label, value]) => ({ label, value })
+        ([label, value]) => ({ key: label, label, value })
       )
   const tokenUnitLabel = props.tokenUnit === 'K' ? '1K' : '1M'
 
@@ -1003,7 +1012,7 @@ function GroupPricingSection(props: {
               cell: (group) => `${props.groupRatio[group] || 1}x`,
             },
             ...mediaPriceEntries.map((entry) => ({
-              id: entry.label,
+              id: entry.key,
               header: entry.label,
               className: `${thClass} text-right`,
               cellClassName: 'py-2.5 text-right font-mono',
