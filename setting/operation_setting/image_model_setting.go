@@ -304,11 +304,11 @@ func defaultImagePerSizePrice(modelName, sizeTier string) float64 {
 	if strings.HasPrefix(modelName, "gpt-image-1") || modelName == "chatgpt-image-latest" {
 		switch sizeTier {
 		case ImageSizeTier1K:
-			return GPTImage1Low1024x1024 // $0.011
+			return 0.011
 		case ImageSizeTier2K:
-			return GPTImage1Medium1024x1024 // $0.042
+			return 0.042
 		case ImageSizeTier4K:
-			return GPTImage1High1024x1024 // $0.167
+			return 0.167
 		}
 	}
 	// dall-e-3: map to existing price constants

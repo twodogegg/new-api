@@ -246,7 +246,7 @@ export function PublicHeader(props: PublicHeaderProps) {
                       tabIndex={link.disabled ? -1 : undefined}
                       onClick={(event) => handleNavLinkClick(event, link)}
                       className={cn(
-                        'px-3 py-1.5 text-[12px] font-medium text-white/55 transition-colors duration-200 hover:text-white',
+                        'rounded-lg px-3 py-1.5 text-sm font-medium text-white/55 transition-colors duration-200 hover:text-white',
                         link.disabled && 'pointer-events-none opacity-50'
                       )}
                     >
@@ -261,7 +261,7 @@ export function PublicHeader(props: PublicHeaderProps) {
                     disabled={link.disabled}
                     onClick={(event) => handleNavLinkClick(event, link)}
                     className={cn(
-                      'px-3 py-1.5 text-[12px] font-medium transition-colors duration-200',
+                      'rounded-lg px-3 py-1.5 text-sm font-medium transition-colors duration-200',
                       isActive
                         ? 'bg-[#d8ff3e] text-black'
                         : 'text-white/55 hover:text-white',
