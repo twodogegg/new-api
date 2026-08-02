@@ -303,3 +303,7 @@ export function getVideoPriceMatrix(
 ): Record<string, number> {
   return model.video_per_second_prices?.price_matrix ?? {}
 }
+
+export function isUTF8BytesModel(model: PricingModel): boolean {
+  return model.billing_mode === 'utf8_bytes'
+}

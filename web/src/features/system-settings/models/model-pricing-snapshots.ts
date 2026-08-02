@@ -95,6 +95,7 @@ export const getModeLabel = (mode?: string, subMode?: string) => {
     if (subMode === 'per-second') return 'Per-second'
     return 'Per-request'
   }
+  if (mode === 'utf8_bytes') return 'UTF-8 bytes'
   if (mode === 'tiered_expr') return 'Expression'
   return 'Per-token'
 }
@@ -109,6 +110,7 @@ export const getModeVariant = (
     return 'warning'
   }
   if (mode === 'tiered_expr') return 'info'
+  if (mode === 'utf8_bytes') return 'info'
   return 'success'
 }
 
@@ -154,6 +156,13 @@ export const getPriceSummary = (
     return row.price ? `$${row.price} / ${t('request')}` : t('Unset price')
   }
 
+  if (row.billingMode === 'utf8_bytes') {
+    const inputPrice = ratioToPrice(row.ratio)
+    return inputPrice
+      ? `$${inputPrice} / 1M ${t('UTF-8 bytes')}`
+      : t('Unset price')
+  }
+
   const inputPrice = ratioToPrice(row.ratio)
   if (!inputPrice) return t('Unset price')
 
@@ -188,6 +197,9 @@ export const getPriceDetail = (
       return t('Per-second video pricing by output resolution')
     }
     return t('Fixed request price')
+  }
+  if (row.billingMode === 'utf8_bytes') {
+    return t('UTF-8 input byte price')
   }
 
   const inputPrice = ratioToPrice(row.ratio)
@@ -299,7 +311,7 @@ export const buildModelSnapshots = ({
     ...Object.keys(videoSettings),
   ])
 
-  return Array.from(modelNames).map((name) => {
+  return [...modelNames].map((name) => {
     const price = priceMap[name]?.toString() || ''
     const ratio = ratioMap[name]?.toString() || ''
     const cache = cacheMap[name]?.toString() || ''
@@ -335,6 +347,29 @@ export const buildModelSnapshots = ({
       }
     }
 
+    if (modeForModel === 'utf8_bytes') {
+      return {
+        name,
+        ratio,
+        billingMode: 'utf8_bytes',
+        hasConflict: false,
+      }
+    }
+
+    let perRequestSubMode: ModelPricingSnapshot['perRequestSubMode'] = 'fixed'
+    if (isPerSecond) {
+      perRequestSubMode = 'per-second'
+    } else if (isPerResolution) {
+      perRequestSubMode = 'per-resolution'
+    }
+
+    let videoDefaultSeconds = ''
+    if (videoSetting?.default_seconds != null) {
+      videoDefaultSeconds = String(videoSetting.default_seconds)
+    } else if (isPerSecond) {
+      videoDefaultSeconds = '5'
+    }
+
     return {
       name,
       price,
@@ -349,11 +384,7 @@ export const buildModelSnapshots = ({
         price !== '' || isPerResolution || isPerSecond
           ? 'per-request'
           : 'per-token',
-      perRequestSubMode: isPerSecond
-        ? 'per-second'
-        : isPerResolution
-          ? 'per-resolution'
-          : 'fixed',
+      perRequestSubMode,
       price1k:
         imageSetting?.price_1k != null ? String(imageSetting.price_1k) : '',
       price2k:
@@ -366,12 +397,7 @@ export const buildModelSnapshots = ({
       videoPriceMatrixJson: videoSetting?.price_matrix
         ? JSON.stringify(videoSetting.price_matrix, null, 2)
         : '',
-      videoDefaultSeconds:
-        videoSetting?.default_seconds != null
-          ? String(videoSetting.default_seconds)
-          : isPerSecond
-            ? '5'
-            : '',
+      videoDefaultSeconds,
       hasConflict:
         price !== '' &&
         (ratio !== '' ||
