@@ -71,6 +71,7 @@ export type ModelRatioData = {
   price4k?: string
   priceMatrixJson?: string
   videoPriceMatrixJson?: string
+  videoReferencePriceMatrixJson?: string
   videoDefaultSeconds?: string
   perRequestSubMode?: 'fixed' | 'per-resolution' | 'per-second'
 }
@@ -83,6 +84,34 @@ export type PreviewRow = {
 }
 
 export const numericDraftRegex = /^(\d+(\.\d*)?|\.\d*)?$/
+
+export const VIDEO_PRICE_TIERS = ['480p', '720p', '1080p', '4k', 'default']
+
+export function parseNumericJson(raw?: string | null): Record<string, string> {
+  if (!raw || !raw.trim()) return {}
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return {}
+    }
+    return Object.fromEntries(
+      Object.entries(parsed as Record<string, unknown>)
+        .filter(([, value]) => Number.isFinite(Number(value)))
+        .map(([key, value]) => [key, String(value)])
+    )
+  } catch {
+    return {}
+  }
+}
+
+export function serializeNumericPrices(prices: Record<string, string>): string {
+  const entries = Object.entries(prices)
+    .filter(([, value]) => value !== '' && Number.isFinite(Number(value)))
+    .map(([key, value]) => [key, Number(value)])
+  return entries.length > 0
+    ? JSON.stringify(Object.fromEntries(entries), null, 2)
+    : ''
+}
 
 /** Canonical image size tiers used by per-resolution billing. */
 export const IMAGE_SIZE_TIERS = ['1k', '2k', '4k'] as const
@@ -156,9 +185,7 @@ export function parseImagePriceMatrixJson(
  * Serialize the visual matrix into price_matrix JSON for storage.
  * Empty cells are omitted so billing can fall back per-tier.
  */
-export function serializeImagePriceMatrix(
-  prices: ImageMatrixPrices
-): string {
+export function serializeImagePriceMatrix(prices: ImageMatrixPrices): string {
   const matrix: Record<string, number> = {}
   for (const [key, value] of Object.entries(prices)) {
     if (value === '' || value == null) continue
@@ -345,6 +372,7 @@ export function buildPreviewRows(
     imageMatrix?: string
     imageMatrixPrices?: ImageMatrixPrices
     videoPrices: Record<string, string>
+    videoReferencePrices: Record<string, string>
     videoDefaultSeconds: string
   }
 ): PreviewRow[] {
@@ -386,7 +414,7 @@ export function buildPreviewRows(
     }
 
     if (perRequestPricing?.subMode === 'per-second') {
-      return [
+      const rows: PreviewRow[] = [
         ...['480p', '720p', '1080p', '4k', 'default'].map((tier) => ({
           key: `video-${tier}`,
           label: tier.toUpperCase(),
@@ -398,6 +426,20 @@ export function buildPreviewRows(
           value: perRequestPricing.videoDefaultSeconds || t('Empty'),
         },
       ]
+      const referencePrices = Object.entries(
+        perRequestPricing.videoReferencePrices
+      ).filter(([, price]) => price !== '')
+      if (referencePrices.length > 0) {
+        rows.push({
+          key: 'video-reference-prices',
+          label: t('Reference Video'),
+          value: referencePrices
+            .map(([tier, price]) => `${tier}: $${price}`)
+            .join('\n'),
+          multiline: true,
+        })
+      }
+      return rows
     }
 
     return [

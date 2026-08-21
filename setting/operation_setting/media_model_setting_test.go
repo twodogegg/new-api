@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func float64Pointer(value float64) *float64 {
@@ -81,4 +82,34 @@ func TestVideoPerSecondPriceFallbacks(t *testing.T) {
 	assert.Equal(t, VideoResolutionDefault, key)
 
 	assert.Equal(t, 8, ResolveVideoDurationSeconds("", 0, "video-test"))
+}
+
+func TestVideoReferenceBilling(t *testing.T) {
+	original := videoModelSetting
+	defer func() {
+		videoModelSetting = original
+		rebuildVideoModelIndex()
+	}()
+
+	videoModelSetting = VideoModelSetting{Models: map[string]VideoModelConfig{
+		"doubao-seedance-2.0": {
+			BillingMode:               VideoBillingModePerSecond,
+			ReferenceVideoBillingMode: VideoReferenceBillingModeSeedance2,
+			PriceMatrix: map[string]float64{
+				"720p": 1,
+			},
+			ReferenceVideoPriceMatrix: map[string]float64{
+				"720p": 0.7,
+			},
+		},
+	}}
+	rebuildVideoModelIndex()
+
+	require.True(t, UsesVideoReferenceBilling("doubao-seedance-2.0"))
+	price, tier := GetVideoReferencePrice("doubao-seedance-2.0", "720p")
+	assert.Equal(t, 0.7, price)
+	assert.Equal(t, VideoResolution720p, tier)
+	assert.Equal(t, 9, CalculateVideoBillableSeconds("doubao-seedance-2.0", 5, 3))
+	assert.Equal(t, 12, CalculateVideoBillableSeconds("doubao-seedance-2.0", 5, 7))
+	assert.Equal(t, 16, GetVideoReferenceMinimumSeconds("doubao-seedance-2.0", 16))
 }

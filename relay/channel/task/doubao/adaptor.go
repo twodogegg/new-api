@@ -288,6 +288,12 @@ func (a *TaskAdaptor) convertToRequestPayload(req *relaycommon.TaskSubmitReq) (*
 			})
 		}
 	}
+	for _, videoURL := range req.VideoURLs() {
+		r.Content = append(r.Content, ContentItem{
+			Type:     "video_url",
+			VideoURL: &MediaURL{URL: videoURL},
+		})
+	}
 
 	metadata := req.Metadata
 	if err := taskcommon.UnmarshalMetadata(metadata, &r); err != nil {
@@ -296,6 +302,14 @@ func (a *TaskAdaptor) convertToRequestPayload(req *relaycommon.TaskSubmitReq) (*
 
 	if sec, _ := strconv.Atoi(req.Seconds); sec > 0 {
 		r.Duration = lo.ToPtr(dto.IntValue(sec))
+	} else if req.Duration > 0 && r.Duration == nil {
+		r.Duration = lo.ToPtr(dto.IntValue(req.Duration))
+	}
+	if req.Resolution != "" && r.Resolution == "" {
+		r.Resolution = req.Resolution
+	}
+	if req.AspectRatio != "" && r.Ratio == "" {
+		r.Ratio = req.AspectRatio
 	}
 
 	r.Content = lo.Reject(r.Content, func(c ContentItem, _ int) bool { return c.Type == "text" })

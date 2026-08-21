@@ -54,6 +54,7 @@ export type ModelPricingSnapshot = {
   price4k?: string
   priceMatrixJson?: string
   videoPriceMatrixJson?: string
+  videoReferencePriceMatrixJson?: string
   videoDefaultSeconds?: string
   perRequestSubMode?: 'fixed' | 'per-resolution' | 'per-second'
   hasConflict: boolean
@@ -292,6 +293,7 @@ export const buildModelSnapshots = ({
         billing_mode?: string
         default_seconds?: number
         price_matrix?: Record<string, number>
+        reference_video_price_matrix?: Record<string, number>
       }
     >
   >(videoModelSetting, { fallback: {}, silent: true })
@@ -397,6 +399,9 @@ export const buildModelSnapshots = ({
       videoPriceMatrixJson: videoSetting?.price_matrix
         ? JSON.stringify(videoSetting.price_matrix, null, 2)
         : '',
+      videoReferencePriceMatrixJson: videoSetting?.reference_video_price_matrix
+        ? JSON.stringify(videoSetting.reference_video_price_matrix, null, 2)
+        : '',
       videoDefaultSeconds,
       hasConflict:
         price !== '' &&
@@ -430,6 +435,7 @@ export const getSnapshotSignature = (snapshot?: ModelPricingSnapshot) => {
     price4k: snapshot.price4k || '',
     priceMatrixJson: snapshot.priceMatrixJson || '',
     videoPriceMatrixJson: snapshot.videoPriceMatrixJson || '',
+    videoReferencePriceMatrixJson: snapshot.videoReferencePriceMatrixJson || '',
     videoDefaultSeconds: snapshot.videoDefaultSeconds || '',
     perRequestSubMode: snapshot.perRequestSubMode || 'fixed',
   })

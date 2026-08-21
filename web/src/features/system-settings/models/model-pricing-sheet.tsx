@@ -77,9 +77,12 @@ import {
   laneConfigs,
   numericDraftRegex,
   parseImagePriceMatrixJson,
+  parseNumericJson,
   ratioFieldByLane,
   serializeImagePriceMatrix,
+  serializeNumericPrices,
   toNumberOrNull,
+  VIDEO_PRICE_TIERS,
   type ImageMatrixPriceKey,
   type ImageMatrixPrices,
   type ImageQualityTierKey,
@@ -172,9 +175,13 @@ export const ModelPricingEditorPanel = forwardRef<
   const [price1k, setPrice1k] = useState('')
   const [price2k, setPrice2k] = useState('')
   const [price4k, setPrice4k] = useState('')
-  const [imageMatrixPrices, setImageMatrixPrices] =
-    useState<ImageMatrixPrices>({ ...EMPTY_IMAGE_MATRIX_PRICES })
+  const [imageMatrixPrices, setImageMatrixPrices] = useState<ImageMatrixPrices>(
+    { ...EMPTY_IMAGE_MATRIX_PRICES }
+  )
   const [videoPrices, setVideoPrices] = useState<Record<string, string>>({})
+  const [videoReferencePrices, setVideoReferencePrices] = useState<
+    Record<string, string>
+  >({})
   const [videoDefaultSeconds, setVideoDefaultSeconds] = useState('5')
   const isEditMode = !!editData
 
@@ -226,22 +233,9 @@ export const ModelPricingEditorPanel = forwardRef<
       setImageMatrixPrices(
         parseImagePriceMatrixJson(editData.priceMatrixJson || '')
       )
-      setVideoPrices(
-        Object.fromEntries(
-          Object.entries(
-            (() => {
-              try {
-                return JSON.parse(
-                  editData.videoPriceMatrixJson || '{}'
-                ) as Record<string, unknown>
-              } catch {
-                return {}
-              }
-            })()
-          )
-            .filter(([, value]) => Number.isFinite(Number(value)))
-            .map(([key, value]) => [key, String(value)])
-        )
+      setVideoPrices(parseNumericJson(editData.videoPriceMatrixJson))
+      setVideoReferencePrices(
+        parseNumericJson(editData.videoReferencePriceMatrixJson)
       )
       setVideoDefaultSeconds(editData.videoDefaultSeconds || '5')
     } else {
@@ -265,6 +259,7 @@ export const ModelPricingEditorPanel = forwardRef<
       setPrice4k('')
       setImageMatrixPrices({ ...EMPTY_IMAGE_MATRIX_PRICES })
       setVideoPrices({})
+      setVideoReferencePrices({})
       setVideoDefaultSeconds('5')
     }
 
@@ -395,6 +390,7 @@ export const ModelPricingEditorPanel = forwardRef<
   }
 
   const watchedValues = form.watch()
+
   const previewRows = useMemo(
     () =>
       buildPreviewRows(
@@ -415,6 +411,7 @@ export const ModelPricingEditorPanel = forwardRef<
           },
           imageMatrixPrices,
           videoPrices,
+          videoReferencePrices,
           videoDefaultSeconds,
         }
       ),
@@ -432,15 +429,13 @@ export const ModelPricingEditorPanel = forwardRef<
       requestRuleExpr,
       t,
       videoDefaultSeconds,
+      videoReferencePrices,
       videoPrices,
       watchedValues,
     ]
   )
 
-  const setImageMatrixCell = (
-    key: ImageMatrixPriceKey,
-    value: string
-  ) => {
+  const setImageMatrixCell = (key: ImageMatrixPriceKey, value: string) => {
     if (!numericDraftRegex.test(value)) return
     setImageMatrixPrices((current) => ({ ...current, [key]: value }))
   }
@@ -549,14 +544,9 @@ export const ModelPricingEditorPanel = forwardRef<
       }
 
       if (pricingMode === 'per-request' && perRequestSubMode === 'per-second') {
-        const matrix = Object.fromEntries(
-          Object.entries(videoPrices)
-            .filter(
-              ([, value]) => value !== '' && Number.isFinite(Number(value))
-            )
-            .map(([key, value]) => [key, Number(value)])
-        )
-        data.videoPriceMatrixJson = JSON.stringify(matrix, null, 2)
+        data.videoPriceMatrixJson = serializeNumericPrices(videoPrices)
+        data.videoReferencePriceMatrixJson =
+          serializeNumericPrices(videoReferencePrices)
         data.videoDefaultSeconds = videoDefaultSeconds || '5'
       }
 
@@ -577,6 +567,7 @@ export const ModelPricingEditorPanel = forwardRef<
       pricingMode,
       requestRuleExpr,
       videoDefaultSeconds,
+      videoReferencePrices,
       videoPrices,
     ]
   )
@@ -905,13 +896,13 @@ export const ModelPricingEditorPanel = forwardRef<
                                         return (
                                           <td key={key} className='px-2 py-1.5'>
                                             <InputGroup>
-                                              <InputGroupAddon>$</InputGroupAddon>
+                                              <InputGroupAddon>
+                                                $
+                                              </InputGroupAddon>
                                               <InputGroupInput
                                                 inputMode='decimal'
                                                 aria-label={`${size} ${quality}`}
-                                                value={
-                                                  imageMatrixPrices[key]
-                                                }
+                                                value={imageMatrixPrices[key]}
                                                 onChange={(event) =>
                                                   setImageMatrixCell(
                                                     key,
@@ -967,35 +958,33 @@ export const ModelPricingEditorPanel = forwardRef<
                             )}
                           </FieldDescription>
                           <div className='grid gap-3 sm:grid-cols-3'>
-                            {['480p', '720p', '1080p', '4k', 'default'].map(
-                              (key) => (
-                                <Field key={key}>
-                                  <FieldLabel>
-                                    {t(key === 'default' ? 'Default' : key)}
-                                  </FieldLabel>
-                                  <InputGroup>
-                                    <InputGroupAddon>$</InputGroupAddon>
-                                    <InputGroupInput
-                                      inputMode='decimal'
-                                      value={videoPrices[key] || ''}
-                                      onChange={(event) => {
-                                        const value = event.target.value
-                                        if (!numericDraftRegex.test(value)) {
-                                          return
-                                        }
-                                        setVideoPrices((current) => ({
-                                          ...current,
-                                          [key]: value,
-                                        }))
-                                      }}
-                                    />
-                                    <InputGroupAddon align='inline-end'>
-                                      {t('/ sec')}
-                                    </InputGroupAddon>
-                                  </InputGroup>
-                                </Field>
-                              )
-                            )}
+                            {VIDEO_PRICE_TIERS.map((key) => (
+                              <Field key={key}>
+                                <FieldLabel>
+                                  {t(key === 'default' ? 'Default' : key)}
+                                </FieldLabel>
+                                <InputGroup>
+                                  <InputGroupAddon>$</InputGroupAddon>
+                                  <InputGroupInput
+                                    inputMode='decimal'
+                                    value={videoPrices[key] || ''}
+                                    onChange={(event) => {
+                                      const value = event.target.value
+                                      if (!numericDraftRegex.test(value)) {
+                                        return
+                                      }
+                                      setVideoPrices((current) => ({
+                                        ...current,
+                                        [key]: value,
+                                      }))
+                                    }}
+                                  />
+                                  <InputGroupAddon align='inline-end'>
+                                    {t('/ sec')}
+                                  </InputGroupAddon>
+                                </InputGroup>
+                              </Field>
+                            ))}
                           </div>
                           <Field>
                             <FieldLabel>{t('Default seconds')}</FieldLabel>
@@ -1010,6 +999,45 @@ export const ModelPricingEditorPanel = forwardRef<
                               }}
                             />
                           </Field>
+                          <FieldGroup className='gap-4 rounded-lg border p-4'>
+                            <div>
+                              <FieldLabel>
+                                {t('Reference Video')}
+                              </FieldLabel>
+                              <FieldDescription>
+                                {t('Per-second video pricing by output resolution')}
+                              </FieldDescription>
+                            </div>
+                            <div className='grid gap-3 sm:grid-cols-3'>
+                              {VIDEO_PRICE_TIERS.map((key) => (
+                                <Field key={key}>
+                                  <FieldLabel>
+                                    {t(key === 'default' ? 'Default' : key)}
+                                  </FieldLabel>
+                                  <InputGroup>
+                                    <InputGroupAddon>$</InputGroupAddon>
+                                    <InputGroupInput
+                                      inputMode='decimal'
+                                      value={videoReferencePrices[key] || ''}
+                                      onChange={(event) => {
+                                        const value = event.target.value
+                                        if (!numericDraftRegex.test(value)) {
+                                          return
+                                        }
+                                        setVideoReferencePrices((current) => ({
+                                          ...current,
+                                          [key]: value,
+                                        }))
+                                      }}
+                                    />
+                                    <InputGroupAddon align='inline-end'>
+                                      {t('/ sec')}
+                                    </InputGroupAddon>
+                                  </InputGroup>
+                                </Field>
+                              ))}
+                            </div>
+                          </FieldGroup>
                         </FieldGroup>
                       )}
                     </FieldGroup>

@@ -335,6 +335,8 @@ const ModelRatioVisualEditorComponent = forwardRef<
         price4k: editableModel.price4k,
         priceMatrixJson: editableModel.priceMatrixJson,
         videoPriceMatrixJson: editableModel.videoPriceMatrixJson,
+        videoReferencePriceMatrixJson:
+          editableModel.videoReferencePriceMatrixJson,
         videoDefaultSeconds: editableModel.videoDefaultSeconds,
         perRequestSubMode: editableModel.perRequestSubMode,
       })
@@ -587,6 +589,7 @@ const ModelRatioVisualEditorComponent = forwardRef<
       }
 
       targetNames.forEach((name) => {
+        const existingVideoSetting = videoSettings[name]
         delete priceMap[name]
         delete ratioMap[name]
         delete cacheMap[name]
@@ -668,7 +671,11 @@ const ModelRatioVisualEditorComponent = forwardRef<
           data.perRequestSubMode === 'per-second'
         ) {
           const seconds = Number.parseInt(data.videoDefaultSeconds || '', 10)
-          videoSettings[name] = {
+          const referencePrices = safeJsonParse<Record<string, number>>(
+            data.videoReferencePriceMatrixJson || '{}',
+            { fallback: {}, silent: true }
+          )
+          const setting: Record<string, unknown> = {
             billing_mode: 'per_second',
             ...(seconds > 0 ? { default_seconds: seconds } : {}),
             price_matrix: safeJsonParse<Record<string, number>>(
@@ -676,6 +683,20 @@ const ModelRatioVisualEditorComponent = forwardRef<
               { fallback: {}, silent: true }
             ),
           }
+          if (Object.keys(referencePrices).length > 0) {
+            setting.reference_video_price_matrix = referencePrices
+            setting.reference_video_billing_mode = 'seedance_2'
+          }
+          if (
+            existingVideoSetting &&
+            typeof existingVideoSetting === 'object' &&
+            !Array.isArray(existingVideoSetting) &&
+            'reference_video_minimum_seconds' in existingVideoSetting
+          ) {
+            setting.reference_video_minimum_seconds =
+              existingVideoSetting.reference_video_minimum_seconds
+          }
+          videoSettings[name] = setting
         }
       })
 

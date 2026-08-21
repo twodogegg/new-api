@@ -2,6 +2,7 @@ package relay
 
 import (
 	"bytes"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -18,11 +19,61 @@ import (
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/relay/helper"
+	relaykittypes "github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/types"
 	"github.com/gin-gonic/gin"
 )
+
+func getReferenceVideoURL(req relaycommon.TaskSubmitReq) string {
+	if videos := req.VideoURLs(); len(videos) > 0 {
+		return videos[0]
+	}
+	if req.Metadata == nil {
+		return ""
+	}
+	var payload struct {
+		Content []struct {
+			Type     string `json:"type"`
+			VideoURL *struct {
+				URL string `json:"url"`
+			} `json:"video_url"`
+		} `json:"content"`
+	}
+	data, err := common.Marshal(req.Metadata)
+	if err != nil || common.Unmarshal(data, &payload) != nil {
+		return ""
+	}
+	for _, item := range payload.Content {
+		if item.Type == "video_url" && item.VideoURL != nil && strings.TrimSpace(item.VideoURL.URL) != "" {
+			return item.VideoURL.URL
+		}
+	}
+	return ""
+}
+
+func getReferenceVideoDuration(c *gin.Context, url string) (float64, error) {
+	data, _, err := service.GetBase64Data(c, relaykittypes.NewURLFileSource(url), "get_reference_video_duration")
+	if err != nil {
+		return 0, err
+	}
+	decoded, err := base64.StdEncoding.DecodeString(data)
+	if err != nil {
+		return 0, fmt.Errorf("decode reference video: %w", err)
+	}
+	duration, err := common.GetAudioDuration(c.Request.Context(), bytes.NewReader(decoded), ".mp4")
+	if err != nil {
+		return 0, fmt.Errorf("read reference video duration: %w", err)
+	}
+	if duration <= 0 {
+		return 0, errors.New("reference video duration is invalid")
+	}
+	if duration > relaycommon.MaxTaskDurationSeconds {
+		return 0, fmt.Errorf("reference video duration must not exceed %d seconds", relaycommon.MaxTaskDurationSeconds)
+	}
+	return duration, nil
+}
 
 type TaskSubmitResult struct {
 	UpstreamTaskID          string
@@ -198,7 +249,10 @@ func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitRe
 		resolution := ""
 		if reqErr == nil {
 			seconds = operation_setting.ResolveVideoDurationSeconds(taskReq.Seconds, taskReq.Duration, modelName)
-			resolution = taskReq.Size
+			resolution = taskReq.Resolution
+			if resolution == "" {
+				resolution = taskReq.Size
+			}
 			if resolution == "" && taskReq.Metadata != nil {
 				if r, ok := taskReq.Metadata["resolution"].(string); ok {
 					resolution = r
@@ -215,12 +269,22 @@ func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitRe
 		if seconds > relaycommon.MaxTaskDurationSeconds {
 			seconds = relaycommon.MaxTaskDurationSeconds
 		}
+		referenceVideoURL := getReferenceVideoURL(taskReq)
+		billableSeconds := seconds
 		unitPrice, tierKey := operation_setting.GetVideoPerSecondPrice(modelName, resolution)
+		if referenceVideoURL != "" && operation_setting.UsesVideoReferenceBilling(modelName) {
+			referenceSeconds, durationErr := getReferenceVideoDuration(c, referenceVideoURL)
+			if durationErr != nil {
+				return nil, service.TaskErrorWrapperLocal(durationErr, "reference_video_duration_unavailable", http.StatusBadRequest)
+			}
+			billableSeconds = operation_setting.CalculateVideoBillableSeconds(modelName, seconds, referenceSeconds)
+			unitPrice, tierKey = operation_setting.GetVideoReferencePrice(modelName, resolution)
+		}
 		groupRatioInfo := helper.HandleGroupRatio(c, info)
 		quota := 0
 		if groupRatioInfo.GroupRatio > 0 {
 			var clamp *common.QuotaClamp
-			quota, clamp = common.QuotaFromFloatChecked(unitPrice * float64(seconds) * common.QuotaPerUnit * groupRatioInfo.GroupRatio)
+			quota, clamp = common.QuotaFromFloatChecked(unitPrice * float64(billableSeconds) * common.QuotaPerUnit * groupRatioInfo.GroupRatio)
 			noteTaskQuotaClamp(info, clamp)
 		}
 		if unitPrice > 0 && groupRatioInfo.GroupRatio > 0 && quota == 0 {
@@ -231,8 +295,8 @@ func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitRe
 		// - resolution_*: ratio=1.0 仅作日志标记，不参与乘积
 		// 切勿写入 usd_per_second 等非倍率元数据（会被 OtherRatios 乘积路径误用）
 		otherRatios := map[string]float64{}
-		if seconds > 0 {
-			otherRatios["seconds"] = float64(seconds)
+		if billableSeconds > 0 {
+			otherRatios["seconds"] = float64(billableSeconds)
 		}
 		if tierKey != "" {
 			otherRatios["resolution_"+tierKey] = 1.0

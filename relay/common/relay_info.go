@@ -873,7 +873,10 @@ type TaskSubmitReq struct {
 	Mode           string                 `json:"mode,omitempty"`
 	Image          string                 `json:"image,omitempty"`
 	Images         []string               `json:"images,omitempty"`
+	Video          any                    `json:"video,omitempty"`
 	Size           string                 `json:"size,omitempty"`
+	Resolution     string                 `json:"resolution,omitempty"`
+	AspectRatio    string                 `json:"aspect_ratio,omitempty"`
 	Duration       int                    `json:"duration,omitempty"`
 	Seconds        string                 `json:"seconds,omitempty"`
 	InputReference string                 `json:"input_reference,omitempty"`
@@ -886,6 +889,26 @@ func (t *TaskSubmitReq) GetPrompt() string {
 
 func (t *TaskSubmitReq) HasImage() bool {
 	return len(t.Images) > 0
+}
+
+func (t *TaskSubmitReq) VideoURLs() []string {
+	switch videos := t.Video.(type) {
+	case string:
+		if strings.TrimSpace(videos) != "" {
+			return []string{videos}
+		}
+	case []string:
+		return videos
+	case []interface{}:
+		urls := make([]string, 0, len(videos))
+		for _, video := range videos {
+			if url, ok := video.(string); ok && strings.TrimSpace(url) != "" {
+				urls = append(urls, url)
+			}
+		}
+		return urls
+	}
+	return nil
 }
 
 func (t *TaskSubmitReq) UnmarshalJSON(data []byte) error {
