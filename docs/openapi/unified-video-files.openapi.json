@@ -1,0 +1,218 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Darl 统一视频素材文件 API",
+    "version": "1.0.0",
+    "description": "为视频生成模型提供可复用的 COS 托管图片、视频和音频素材。"
+  },
+  "externalDocs": {
+    "description": "统一视频与素材文件使用说明",
+    "url": "../unified-video-api.md"
+  },
+  "x-apifox-doc-import-sources": [
+    "/Users/goudan/Github/new-api/docs/unified-video-api.md",
+    "https://notokenpro.apifox.cn/llms.txt"
+  ],
+  "servers": [
+    {
+      "url": "https://api.darl.cn",
+      "description": "生产环境"
+    }
+  ],
+  "paths": {
+    "/v1/files": {
+      "post": {
+        "tags": ["统一视频 API"],
+        "summary": "上传平台素材文件",
+        "operationId": "createVideoMediaFile",
+        "description": "上传图片、视频或音频到平台配置的腾讯云 COS。成功后先得到平台 file ID；调用查询接口取得可供视频上游读取的公网 URL。",
+        "security": [{"BearerAuth": []}],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {"$ref": "#/components/schemas/DarlVideoMediaFileUpload"},
+              "encoding": {
+                "file": {"contentType": "image/*,video/*,audio/*,application/ogg"}
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "上传成功",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/DarlVideoMediaFile"},
+                "example": {"id": "file_a1b2c3d4", "object": "file", "filename": "person.png", "purpose": "vision", "bytes": 248102, "created_at": 1781180000}
+              }
+            }
+          },
+          "400": {"$ref": "#/components/responses/DarlFileInvalidRequest"},
+          "413": {"$ref": "#/components/responses/DarlFileTooLarge"},
+          "502": {"$ref": "#/components/responses/DarlFileStorageError"},
+          "503": {"$ref": "#/components/responses/DarlFileStorageUnavailable"}
+        }
+      }
+    },
+    "/v1/files/{file_id}": {
+      "get": {
+        "tags": ["统一视频 API"],
+        "summary": "查询平台素材文件",
+        "operationId": "getVideoMediaFile",
+        "description": "返回当前 API Token 所属用户的素材元数据和供视频上游读取的 URL。不可直接把 file_id 填入视频请求的媒体 URL 字段。",
+        "security": [{"BearerAuth": []}],
+        "parameters": [{"$ref": "#/components/parameters/DarlFileID"}],
+        "responses": {
+          "200": {
+            "description": "文件信息",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/DarlVideoMediaFile"},
+                "example": {"id": "file_a1b2c3d4", "object": "file", "filename": "person.png", "purpose": "vision", "bytes": 248102, "created_at": 1781180000, "url": "https://media.example.com/media/uploads/2026/08/file_a1b2c3d4.png"}
+              }
+            }
+          },
+          "404": {"$ref": "#/components/responses/DarlFileNotFound"},
+          "502": {"$ref": "#/components/responses/DarlFileStorageError"},
+          "503": {"$ref": "#/components/responses/DarlFileStorageUnavailable"}
+        }
+      }
+    },
+    "/v1/files/{file_id}/content": {
+      "get": {
+        "tags": ["统一视频 API"],
+        "summary": "下载平台素材文件",
+        "operationId": "downloadVideoMediaFile",
+        "description": "验证文件归属后，以 307 重定向到 COS 公共 URL 或预签名下载 URL。HTTP 客户端通常会自动跟随此重定向。",
+        "security": [{"BearerAuth": []}],
+        "parameters": [{"$ref": "#/components/parameters/DarlFileID"}],
+        "responses": {
+          "307": {
+            "description": "重定向到素材文件",
+            "headers": {
+              "Location": {"description": "COS 文件访问 URL", "schema": {"type": "string", "format": "uri"}}
+            }
+          },
+          "404": {"$ref": "#/components/responses/DarlFileNotFound"},
+          "502": {"$ref": "#/components/responses/DarlFileStorageError"},
+          "503": {"$ref": "#/components/responses/DarlFileStorageUnavailable"}
+        }
+      }
+    },
+    "/api/v3/files/uploads": {
+      "post": {
+        "tags": ["统一视频 API"],
+        "summary": "上传素材文件（NoToken 兼容）",
+        "operationId": "createNoTokenCompatibleVideoMediaFile",
+        "description": "兼容 NoToken 的本地图片上传路径。请求只需传 file；平台也接受视频和音频，供其他视频模型复用。",
+        "security": [{"BearerAuth": []}],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {"type": "object", "required": ["file"], "properties": {"file": {"type": "string", "format": "binary", "description": "图片、视频或音频文件；最大 100 MiB"}}},
+              "encoding": {"file": {"contentType": "image/*,video/*,audio/*,application/ogg"}}
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "上传成功",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/DarlNoTokenVideoMediaFile"},
+                "example": {"id": "file_a1b2c3d4", "object": "file", "filename": "person.png", "bytes": 248102, "created_at": 1781180000}
+              }
+            }
+          },
+          "400": {"$ref": "#/components/responses/DarlFileInvalidRequest"},
+          "413": {"$ref": "#/components/responses/DarlFileTooLarge"},
+          "502": {"$ref": "#/components/responses/DarlFileStorageError"},
+          "503": {"$ref": "#/components/responses/DarlFileStorageUnavailable"}
+        }
+      }
+    },
+    "/api/v3/files/{file_id}": {
+      "get": {
+        "tags": ["统一视频 API"],
+        "summary": "查询素材文件（NoToken 兼容）",
+        "operationId": "getNoTokenCompatibleVideoMediaFile",
+        "description": "兼容 NoToken 的素材查询响应。返回的 url 可直接作为图生视频的 image_url.url。",
+        "security": [{"BearerAuth": []}],
+        "parameters": [{"$ref": "#/components/parameters/DarlFileID"}],
+        "responses": {
+          "200": {
+            "description": "文件信息",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/DarlNoTokenVideoMediaFile"},
+                "example": {"id": "file_a1b2c3d4", "object": "file", "filename": "person.png", "bytes": 248102, "created_at": 1781180000, "url": "https://media.example.com/media/uploads/2026/08/file_a1b2c3d4.png"}
+              }
+            }
+          },
+          "404": {"$ref": "#/components/responses/DarlFileNotFound"},
+          "502": {"$ref": "#/components/responses/DarlFileStorageError"},
+          "503": {"$ref": "#/components/responses/DarlFileStorageUnavailable"}
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "BearerAuth": {"type": "http", "scheme": "bearer", "bearerFormat": "API Key"}
+    },
+    "parameters": {
+      "DarlFileID": {"name": "file_id", "in": "path", "required": true, "description": "上传接口返回的平台 file_* ID", "schema": {"type": "string", "pattern": "^file_[A-Za-z0-9]+$"}, "example": "file_a1b2c3d4"}
+    },
+    "schemas": {
+      "DarlVideoMediaFileUpload": {
+        "type": "object",
+        "required": ["file"],
+        "properties": {
+          "file": {"type": "string", "format": "binary", "description": "图片、视频或音频文件；服务端按内容识别类型，最大 100 MiB"},
+          "purpose": {"type": "string", "maxLength": 64, "default": "vision", "description": "素材用途；省略时为 vision，最长 64 个字符"}
+        }
+      },
+      "DarlVideoMediaFile": {
+        "type": "object",
+        "required": ["id", "object", "filename", "purpose", "bytes", "created_at"],
+        "properties": {
+          "id": {"type": "string", "description": "平台文件 ID"},
+          "object": {"type": "string", "enum": ["file"]},
+          "filename": {"type": "string", "description": "上传时的原始文件名"},
+          "purpose": {"type": "string", "description": "素材用途"},
+          "bytes": {"type": "integer", "format": "int64", "description": "文件大小，单位为字节"},
+          "created_at": {"type": "integer", "format": "int64", "description": "上传时间 Unix 时间戳"},
+          "url": {"type": "string", "format": "uri", "description": "仅查询响应提供。可直接填入视频请求的媒体 URL 字段；公共 URL 或预签名 URL 的有效期由 COS 配置决定"}
+        }
+      },
+      "DarlNoTokenVideoMediaFile": {
+        "type": "object",
+        "required": ["id", "object", "filename", "bytes", "created_at"],
+        "properties": {
+          "id": {"type": "string", "description": "平台文件 ID"},
+          "object": {"type": "string", "enum": ["file"]},
+          "filename": {"type": "string", "description": "上传时的原始文件名"},
+          "bytes": {"type": "integer", "format": "int64", "description": "文件大小，单位为字节"},
+          "created_at": {"type": "integer", "format": "int64", "description": "上传时间 Unix 时间戳"},
+          "url": {"type": "string", "format": "uri", "description": "仅查询响应提供，可用于 NoToken 的 image_url.url"}
+        }
+      },
+      "DarlFileError": {
+        "type": "object",
+        "required": ["error"],
+        "properties": {
+          "error": {"type": "object", "required": ["message", "type"], "properties": {"message": {"type": "string"}, "type": {"type": "string"}, "param": {"type": "string", "nullable": true}}}
+        }
+      }
+    },
+    "responses": {
+      "DarlFileInvalidRequest": {"description": "上传字段缺失、文件为空或媒体类型不支持", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DarlFileError"}}}},
+      "DarlFileTooLarge": {"description": "文件超过 100 MiB", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DarlFileError"}}}},
+      "DarlFileNotFound": {"description": "文件不存在，或不属于当前 API Token 的用户", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DarlFileError"}}}},
+      "DarlFileStorageError": {"description": "COS 上传或生成访问 URL 失败", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DarlFileError"}}}},
+      "DarlFileStorageUnavailable": {"description": "腾讯云 COS 未启用或配置不完整", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DarlFileError"}}}}
+    }
+  }
+}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"database/sql/driver"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
@@ -105,11 +106,96 @@ type TaskPrivateData struct {
 	UpstreamTaskID string `json:"upstream_task_id,omitempty"` // 上游真实 task ID
 	ResultURL      string `json:"result_url,omitempty"`       // 任务成功后的结果 URL（视频地址等）
 	// 计费上下文：用于异步退款/差额结算（轮询阶段读取）
-	BillingSource  string              `json:"billing_source,omitempty"`  // "wallet" 或 "subscription"
-	SubscriptionId int                 `json:"subscription_id,omitempty"` // 订阅 ID，用于订阅退款
-	TokenId        int                 `json:"token_id,omitempty"`        // 令牌 ID，用于令牌额度退款
-	NodeName       string              `json:"node_name,omitempty"`       // 发起任务的节点名，轮询结算阶段据此归属日志而非最后查询节点
-	BillingContext *TaskBillingContext `json:"billing_context,omitempty"` // 计费参数快照（用于轮询阶段重新计算）
+	BillingSource      string                `json:"billing_source,omitempty"`  // "wallet" 或 "subscription"
+	SubscriptionId     int                   `json:"subscription_id,omitempty"` // 订阅 ID，用于订阅退款
+	TokenId            int                   `json:"token_id,omitempty"`        // 令牌 ID，用于令牌额度退款
+	NodeName           string                `json:"node_name,omitempty"`       // 发起任务的节点名，轮询结算阶段据此归属日志而非最后查询节点
+	BillingContext     *TaskBillingContext   `json:"billing_context,omitempty"` // 计费参数快照（用于轮询阶段重新计算）
+	VideoRequest       *VideoRequestSnapshot `json:"video_request,omitempty"`   // 视频请求参数快照（用于查询响应兜底）
+	LastPollingError   string                `json:"last_polling_error,omitempty"`
+	LastPollingErrorAt int64                 `json:"last_polling_error_at,omitempty"`
+}
+
+type VideoRequestSnapshot struct {
+	Model         string                    `json:"model,omitempty"`
+	Prompt        string                    `json:"prompt,omitempty"`
+	Duration      int                       `json:"duration,omitempty"`
+	AspectRatio   string                    `json:"aspect_ratio,omitempty"`
+	Size          string                    `json:"size,omitempty"`
+	Resolution    string                    `json:"resolution,omitempty"`
+	GenerateAudio *bool                     `json:"generate_audio,omitempty"`
+	Watermark     *bool                     `json:"watermark,omitempty"`
+	Seed          *int                      `json:"seed,omitempty"`
+	Content       []VideoRequestContentItem `json:"content,omitempty"`
+}
+
+// VideoRequestContentItem is the safe, normalized media input retained for an
+// async video task. URLs are redacted before persistence so signed access
+// tokens never become visible through the admin task log.
+type VideoRequestContentItem struct {
+	Type string `json:"type"`
+	Role string `json:"role,omitempty"`
+	Text string `json:"text,omitempty"`
+	URL  string `json:"url,omitempty"`
+}
+
+// NewVideoRequestSnapshot retains the user-visible request fields needed to
+// diagnose an async video task. It deliberately excludes arbitrary metadata
+// and raw request bodies because those may contain credentials.
+func NewVideoRequestSnapshot(modelName string, request commonRelay.TaskSubmitReq) *VideoRequestSnapshot {
+	snapshot := &VideoRequestSnapshot{
+		Model:         modelName,
+		Prompt:        request.Prompt,
+		Duration:      request.DurationSeconds(),
+		AspectRatio:   request.AspectRatioValue(),
+		Size:          request.Size,
+		Resolution:    request.Resolution,
+		GenerateAudio: copyBool(request.GenerateAudio),
+		Watermark:     copyBool(request.Watermark),
+		Seed:          copyInt(request.Seed),
+	}
+
+	for _, item := range request.VideoContent() {
+		content := VideoRequestContentItem{
+			Type: item.Type,
+			Role: item.Role,
+		}
+		switch item.Type {
+		case "text":
+			content.Text = item.Text
+		case "image_url":
+			if item.ImageURL != nil {
+				content.URL = commonRelay.SanitizeURLForLog(item.ImageURL.URL)
+			}
+		case "video_url":
+			if item.VideoURL != nil {
+				content.URL = commonRelay.SanitizeURLForLog(item.VideoURL.URL)
+			}
+		case "audio_url":
+			if item.AudioURL != nil {
+				content.URL = commonRelay.SanitizeURLForLog(item.AudioURL.URL)
+			}
+		}
+		snapshot.Content = append(snapshot.Content, content)
+	}
+
+	return snapshot
+}
+
+func copyBool(value *bool) *bool {
+	if value == nil {
+		return nil
+	}
+	copy := *value
+	return &copy
+}
+
+func copyInt(value *int) *int {
+	if value == nil {
+		return nil
+	}
+	copy := *value
+	return &copy
 }
 
 // TaskBillingContext 记录任务提交时的计费参数，以便轮询阶段可以重新计算额度。
@@ -179,7 +265,14 @@ func InitTask(platform constant.TaskPlatform, relayInfo *commonRelay.RelayInfo) 
 	privateData := TaskPrivateData{}
 	if relayInfo != nil && relayInfo.ChannelMeta != nil {
 		if relayInfo.ChannelMeta.ChannelType == constant.ChannelTypeGemini ||
-			relayInfo.ChannelMeta.ChannelType == constant.ChannelTypeVertexAi {
+			relayInfo.ChannelMeta.ChannelType == constant.ChannelTypeVertexAi ||
+			relayInfo.ChannelMeta.ChannelType == constant.ChannelTypeOpenAI ||
+			relayInfo.ChannelMeta.ChannelType == constant.ChannelTypeSora ||
+			relayInfo.ChannelMeta.ChannelType == constant.ChannelTypeDoubaoVideo ||
+			relayInfo.ChannelMeta.ChannelType == constant.ChannelTypeVolcEngine ||
+			relayInfo.ChannelMeta.ChannelType == constant.ChannelTypeMAIToken ||
+			relayInfo.ChannelMeta.ChannelType == constant.ChannelTypeNoToken ||
+			relayInfo.ChannelMeta.ChannelType == constant.ChannelTypeVP {
 			privateData.Key = relayInfo.ChannelMeta.ApiKey
 		}
 		if relayInfo.UpstreamModelName != "" {
@@ -349,6 +442,30 @@ func GetByTaskId(userId int, taskId string) (*Task, bool, error) {
 	return task, exist, err
 }
 
+func GetTaskByPublicTaskID(taskID string) (*Task, bool, error) {
+	if taskID == "" {
+		return nil, false, nil
+	}
+	var task Task
+	err := DB.Where("task_id = ?", taskID).First(&task).Error
+	exists, err := RecordExist(err)
+	if err != nil {
+		return nil, false, err
+	}
+	return &task, exists, nil
+}
+
+func GetTaskByID(id int64) (*Task, error) {
+	if id <= 0 {
+		return nil, errors.New("task id must be positive")
+	}
+	var task Task
+	if err := DB.First(&task, id).Error; err != nil {
+		return nil, err
+	}
+	return &task, nil
+}
+
 func GetByTaskIds(userId int, taskIds []any) ([]*Task, error) {
 	if len(taskIds) == 0 {
 		return nil, nil
@@ -370,13 +487,15 @@ func (Task *Task) Insert() error {
 }
 
 type taskSnapshot struct {
-	Status     TaskStatus
-	Progress   string
-	StartTime  int64
-	FinishTime int64
-	FailReason string
-	ResultURL  string
-	Data       json.RawMessage
+	Status             TaskStatus
+	Progress           string
+	StartTime          int64
+	FinishTime         int64
+	FailReason         string
+	ResultURL          string
+	LastPollingError   string
+	LastPollingErrorAt int64
+	Data               json.RawMessage
 }
 
 func (s taskSnapshot) Equal(other taskSnapshot) bool {
@@ -386,18 +505,22 @@ func (s taskSnapshot) Equal(other taskSnapshot) bool {
 		s.FinishTime == other.FinishTime &&
 		s.FailReason == other.FailReason &&
 		s.ResultURL == other.ResultURL &&
+		s.LastPollingError == other.LastPollingError &&
+		s.LastPollingErrorAt == other.LastPollingErrorAt &&
 		bytes.Equal(s.Data, other.Data)
 }
 
 func (t *Task) Snapshot() taskSnapshot {
 	return taskSnapshot{
-		Status:     t.Status,
-		Progress:   t.Progress,
-		StartTime:  t.StartTime,
-		FinishTime: t.FinishTime,
-		FailReason: t.FailReason,
-		ResultURL:  t.PrivateData.ResultURL,
-		Data:       t.Data,
+		Status:             t.Status,
+		Progress:           t.Progress,
+		StartTime:          t.StartTime,
+		FinishTime:         t.FinishTime,
+		FailReason:         t.FailReason,
+		ResultURL:          t.PrivateData.ResultURL,
+		LastPollingError:   t.PrivateData.LastPollingError,
+		LastPollingErrorAt: t.PrivateData.LastPollingErrorAt,
+		Data:               t.Data,
 	}
 }
 
@@ -514,7 +637,12 @@ func (t *Task) ToOpenAIVideo() *dto.OpenAIVideo {
 	openAIVideo.Model = t.Properties.OriginModelName
 	openAIVideo.SetProgressStr(t.Progress)
 	openAIVideo.CreatedAt = t.CreatedAt
-	openAIVideo.CompletedAt = t.UpdatedAt
-	openAIVideo.SetMetadata("url", t.GetResultURL())
+	if t.Status == TaskStatusSuccess || t.Status == TaskStatusFailure {
+		openAIVideo.CompletedAt = t.UpdatedAt
+	}
+	if t.Status == TaskStatusSuccess {
+		openAIVideo.VideoURL = t.GetResultURL()
+		openAIVideo.SetMetadata("url", openAIVideo.VideoURL)
+	}
 	return openAIVideo
 }

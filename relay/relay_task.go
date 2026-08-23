@@ -695,6 +695,12 @@ func mapTaskStatusToSimple(status model.TaskStatus) string {
 }
 
 func TaskModel2Dto(task *model.Task) *dto.TaskDto {
+	data := task.Data
+	if adaptor := GetTaskAdaptor(task.Platform); adaptor != nil {
+		if _, ok := adaptor.(channel.OpenAIVideoConverter); ok {
+			data = redactVideoResponseBody(task.Data, task.TaskID)
+		}
+	}
 	return &dto.TaskDto{
 		ID:         task.ID,
 		CreatedAt:  task.CreatedAt,
@@ -707,7 +713,7 @@ func TaskModel2Dto(task *model.Task) *dto.TaskDto {
 		Quota:      task.Quota,
 		Action:     task.Action,
 		Status:     string(task.Status),
-		FailReason: task.FailReason,
+		FailReason: relaycommon.SanitizeLogText(task.FailReason),
 		ResultURL:  task.GetResultURL(),
 		SubmitTime: task.SubmitTime,
 		StartTime:  task.StartTime,
@@ -715,6 +721,129 @@ func TaskModel2Dto(task *model.Task) *dto.TaskDto {
 		Progress:   task.Progress,
 		Properties: task.Properties,
 		Username:   task.Username,
-		Data:       task.Data,
+		Data:       data,
+	}
+}
+
+func TaskModel2AdminDetailDto(task *model.Task) *dto.TaskDetailDto {
+	detail := &dto.TaskDetailDto{
+		TaskDto:            TaskModel2Dto(task),
+		UpstreamTaskID:     task.GetUpstreamTaskID(),
+		LastPollingError:   relaycommon.SanitizeLogText(task.PrivateData.LastPollingError),
+		LastPollingErrorAt: task.PrivateData.LastPollingErrorAt,
+	}
+	// The result is served through the authenticated video proxy. Do not expose
+	// a direct upstream URL here because it can carry a time-limited signature.
+	detail.ResultURL = ""
+	detail.Data = redactTaskDetailResponse(detail.Data)
+	if request := task.PrivateData.VideoRequest; request != nil {
+		detail.Request = &dto.TaskRequestSnapshotDto{
+			Model:         request.Model,
+			Prompt:        request.Prompt,
+			Duration:      request.Duration,
+			AspectRatio:   request.AspectRatio,
+			Size:          request.Size,
+			Resolution:    request.Resolution,
+			GenerateAudio: request.GenerateAudio,
+			Watermark:     request.Watermark,
+			Seed:          request.Seed,
+		}
+		for _, item := range request.Content {
+			detail.Request.Content = append(detail.Request.Content, dto.TaskRequestContentItemDto{
+				Type: item.Type,
+				Role: item.Role,
+				Text: item.Text,
+				URL:  item.URL,
+			})
+		}
+	}
+	return detail
+}
+
+func redactTaskDetailResponse(data []byte) []byte {
+	if len(data) == 0 {
+		return data
+	}
+	var body any
+	if err := common.Unmarshal(data, &body); err != nil {
+		return nil
+	}
+	body = redactTaskDetailValue(body)
+	redacted, err := common.Marshal(body)
+	if err != nil {
+		return nil
+	}
+	return redacted
+}
+
+func redactTaskDetailValue(value any) any {
+	switch current := value.(type) {
+	case map[string]any:
+		for key, child := range current {
+			if isSensitiveTaskDetailKey(key) {
+				current[key] = "***masked***"
+				continue
+			}
+			current[key] = redactTaskDetailValue(child)
+		}
+		return current
+	case []any:
+		for index, child := range current {
+			current[index] = redactTaskDetailValue(child)
+		}
+		return current
+	case string:
+		return relaycommon.SanitizeLogText(current)
+	}
+	return value
+}
+
+func isSensitiveTaskDetailKey(key string) bool {
+	normalized := strings.NewReplacer("-", "", "_", "").Replace(strings.ToLower(strings.TrimSpace(key)))
+	switch normalized {
+	case "key", "apikey", "authorization", "accesstoken", "refreshtoken", "idtoken", "token", "bearertoken", "clientsecret", "secret", "password", "passwd", "credential", "credentials", "xamzsecuritytoken":
+		return true
+	default:
+		return strings.Contains(normalized, "secret") ||
+			strings.Contains(normalized, "credential") ||
+			strings.HasSuffix(normalized, "apikey")
+	}
+}
+
+func redactVideoResponseBody(data []byte, publicTaskID string) []byte {
+	if len(data) == 0 {
+		return data
+	}
+	var body interface{}
+	if err := common.Unmarshal(data, &body); err != nil {
+		return nil
+	}
+	switch body.(type) {
+	case map[string]interface{}, []interface{}:
+		redactVideoTaskIDs(body, publicTaskID)
+	default:
+		return nil
+	}
+	redacted, err := common.Marshal(body)
+	if err != nil {
+		return nil
+	}
+	return redacted
+}
+
+func redactVideoTaskIDs(value interface{}, publicTaskID string) {
+	switch value := value.(type) {
+	case map[string]interface{}:
+		for key, child := range value {
+			if key == "id" || key == "task_id" {
+				value[key] = publicTaskID
+				continue
+			}
+			redactVideoTaskIDs(child, publicTaskID)
+		}
+	case []interface{}:
+		for _, child := range value {
+			redactVideoTaskIDs(child, publicTaskID)
+		}
 	}
 }

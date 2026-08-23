@@ -1,0 +1,210 @@
+package maitoken
+
+import (
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/model"
+	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func newMAITokenContext(body string) (*gin.Context, *relaycommon.RelayInfo) {
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/videos", strings.NewReader(body))
+	c.Request.Header.Set("Content-Type", "application/json")
+	info := &relaycommon.RelayInfo{
+		ChannelMeta:     &relaycommon.ChannelMeta{ChannelBaseUrl: defaultBaseURL},
+		TaskRelayInfo:   &relaycommon.TaskRelayInfo{},
+		OriginModelName: "seedance-2.0-720p",
+	}
+	info.UpstreamModelName = "sd-2.0-720p"
+	return c, info
+}
+
+func TestTaskAdaptorBuildsMAITokenRequestFromUnifiedVideoFields(t *testing.T) {
+	c, info := newMAITokenContext(`{
+		"model":"seedance-2.0-720p",
+		"prompt":"让人物参考动作视频自然转身",
+		"duration":5,
+		"aspect_ratio":"16:9",
+		"size":"1280x720",
+		"resolution":"720p",
+		"reference_images":["https://example.com/person.png"],
+		"reference_videos":["https://example.com/action.mp4"],
+		"reference_audios":["https://example.com/music.mp3"],
+		"generate_audio":false,
+		"seed":-1
+	}`)
+	defer common.CleanupBodyStorage(c)
+	adaptor := &TaskAdaptor{}
+	adaptor.Init(info)
+
+	require.Nil(t, adaptor.ValidateRequestAndSetAction(c, info))
+	body, err := adaptor.BuildRequestBody(c, info)
+	require.NoError(t, err)
+	var request createRequest
+	require.NoError(t, common.DecodeJson(body, &request))
+
+	assert.Equal(t, "sd-2.0-720p", request.Model)
+	assert.Equal(t, "5", request.Seconds)
+	assert.Equal(t, "16:9", request.Ratio)
+	assert.Equal(t, "1280x720", request.Size)
+	assert.Equal(t, "720p", request.Resolution)
+	require.NotNil(t, request.GenerateAudio)
+	assert.False(t, *request.GenerateAudio)
+	require.NotNil(t, request.Seed)
+	assert.Equal(t, -1, *request.Seed)
+	require.Len(t, request.Content, 4)
+	assert.Equal(t, "text", request.Content[0].Type)
+	assert.Equal(t, "reference_image", request.Content[1].Role)
+	assert.Equal(t, "reference_video", request.Content[2].Role)
+	assert.Equal(t, "reference_audio", request.Content[3].Role)
+}
+
+func TestTaskAdaptorAcceptsContentCompatibilityInput(t *testing.T) {
+	c, info := newMAITokenContext(`{
+		"model":"seedance-2.0-720p",
+		"content":[
+			{"type":"text","text":"让人物自然微笑"},
+			{"type":"image_url","image_url":{"url":"https://example.com/person.png"}}
+		],
+		"seconds":"5",
+		"ratio":"9:16"
+	}`)
+	defer common.CleanupBodyStorage(c)
+	adaptor := &TaskAdaptor{}
+
+	require.Nil(t, adaptor.ValidateRequestAndSetAction(c, info))
+	req, err := relaycommon.GetTaskRequest(c)
+	require.NoError(t, err)
+	assert.Equal(t, "让人物自然微笑", req.Prompt)
+	assert.Equal(t, "9:16", req.AspectRatioValue())
+}
+
+func TestTaskAdaptorRejectsUnsupportedOrUnsafeParameters(t *testing.T) {
+	tests := []struct {
+		name string
+		body string
+		code string
+	}{
+		{
+			name: "watermark",
+			body: `{"model":"seedance-2.0-720p","prompt":"test","duration":5,"watermark":false}`,
+			code: "unsupported_parameter",
+		},
+		{
+			name: "duration",
+			body: `{"model":"seedance-2.0-720p","prompt":"test","duration":16}`,
+			code: "invalid_duration",
+		},
+		{
+			name: "invalid seconds",
+			body: `{"model":"seedance-2.0-720p","prompt":"test","seconds":"five"}`,
+			code: "invalid_seconds",
+		},
+		{
+			name: "explicit zero duration",
+			body: `{"model":"seedance-2.0-720p","prompt":"test","duration":0}`,
+			code: "invalid_duration",
+		},
+		{
+			name: "explicit zero seconds",
+			body: `{"model":"seedance-2.0-720p","prompt":"test","seconds":"0"}`,
+			code: "invalid_duration",
+		},
+		{
+			name: "explicit empty seconds",
+			body: `{"model":"seedance-2.0-720p","prompt":"test","seconds":""}`,
+			code: "invalid_duration",
+		},
+		{
+			name: "video without image",
+			body: `{"model":"seedance-2.0-720p","prompt":"test","duration":5,"reference_videos":["https://example.com/action.mp4"]}`,
+			code: "invalid_content",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c, info := newMAITokenContext(tt.body)
+			defer common.CleanupBodyStorage(c)
+			taskErr := (&TaskAdaptor{}).ValidateRequestAndSetAction(c, info)
+			require.NotNil(t, taskErr)
+			assert.Equal(t, tt.code, taskErr.Code)
+		})
+	}
+}
+
+func TestTaskAdaptorDefaultsAbsentDurationToFourSeconds(t *testing.T) {
+	c, info := newMAITokenContext(`{"model":"seedance-2.0-720p","prompt":"test"}`)
+	defer common.CleanupBodyStorage(c)
+	adaptor := &TaskAdaptor{}
+
+	require.Nil(t, adaptor.ValidateRequestAndSetAction(c, info))
+	body, err := adaptor.BuildRequestBody(c, info)
+	require.NoError(t, err)
+	var request createRequest
+	require.NoError(t, common.DecodeJson(body, &request))
+	assert.Equal(t, "4", request.Seconds)
+}
+
+func TestTaskAdaptorKeepsUpstreamTaskIDPrivateAndNormalizesStatus(t *testing.T) {
+	recorder := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(recorder)
+	c.Set("task_request", relaycommon.TaskSubmitReq{Duration: 5, Resolution: "720p", AspectRatio: "16:9"})
+	info := &relaycommon.RelayInfo{
+		TaskRelayInfo:   &relaycommon.TaskRelayInfo{PublicTaskID: "task_public"},
+		OriginModelName: "seedance-2.0-720p",
+	}
+	resp := &http.Response{Body: io.NopCloser(strings.NewReader(`{"id":"task_upstream","status":"queued"}`))}
+
+	upstreamID, _, taskErr := (&TaskAdaptor{}).DoResponse(c, resp, info)
+
+	require.Nil(t, taskErr)
+	assert.Equal(t, "task_upstream", upstreamID)
+	assert.Contains(t, recorder.Body.String(), `"id":"task_public"`)
+	assert.NotContains(t, recorder.Body.String(), upstreamID)
+
+	result, err := (&TaskAdaptor{}).ParseTaskResult([]byte(`{"id":"task_upstream","status":"completed","progress":100,"video_url":"https://cdn.example.com/video.mp4"}`))
+	require.NoError(t, err)
+	assert.Equal(t, string(model.TaskStatusSuccess), result.Status)
+	assert.Empty(t, result.Url)
+}
+
+func TestConvertToOpenAIVideoUsesRequestSnapshotFallback(t *testing.T) {
+	task := &model.Task{
+		TaskID:    "task_public",
+		Status:    model.TaskStatusInProgress,
+		UpdatedAt: 123,
+		Data:      []byte(`{"status":"processing"}`),
+		Properties: model.Properties{
+			UpstreamModelName: "sd-2.0-720p",
+		},
+		PrivateData: model.TaskPrivateData{
+			VideoRequest: &model.VideoRequestSnapshot{
+				Duration:    5,
+				AspectRatio: "16:9",
+				Size:        "1280x720",
+				Resolution:  "720p",
+			},
+		},
+	}
+
+	data, err := (&TaskAdaptor{}).ConvertToOpenAIVideo(task)
+	require.NoError(t, err)
+	var video map[string]interface{}
+	require.NoError(t, common.Unmarshal(data, &video))
+	assert.Equal(t, float64(5), video["duration"])
+	assert.Equal(t, "5", video["seconds"])
+	assert.Equal(t, "16:9", video["aspect_ratio"])
+	assert.Equal(t, "1280x720", video["size"])
+	assert.Equal(t, "720p", video["resolution"])
+	assert.NotContains(t, video, "completed_at")
+}

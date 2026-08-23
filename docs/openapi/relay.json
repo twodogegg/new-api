@@ -28,7 +28,10 @@
       "name": "视频生成"
     },
     {
-      "name": "视频生成/Sora兼容格式"
+      "name": "视频生成/统一格式"
+    },
+    {
+      "name": "视频生成/素材文件"
     },
     {
       "name": "视频生成/Kling格式"
@@ -547,14 +550,19 @@
       "post": {
         "summary": "创建视频 ",
         "deprecated": false,
-        "description": "OpenAI 兼容的视频生成接口。\n\n参考文档: https://platform.openai.com/docs/api-reference/videos/create\n",
+        "description": "统一视频生成接口。推荐使用 application/json 的统一字段；同时保留 OpenAI/Sora multipart 字段作为兼容输入。不同上游的字段、状态和结果地址由渠道适配器转换。\n",
         "operationId": "createVideo",
         "tags": [
-          "视频生成/Sora兼容格式"
+          "视频生成/统一格式"
         ],
         "parameters": [],
         "requestBody": {
           "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnifiedVideoRequest"
+              }
+            },
             "multipart/form-data": {
               "schema": {
                 "type": "object",
@@ -592,76 +600,19 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "id": {
-                      "type": "string",
-                      "description": "视频 ID"
-                    },
-                    "object": {
-                      "type": "string",
-                      "description": "对象类型"
-                    },
-                    "model": {
-                      "type": "string",
-                      "description": "使用的模型"
-                    },
-                    "status": {
-                      "type": "string",
-                      "description": "任务状态"
-                    },
-                    "progress": {
-                      "type": "integer",
-                      "description": "进度百分比"
-                    },
-                    "created_at": {
-                      "type": "integer",
-                      "description": "创建时间戳"
-                    },
-                    "seconds": {
-                      "type": "string",
-                      "description": "视频时长"
-                    },
-                    "completed_at": {
-                      "type": "integer",
-                      "description": "完成时间戳"
-                    },
-                    "expires_at": {
-                      "type": "integer",
-                      "description": "过期时间戳"
-                    },
-                    "size": {
-                      "type": "string",
-                      "description": "视频尺寸"
-                    },
-                    "error": {
-                      "$ref": "#/components/schemas/OpenAIVideoError"
-                    },
-                    "metadata": {
-                      "type": "object",
-                      "description": "额外元数据",
-                      "additionalProperties": true,
-                      "properties": {}
-                    }
-                  },
-                  "required": [
-                    "id",
-                    "object",
-                    "model",
-                    "status",
-                    "progress",
-                    "created_at",
-                    "seconds"
-                  ]
+                  "$ref": "#/components/schemas/OpenAIVideo"
                 },
                 "example": {
-                  "id": "sora-2-123456",
+                  "id": "task_xxxxxxxxx",
                   "object": "video",
-                  "model": "sora-2",
+                  "model": "seedance-2.0-720p",
                   "status": "queued",
                   "progress": 0,
-                  "created_at": 1764347090922,
-                  "seconds": "8"
+                  "created_at": 1781180000,
+                  "seconds": "5",
+                  "duration": 5,
+                  "aspect_ratio": "16:9",
+                  "resolution": "720p"
                 }
               }
             },
@@ -693,7 +644,7 @@
         "description": "OpenAI 兼容的视频任务状态查询接口。\n\n返回视频任务的详细状态信息。\n",
         "operationId": "getVideo",
         "tags": [
-          "视频生成/Sora兼容格式"
+          "视频生成/统一格式"
         ],
         "parameters": [
           {
@@ -713,48 +664,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "id": {
-                      "type": "string"
-                    },
-                    "object": {
-                      "type": "string"
-                    },
-                    "model": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "string"
-                    },
-                    "progress": {
-                      "type": "integer"
-                    },
-                    "created_at": {
-                      "type": "integer"
-                    },
-                    "seconds": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "id",
-                    "object",
-                    "model",
-                    "status",
-                    "progress",
-                    "created_at",
-                    "seconds"
-                  ]
+                  "$ref": "#/components/schemas/OpenAIVideo"
                 },
                 "example": {
-                  "id": "sora-2-123456",
+                  "id": "task_xxxxxxxxx",
                   "object": "video",
-                  "model": "sora-2",
-                  "status": "queued",
-                  "progress": 0,
-                  "created_at": 1764347090922,
-                  "seconds": "8"
+                  "model": "seedance-2.0-720p",
+                  "status": "completed",
+                  "progress": 100,
+                  "created_at": 1781180000,
+                  "seconds": "5",
+                  "duration": 5,
+                  "aspect_ratio": "16:9",
+                  "resolution": "720p",
+                  "video_url": "https://new-api.example.com/v1/videos/task_xxxxxxxxx/content"
                 }
               }
             },
@@ -786,7 +709,7 @@
         "description": "获取已完成视频任务的视频文件内容。\n\n此接口会代理返回视频文件流。\n",
         "operationId": "getVideoContent",
         "tags": [
-          "视频生成/Sora兼容格式"
+          "视频生成/统一格式"
         ],
         "parameters": [
           {
@@ -2137,12 +2060,12 @@
         ]
       },
       "post": {
-        "summary": "上传文件 (未实现)",
+        "summary": "上传视频素材文件",
         "deprecated": false,
-        "description": "此接口尚未实现",
+        "description": "上传图片、视频或音频到平台配置的腾讯云 COS。成功后先得到平台 file ID；调用查询接口取得可供视频上游读取的公网 URL。单个文件最大 100 MiB。",
         "operationId": "createFile",
         "tags": [
-          "未实现/Files"
+          "视频生成/素材文件"
         ],
         "parameters": [],
         "requestBody": {
@@ -2150,15 +2073,19 @@
             "multipart/form-data": {
               "schema": {
                 "type": "object",
+                "required": [
+                  "file"
+                ],
                 "properties": {
                   "file": {
                     "type": "string",
                     "format": "binary",
-                    "example": ""
+                    "description": "图片、视频或音频文件；服务端按内容识别类型，最大 100 MiB"
                   },
                   "purpose": {
                     "type": "string",
-                    "example": ""
+                    "default": "vision",
+                    "description": "素材用途；省略时为 vision"
                   }
                 }
               }
@@ -2166,12 +2093,20 @@
           }
         },
         "responses": {
-          "501": {
-            "description": "未实现",
+          "200": {
+            "description": "上传成功",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
+                  "$ref": "#/components/schemas/FileResponse"
+                },
+                "example": {
+                  "id": "file_a1b2c3d4",
+                  "object": "file",
+                  "filename": "person.png",
+                  "purpose": "vision",
+                  "bytes": 248102,
+                  "created_at": 1781180000
                 }
               }
             },
@@ -2187,32 +2122,41 @@
     },
     "/v1/files/{file_id}": {
       "get": {
-        "summary": "获取文件信息 (未实现)",
+        "summary": "查询视频素材文件",
         "deprecated": false,
-        "description": "此接口尚未实现",
+        "description": "返回当前 API Token 所属用户的素材元数据和供视频上游读取的 URL。不可直接把 file_id 填入视频请求的媒体 URL 字段。",
         "operationId": "retrieveFile",
         "tags": [
-          "未实现/Files"
+          "视频生成/素材文件"
         ],
         "parameters": [
           {
             "name": "file_id",
             "in": "path",
-            "description": "",
+            "description": "上传接口返回的平台 file_* ID",
             "required": true,
-            "example": "",
+            "example": "file_a1b2c3d4",
             "schema": {
               "type": "string"
             }
           }
         ],
         "responses": {
-          "501": {
-            "description": "未实现",
+          "200": {
+            "description": "文件信息",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
+                  "$ref": "#/components/schemas/FileResponse"
+                },
+                "example": {
+                  "id": "file_a1b2c3d4",
+                  "object": "file",
+                  "filename": "person.png",
+                  "purpose": "vision",
+                  "bytes": 248102,
+                  "created_at": 1781180000,
+                  "url": "https://media.example.com/media/uploads/2026/08/file_a1b2c3d4.png"
                 }
               }
             },
@@ -2267,36 +2211,37 @@
     },
     "/v1/files/{file_id}/content": {
       "get": {
-        "summary": "获取文件内容 (未实现)",
+        "summary": "下载视频素材文件",
         "deprecated": false,
-        "description": "此接口尚未实现",
+        "description": "验证文件归属后，以 307 重定向到 COS 公共 URL 或预签名下载 URL。HTTP 客户端通常会自动跟随此重定向。",
         "operationId": "downloadFile",
         "tags": [
-          "未实现/Files"
+          "视频生成/素材文件"
         ],
         "parameters": [
           {
             "name": "file_id",
             "in": "path",
-            "description": "",
+            "description": "上传接口返回的平台 file_* ID",
             "required": true,
-            "example": "",
+            "example": "file_a1b2c3d4",
             "schema": {
               "type": "string"
             }
           }
         ],
         "responses": {
-          "501": {
-            "description": "未实现",
-            "content": {
-              "application/json": {
+          "307": {
+            "description": "重定向到 COS 文件访问 URL",
+            "headers": {
+              "Location": {
+                "description": "素材下载地址",
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
+                  "type": "string",
+                  "format": "uri"
                 }
               }
-            },
-            "headers": {}
+            }
           }
         },
         "security": [
@@ -2309,6 +2254,51 @@
   },
   "components": {
     "schemas": {
+      "FileResponse": {
+        "type": "object",
+        "required": [
+          "id",
+          "object",
+          "filename",
+          "bytes",
+          "created_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "平台文件 ID"
+          },
+          "object": {
+            "type": "string",
+            "enum": [
+              "file"
+            ]
+          },
+          "filename": {
+            "type": "string",
+            "description": "上传时的原始文件名"
+          },
+          "purpose": {
+            "type": "string",
+            "description": "素材用途"
+          },
+          "bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "文件大小，单位为字节"
+          },
+          "created_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "上传时间 Unix 时间戳"
+          },
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "description": "仅查询响应提供，可直接填入视频请求的媒体 URL 字段"
+          }
+        }
+      },
       "ErrorResponse": {
         "type": "object",
         "properties": {
@@ -2334,6 +2324,11 @@
                 "nullable": true
               }
             }
+          },
+          "metadata": {
+            "type": "object",
+            "description": "火山 / NoToken 旧格式兼容参数。content、duration、seconds、resolution、size、ratio、aspect_ratio、generate_audio、watermark、seed 会先规范化并参与统一校验和计费；frames、tools、service_tier、draft、priority 会返回 400 invalid_metadata。",
+            "additionalProperties": true
           }
         }
       },
@@ -4331,6 +4326,153 @@
           }
         }
       },
+      "UnifiedVideoRequest": {
+        "type": "object",
+        "description": "统一视频生成请求。seconds、ratio、size、input_reference 和 content 保留为兼容输入，推荐使用本结构中的语义化字段。",
+        "required": [
+          "model"
+        ],
+        "properties": {
+          "model": {
+            "type": "string",
+            "description": "公开模型名称",
+            "example": "seedance-2.0-720p"
+          },
+          "prompt": {
+            "type": "string",
+            "description": "视频提示词；兼容输入可由 content 中首个 text 元素提供"
+          },
+          "duration": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3600,
+            "description": "视频时长（秒）；具体范围由模型能力进一步限制",
+            "example": 5
+          },
+          "aspect_ratio": {
+            "type": "string",
+            "description": "画面比例",
+            "example": "16:9"
+          },
+          "resolution": {
+            "type": "string",
+            "description": "输出分辨率",
+            "example": "720p"
+          },
+          "first_frame_url": {
+            "type": "string",
+            "description": "首帧图片 URL"
+          },
+          "last_frame_url": {
+            "type": "string",
+            "description": "尾帧图片 URL"
+          },
+          "reference_images": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "参考图片 URL 列表"
+          },
+          "reference_videos": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "参考视频 URL 列表"
+          },
+          "reference_audios": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "参考音频 URL 列表"
+          },
+          "generate_audio": {
+            "type": "boolean",
+            "description": "是否生成同步音频"
+          },
+          "watermark": {
+            "type": "boolean",
+            "description": "是否添加水印；不支持该参数的渠道会返回 400，不会静默忽略"
+          },
+          "seed": {
+            "type": "integer",
+            "description": "随机种子"
+          },
+          "seconds": {
+            "type": "string",
+            "description": "兼容字段：视频时长（秒）"
+          },
+          "ratio": {
+            "type": "string",
+            "description": "兼容字段：画面比例"
+          },
+          "size": {
+            "type": "string",
+            "description": "兼容 OpenAI/Sora 的画面尺寸，如 1280x720"
+          },
+          "input_reference": {
+            "type": "string",
+            "description": "兼容 OpenAI/Sora 的单张参考图 URL"
+          },
+          "content": {
+            "type": "array",
+            "description": "兼容 MAI Token/火山的完整多模态内容数组；使用时不要在顶层重复传入素材字段",
+            "items": {
+              "type": "object",
+              "required": [
+                "type"
+              ],
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "text",
+                    "image_url",
+                    "video_url",
+                    "audio_url"
+                  ]
+                },
+                "text": {
+                  "type": "string"
+                },
+                "role": {
+                  "type": "string",
+                  "enum": [
+                    "reference_image",
+                    "first_frame",
+                    "last_frame",
+                    "reference_video",
+                    "reference_audio"
+                  ]
+                },
+                "image_url": {
+                  "$ref": "#/components/schemas/VideoMediaURL"
+                },
+                "video_url": {
+                  "$ref": "#/components/schemas/VideoMediaURL"
+                },
+                "audio_url": {
+                  "$ref": "#/components/schemas/VideoMediaURL"
+                }
+              }
+            }
+          }
+        }
+      },
+      "VideoMediaURL": {
+        "type": "object",
+        "required": [
+          "url"
+        ],
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "公网媒体 URL、asset:// 素材引用或 Data URI"
+          }
+        }
+      },
       "OpenAIVideo": {
         "type": "object",
         "description": "OpenAI 兼容的视频对象",
@@ -4390,6 +4532,22 @@
           "size": {
             "type": "string",
             "description": "视频尺寸"
+          },
+          "duration": {
+            "type": "integer",
+            "description": "归一化后的视频时长（秒）"
+          },
+          "aspect_ratio": {
+            "type": "string",
+            "description": "画面比例"
+          },
+          "resolution": {
+            "type": "string",
+            "description": "输出分辨率"
+          },
+          "video_url": {
+            "type": "string",
+            "description": "任务完成后由中转站提供的视频下载地址"
           },
           "remixed_from_video_id": {
             "type": "string",

@@ -56,6 +56,14 @@ const defaultOperationsSettings: OperationsSettings = {
   'perf_metrics_setting.flush_interval': 5,
   'perf_metrics_setting.bucket_time': 'hour',
   'perf_metrics_setting.retention_days': 0,
+  'cos_storage.enabled': false,
+  'cos_storage.secret_id': '',
+  'cos_storage.secret_key': '',
+  'cos_storage.region': '',
+  'cos_storage.bucket': '',
+  'cos_storage.prefix': 'media',
+  'cos_storage.public_base_url': '',
+  'cos_storage.url_expire_seconds': 86400,
 }
 
 export function OperationsSettings() {
@@ -63,7 +71,7 @@ export function OperationsSettings() {
 
   return (
     <SettingsPage
-      routePath='/_authenticated/system-settings/operations/$section'
+      routePath="/_authenticated/system-settings/operations/$section"
       defaultSettings={defaultOperationsSettings}
       defaultSection={OPERATIONS_DEFAULT_SECTION}
       getSectionContent={getOperationsSectionContent}
@@ -72,7 +80,7 @@ export function OperationsSettings() {
         status?.version as string | undefined,
         status?.start_time as number | null | undefined,
       ]}
-      loadingMessage='Loading maintenance settings...'
+      loadingMessage="Loading maintenance settings..."
     />
   )
 }

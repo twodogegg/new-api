@@ -600,6 +600,13 @@ func RelayTask(c *gin.Context) {
 			OriginModelName: relayInfo.OriginModelName,
 			PerCallBilling:  !result.AdjustBillingOnComplete && (common.StringsContains(constant.TaskPricePatches, relayInfo.OriginModelName) || relayInfo.PriceData.UsePrice),
 		}
+		if request, err := relaycommon.GetTaskRequest(c); err == nil {
+			snapshot := model.NewVideoRequestSnapshot(relayInfo.OriginModelName, request)
+			if snapshot.Duration == 0 {
+				snapshot.Duration = int(task.PrivateData.BillingContext.OtherRatios["seconds"])
+			}
+			task.PrivateData.VideoRequest = snapshot
+		}
 		task.Quota = result.Quota
 		task.Data = result.TaskData
 		task.Action = relayInfo.Action

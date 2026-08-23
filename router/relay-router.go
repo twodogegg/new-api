@@ -15,6 +15,26 @@ func SetRelayRouter(router *gin.Engine) {
 	router.Use(middleware.DecompressRequestMiddleware())
 	router.Use(middleware.BodyStorageCleanup()) // 清理请求体存储
 	router.Use(middleware.StatsMiddleware())
+
+	filesRouter := router.Group("/v1/files")
+	filesRouter.Use(middleware.RouteTag("relay"))
+	filesRouter.Use(middleware.SystemPerformanceCheck())
+	filesRouter.Use(middleware.TokenAuth())
+	{
+		filesRouter.POST("", middleware.UploadRateLimit(), controller.CreateFile)
+		filesRouter.GET("/:file_id", middleware.DownloadRateLimit(), controller.GetFile)
+		filesRouter.GET("/:file_id/content", middleware.DownloadRateLimit(), controller.DownloadFile)
+	}
+
+	noTokenFilesRouter := router.Group("/api/v3/files")
+	noTokenFilesRouter.Use(middleware.RouteTag("relay"))
+	noTokenFilesRouter.Use(middleware.SystemPerformanceCheck())
+	noTokenFilesRouter.Use(middleware.TokenAuth())
+	{
+		noTokenFilesRouter.POST("/uploads", middleware.UploadRateLimit(), controller.CreateNoTokenFile)
+		noTokenFilesRouter.GET("/:file_id", middleware.DownloadRateLimit(), controller.GetNoTokenFile)
+	}
+
 	// https://platform.openai.com/docs/api-reference/introduction
 	modelsRouter := router.Group("/v1/models")
 	modelsRouter.Use(middleware.RouteTag("relay"))
@@ -158,10 +178,7 @@ func SetRelayRouter(router *gin.Engine) {
 		// not implemented
 		httpRouter.POST("/images/variations", controller.RelayNotImplemented)
 		httpRouter.GET("/files", controller.RelayNotImplemented)
-		httpRouter.POST("/files", controller.RelayNotImplemented)
 		httpRouter.DELETE("/files/:id", controller.RelayNotImplemented)
-		httpRouter.GET("/files/:id", controller.RelayNotImplemented)
-		httpRouter.GET("/files/:id/content", controller.RelayNotImplemented)
 		httpRouter.POST("/fine-tunes", controller.RelayNotImplemented)
 		httpRouter.GET("/fine-tunes", controller.RelayNotImplemented)
 		httpRouter.GET("/fine-tunes/:id", controller.RelayNotImplemented)

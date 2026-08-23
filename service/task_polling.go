@@ -468,17 +468,23 @@ func updateVideoSingleTask(ctx context.Context, adaptor TaskPollingAdaptor, ch *
 		"action":  task.Action,
 	}, proxy)
 	if err != nil {
-		return fmt.Errorf("fetchTask failed for task %s: %w", taskId, err)
+		pollErr := fmt.Errorf("fetchTask failed for task %s: %w", taskId, err)
+		recordVideoTaskPollingError(ctx, task, pollErr)
+		return pollErr
 	}
 	defer resp.Body.Close()
 	responseBody, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return fmt.Errorf("readAll failed for task %s: %w", taskId, err)
+		pollErr := fmt.Errorf("readAll failed for task %s: %w", taskId, err)
+		recordVideoTaskPollingError(ctx, task, pollErr)
+		return pollErr
 	}
 
 	logger.LogDebug(ctx, "updateVideoSingleTask response: %s", responseBody)
 
 	snap := task.Snapshot()
+	task.PrivateData.LastPollingError = ""
+	task.PrivateData.LastPollingErrorAt = 0
 
 	taskResult := &relaycommon.TaskInfo{}
 	// try parse as New API response format
@@ -493,7 +499,9 @@ func updateVideoSingleTask(ctx context.Context, adaptor TaskPollingAdaptor, ch *
 		taskResult.Reason = t.FailReason
 		task.Data = t.Data
 	} else if taskResult, err = adaptor.ParseTaskResult(responseBody); err != nil {
-		return fmt.Errorf("parseTaskResult failed for task %s: %w", taskId, err)
+		pollErr := fmt.Errorf("parseTaskResult failed for task %s: %w", taskId, err)
+		recordVideoTaskPollingError(ctx, task, pollErr)
+		return pollErr
 	}
 
 	task.Data = redactVideoResponseBody(responseBody)
@@ -513,8 +521,12 @@ func updateVideoSingleTask(ctx context.Context, adaptor TaskPollingAdaptor, ch *
 					return nil
 				}
 
-				// 其他错误认为是任务失败，记录错误信息并更新任务状态
-				taskResult = relaycommon.FailTaskInfo("upstream returned error")
+				// 其他错误认为是任务失败，记录上游的可读错误信息。
+				reason := "upstream returned error"
+				if strings.TrimSpace(openaiError.Message) != "" {
+					reason = relaycommon.SanitizeLogText(openaiError.Message)
+				}
+				taskResult = relaycommon.FailTaskInfo(reason)
 			} else {
 				// unknown error format, log original response
 				logger.LogError(ctx, fmt.Sprintf("Task %s returned empty status with unrecognized error format, response: %s", taskId, string(responseBody)))
@@ -603,6 +615,28 @@ func updateVideoSingleTask(ctx context.Context, adaptor TaskPollingAdaptor, ch *
 	}
 
 	return nil
+}
+
+func recordVideoTaskPollingError(ctx context.Context, task *model.Task, pollErr error) {
+	if task == nil || task.ID == 0 || pollErr == nil {
+		return
+	}
+	message := relaycommon.SanitizeLogText(pollErr.Error())
+	if len(message) > 2048 {
+		message = message[:2048] + "..."
+	}
+	task.PrivateData.LastPollingError = message
+	task.PrivateData.LastPollingErrorAt = time.Now().Unix()
+	updates := map[string]any{"private_data": task.PrivateData}
+	if len(task.Data) > 0 {
+		updates["data"] = task.Data
+	}
+	if err := model.DB.Model(&model.Task{}).
+		Where("id = ?", task.ID).
+		Where("status NOT IN ?", []model.TaskStatus{model.TaskStatusSuccess, model.TaskStatusFailure}).
+		Updates(updates).Error; err != nil {
+		logger.LogError(ctx, fmt.Sprintf("Failed to save polling error for task %s: %v", task.TaskID, err))
+	}
 }
 
 func redactVideoResponseBody(body []byte) []byte {

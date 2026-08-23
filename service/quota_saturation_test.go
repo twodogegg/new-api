@@ -21,7 +21,7 @@ func TestAttachQuotaSaturationNestsUnderAdminInfo(t *testing.T) {
 
 	relayInfo := &relaycommon.RelayInfo{
 		UserId:          7,
-		OriginModelName: "gpt-image-1",
+		OriginModelName: "gpt-image-2",
 		QuotaClamp: &common.QuotaClamp{
 			Op:       "QuotaFromDecimal",
 			Kind:     common.QuotaClampOverflow,

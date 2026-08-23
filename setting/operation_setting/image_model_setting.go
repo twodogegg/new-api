@@ -75,7 +75,6 @@ type ImageModelSetting struct {
 // in the admin UI. All default to token billing so existing behaviour is
 // unchanged until an admin explicitly switches a model to per_size.
 var defaultImageModels = map[string]ImageModelConfig{
-	"gpt-image-1":          {BillingMode: ImageBillingModeToken},
 	"gpt-image-1-mini":     {BillingMode: ImageBillingModeToken},
 	"gpt-image-1.5":        {BillingMode: ImageBillingModeToken},
 	"gpt-image-2":          {BillingMode: ImageBillingModeToken},
@@ -299,7 +298,7 @@ func GetImagePriceMatrix(modelName string) map[string]float64 {
 // defaultImagePerSizePrice returns the hardcoded fallback price for a model
 // and tier. These are the values shown in the UI when no custom price is set.
 func defaultImagePerSizePrice(modelName, sizeTier string) float64 {
-	// gpt-image-1 / gpt-image-1.5 / gpt-image-1-mini: map quality tiers to
+	// gpt-image-1.5 / gpt-image-1-mini: map quality tiers to
 	// size tiers (low→1K, medium→2K, high→4K) using the existing constants.
 	if strings.HasPrefix(modelName, "gpt-image-1") || modelName == "chatgpt-image-latest" {
 		switch sizeTier {

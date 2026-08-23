@@ -38,7 +38,7 @@ import { useMediaQuery } from '@/hooks'
 import { cn } from '@/lib/utils'
 
 interface LogsFilterToolbarProps<TData> {
-  table: Table<TData>
+  table?: Table<TData>
   primaryFilters: ReactNode
   advancedFilters?: ReactNode
   mobilePinnedFilters?: ReactNode
@@ -198,7 +198,7 @@ export function LogsFilterToolbar<TData>(props: LogsFilterToolbarProps<TData>) {
                 {props.searchLoading && <Loader2 className='animate-spin' />}
                 {t('Search')}
               </Button>
-              <DataTableViewOptions table={props.table} />
+              {props.table && <DataTableViewOptions table={props.table} />}
             </div>
           </div>
         </div>
@@ -287,7 +287,7 @@ export function LogsFilterToolbar<TData>(props: LogsFilterToolbarProps<TData>) {
             {props.searchLoading && <Loader2 className='animate-spin' />}
             {t('Search')}
           </Button>
-          <DataTableViewOptions table={props.table} />
+          {props.table && <DataTableViewOptions table={props.table} />}
         </div>
       </div>
     </div>

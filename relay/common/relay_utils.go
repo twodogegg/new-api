@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -13,6 +14,11 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/samber/lo"
+)
+
+var (
+	urlForLogPattern       = regexp.MustCompile(`https?://[^\s"'<>]+`)
+	bearerCredentialForLog = regexp.MustCompile(`(?i)(\bauthorization\s*:\s*bearer\s+|\bbearer\s+)[^\s,;]+`)
 )
 
 type HasPrompt interface {
@@ -47,12 +53,16 @@ func SanitizeURLForLog(rawURL string) string {
 		return rawURL
 	}
 
-	query := parsedURL.Query()
-	if len(query) == 0 {
-		return rawURL
-	}
-
 	changed := false
+	if parsedURL.User != nil {
+		parsedURL.User = nil
+		changed = true
+	}
+	if parsedURL.Fragment != "" {
+		parsedURL.Fragment = ""
+		changed = true
+	}
+	query := parsedURL.Query()
 	for key := range query {
 		if isSensitiveURLQueryKey(key) {
 			query.Set(key, "***masked***")
@@ -65,6 +75,22 @@ func SanitizeURLForLog(rawURL string) string {
 
 	parsedURL.RawQuery = query.Encode()
 	return parsedURL.String()
+}
+
+// SanitizeURLsForLog masks credential query parameters in every HTTP URL
+// embedded in an error or log message.
+func SanitizeURLsForLog(message string) string {
+	return urlForLogPattern.ReplaceAllStringFunc(message, SanitizeURLForLog)
+}
+
+// SanitizeLogText masks URLs and bearer credentials embedded in diagnostic
+// messages before they are persisted or exposed to an administrator.
+func SanitizeLogText(message string) string {
+	message = SanitizeURLsForLog(message)
+	return bearerCredentialForLog.ReplaceAllStringFunc(message, func(match string) string {
+		index := strings.Index(strings.ToLower(match), "bearer")
+		return match[:index+len("bearer")] + " ***masked***"
+	})
 }
 
 func isSensitiveURLQueryKey(key string) bool {
@@ -95,7 +121,8 @@ func isSensitiveURLQueryKey(key string) bool {
 	}
 	return strings.Contains(normalized, "token") ||
 		strings.Contains(normalized, "secret") ||
-		strings.Contains(normalized, "signature")
+		strings.Contains(normalized, "signature") ||
+		strings.Contains(normalized, "credential")
 }
 
 func GetAPIVersion(c *gin.Context) string {
@@ -147,8 +174,14 @@ const MaxTaskDurationSeconds = 3600
 
 func validateTaskDurationBounds(req TaskSubmitReq) *dto.TaskError {
 	seconds := req.Duration
-	if seconds == 0 && req.Seconds != "" {
-		seconds, _ = strconv.Atoi(req.Seconds)
+	if req.Seconds != "" {
+		compatSeconds, err := strconv.Atoi(req.Seconds)
+		if err != nil {
+			return createTaskError(fmt.Errorf("seconds must be an integer"), "invalid_seconds", http.StatusBadRequest, true)
+		}
+		if seconds == 0 {
+			seconds = compatSeconds
+		}
 	}
 	if seconds < 0 || seconds > MaxTaskDurationSeconds {
 		return createTaskError(fmt.Errorf("seconds must be between 1 and %d", MaxTaskDurationSeconds), "invalid_seconds", http.StatusBadRequest, true)
@@ -173,9 +206,11 @@ func validateMultipartTaskRequest(c *gin.Context, info *RelayInfo, action string
 	}
 
 	if durationStr := formData.Get("seconds"); durationStr != "" {
-		if duration, err := strconv.Atoi(durationStr); err == nil {
-			req.Duration = duration
+		duration, err := strconv.Atoi(durationStr)
+		if err != nil {
+			return req, fmt.Errorf("seconds must be an integer")
 		}
+		req.Duration = duration
 	}
 
 	if images := formData["images"]; len(images) > 0 {
@@ -208,7 +243,6 @@ func ValidateMultipartDirect(c *gin.Context, info *RelayInfo) *dto.TaskError {
 		return createTaskError(err, "invalid_json", http.StatusBadRequest, true)
 	}
 
-	prompt = req.Prompt
 	model = req.Model
 	size = req.Size
 	seconds, _ = strconv.Atoi(req.Seconds)
@@ -221,6 +255,8 @@ func ValidateMultipartDirect(c *gin.Context, info *RelayInfo) *dto.TaskError {
 		// 兼容单图上传
 		req.Images = []string{strings.TrimSpace(req.Image)}
 	}
+	req.NormalizeVideoRequest()
+	prompt = req.Prompt
 
 	if strings.TrimSpace(req.Model) == "" {
 		return createTaskError(fmt.Errorf("model field is required"), "missing_model", http.StatusBadRequest, true)
@@ -268,14 +304,26 @@ func ValidateMultipartDirect(c *gin.Context, info *RelayInfo) *dto.TaskError {
 
 func isKnownTaskField(field string) bool {
 	knownFields := map[string]bool{
-		"prompt":          true,
-		"model":           true,
-		"mode":            true,
-		"image":           true,
-		"images":          true,
-		"size":            true,
-		"duration":        true,
-		"input_reference": true, // Sora 特有字段
+		"prompt":           true,
+		"model":            true,
+		"mode":             true,
+		"image":            true,
+		"images":           true,
+		"size":             true,
+		"duration":         true,
+		"seconds":          true,
+		"resolution":       true,
+		"aspect_ratio":     true,
+		"ratio":            true,
+		"first_frame_url":  true,
+		"last_frame_url":   true,
+		"reference_images": true,
+		"reference_videos": true,
+		"reference_audios": true,
+		"generate_audio":   true,
+		"watermark":        true,
+		"seed":             true,
+		"input_reference":  true, // Sora 特有字段
 	}
 	return knownFields[field]
 }
@@ -294,6 +342,7 @@ func ValidateBasicTaskRequest(c *gin.Context, info *RelayInfo, action string) *d
 	if err := common.UnmarshalBodyReusable(c, &req); err != nil {
 		return createTaskError(err, "invalid_request", http.StatusBadRequest, true)
 	}
+	req.NormalizeVideoRequest()
 
 	if taskErr := validatePrompt(req.Prompt); taskErr != nil {
 		return taskErr

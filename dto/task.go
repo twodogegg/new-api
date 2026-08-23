@@ -52,6 +52,37 @@ type TaskDto struct {
 	Data       json.RawMessage `json:"data"`
 }
 
+// TaskDetailDto is available only from the administrator task-detail API.
+// It intentionally contains a safe request snapshot instead of TaskPrivateData,
+// which also holds the upstream credential used by the polling worker.
+type TaskDetailDto struct {
+	*TaskDto
+	UpstreamTaskID     string                  `json:"upstream_task_id,omitempty"`
+	LastPollingError   string                  `json:"last_polling_error,omitempty"`
+	LastPollingErrorAt int64                   `json:"last_polling_error_at,omitempty"`
+	Request            *TaskRequestSnapshotDto `json:"request,omitempty"`
+}
+
+type TaskRequestSnapshotDto struct {
+	Model         string                      `json:"model,omitempty"`
+	Prompt        string                      `json:"prompt,omitempty"`
+	Duration      int                         `json:"duration,omitempty"`
+	AspectRatio   string                      `json:"aspect_ratio,omitempty"`
+	Size          string                      `json:"size,omitempty"`
+	Resolution    string                      `json:"resolution,omitempty"`
+	GenerateAudio *bool                       `json:"generate_audio,omitempty"`
+	Watermark     *bool                       `json:"watermark,omitempty"`
+	Seed          *int                        `json:"seed,omitempty"`
+	Content       []TaskRequestContentItemDto `json:"content,omitempty"`
+}
+
+type TaskRequestContentItemDto struct {
+	Type string `json:"type"`
+	Role string `json:"role,omitempty"`
+	Text string `json:"text,omitempty"`
+	URL  string `json:"url,omitempty"`
+}
+
 type FetchReq struct {
 	IDs []string `json:"ids"`
 }

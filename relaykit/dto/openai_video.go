@@ -25,6 +25,10 @@ type OpenAIVideo struct {
 	ExpiresAt          int64             `json:"expires_at,omitempty"`
 	Seconds            string            `json:"seconds,omitempty"`
 	Size               string            `json:"size,omitempty"`
+	Duration           int               `json:"duration,omitempty"`
+	AspectRatio        string            `json:"aspect_ratio,omitempty"`
+	Resolution         string            `json:"resolution,omitempty"`
+	VideoURL           string            `json:"video_url,omitempty"`
 	RemixedFromVideoID string            `json:"remixed_from_video_id,omitempty"`
 	Error              *OpenAIVideoError `json:"error,omitempty"`
 	Metadata           map[string]any    `json:"metadata,omitempty"`
