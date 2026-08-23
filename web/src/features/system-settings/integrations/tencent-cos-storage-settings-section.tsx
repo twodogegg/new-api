@@ -1,6 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
 import * as z from 'zod'
 
 import {
@@ -133,6 +134,11 @@ export function TencentCOSStorageSettingsSection({
       })
     }
 
+    if (updates.length === 0) {
+      toast.info(t('No changes to save'))
+      return
+    }
+
     for (const update of updates) {
       await updateOption.mutateAsync(update)
     }
@@ -182,6 +188,7 @@ export function TencentCOSStorageSettingsSection({
                       placeholder='ap-guangzhou'
                       autoComplete='off'
                       {...field}
+                      onChange={(event) => field.onChange(event.target.value)}
                     />
                   </FormControl>
                   <FormDescription>
@@ -202,6 +209,7 @@ export function TencentCOSStorageSettingsSection({
                       placeholder='example-1250000000'
                       autoComplete='off'
                       {...field}
+                      onChange={(event) => field.onChange(event.target.value)}
                     />
                   </FormControl>
                   <FormDescription>
@@ -227,6 +235,7 @@ export function TencentCOSStorageSettingsSection({
                         'Leave blank to keep the existing credential'
                       )}
                       {...field}
+                      onChange={(event) => field.onChange(event.target.value)}
                     />
                   </FormControl>
                   <FormDescription>
@@ -252,6 +261,7 @@ export function TencentCOSStorageSettingsSection({
                         'Leave blank to keep the existing credential'
                       )}
                       {...field}
+                      onChange={(event) => field.onChange(event.target.value)}
                     />
                   </FormControl>
                   <FormDescription>
@@ -270,7 +280,12 @@ export function TencentCOSStorageSettingsSection({
                 <FormItem>
                   <FormLabel>{t('Object Prefix')}</FormLabel>
                   <FormControl>
-                    <Input placeholder='media' autoComplete='off' {...field} />
+                    <Input
+                      placeholder='media'
+                      autoComplete='off'
+                      {...field}
+                      onChange={(event) => field.onChange(event.target.value)}
+                    />
                   </FormControl>
                   <FormDescription>
                     {t('Objects will be stored below this prefix.')}
@@ -291,6 +306,7 @@ export function TencentCOSStorageSettingsSection({
                       placeholder='https://demo.darl.cn'
                       autoComplete='off'
                       {...field}
+                      onChange={(event) => field.onChange(event.target.value)}
                     />
                   </FormControl>
                   <FormDescription>
