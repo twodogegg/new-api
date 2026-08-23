@@ -302,6 +302,174 @@ func ValidateMultipartDirect(c *gin.Context, info *RelayInfo) *dto.TaskError {
 	return nil
 }
 
+// ValidateVolcengineVideoRequest validates the single public video request
+// format used by the Seedance channels. It intentionally accepts only the
+// Volcano/NoToken JSON fields; OpenAI/Sora multipart and flattened media
+// fields belong to other task protocols and are not silently translated here.
+func ValidateVolcengineVideoRequest(c *gin.Context, info *RelayInfo) *dto.TaskError {
+	if !strings.HasPrefix(strings.ToLower(c.GetHeader("Content-Type")), "application/json") {
+		return createTaskError(fmt.Errorf("Content-Type must be application/json"), "unsupported_media_type", http.StatusUnsupportedMediaType, true)
+	}
+
+	var fields map[string]interface{}
+	if err := common.UnmarshalBodyReusable(c, &fields); err != nil {
+		return createTaskError(err, "invalid_request", http.StatusBadRequest, true)
+	}
+	allowedFields := map[string]bool{
+		"model":          true,
+		"content":        true,
+		"duration":       true,
+		"ratio":          true,
+		"resolution":     true,
+		"generate_audio": true,
+		"watermark":      true,
+		"seed":           true,
+		"guidance_scale": true,
+	}
+	for field := range fields {
+		if !allowedFields[field] {
+			return createTaskError(fmt.Errorf("field %q is not supported by the Volcano video format", field), "unsupported_parameter", http.StatusBadRequest, true)
+		}
+	}
+
+	var req TaskSubmitReq
+	if err := common.UnmarshalBodyReusable(c, &req); err != nil {
+		return createTaskError(err, "invalid_request", http.StatusBadRequest, true)
+	}
+	if strings.TrimSpace(req.Model) == "" {
+		return createTaskError(fmt.Errorf("model field is required"), "missing_model", http.StatusBadRequest, true)
+	}
+	if len(req.Content) == 0 {
+		return createTaskError(fmt.Errorf("content field is required"), "missing_content", http.StatusBadRequest, true)
+	}
+	if !req.HasDuration() {
+		return createTaskError(fmt.Errorf("duration field is required"), "missing_duration", http.StatusBadRequest, true)
+	}
+	duration, ok := fields["duration"].(float64)
+	if !ok || duration != float64(req.Duration) {
+		return createTaskError(fmt.Errorf("duration must be an integer"), "invalid_duration", http.StatusBadRequest, true)
+	}
+	if req.Duration <= 0 {
+		return createTaskError(fmt.Errorf("duration must be between 1 and %d", MaxTaskDurationSeconds), "invalid_duration", http.StatusBadRequest, true)
+	}
+	if strings.TrimSpace(req.Ratio) == "" {
+		return createTaskError(fmt.Errorf("ratio field is required"), "missing_ratio", http.StatusBadRequest, true)
+	}
+	if strings.TrimSpace(req.Resolution) == "" {
+		return createTaskError(fmt.Errorf("resolution field is required"), "missing_resolution", http.StatusBadRequest, true)
+	}
+	if taskErr := validateTaskDurationBounds(req); taskErr != nil {
+		return taskErr
+	}
+	if taskErr := validateVolcengineVideoContent(fields["content"]); taskErr != nil {
+		return taskErr
+	}
+
+	req.NormalizeVideoRequest()
+
+	storeTaskRequest(c, info, constant.TaskActionGenerate, req)
+	return nil
+}
+
+func validateVolcengineVideoContent(rawContent any) *dto.TaskError {
+	content, ok := rawContent.([]interface{})
+	if !ok || len(content) == 0 {
+		return createTaskError(fmt.Errorf("content must be a non-empty array"), "invalid_content", http.StatusBadRequest, true)
+	}
+
+	hasText := false
+	for index, rawItem := range content {
+		item, ok := rawItem.(map[string]interface{})
+		if !ok {
+			return createTaskError(fmt.Errorf("content[%d] must be an object", index), "invalid_content", http.StatusBadRequest, true)
+		}
+		contentType, ok := item["type"].(string)
+		if !ok || strings.TrimSpace(contentType) == "" {
+			return createTaskError(fmt.Errorf("content[%d].type is required", index), "invalid_content", http.StatusBadRequest, true)
+		}
+
+		allowedFields := map[string]bool{"type": true}
+		var mediaField string
+		switch contentType {
+		case "text":
+			allowedFields["text"] = true
+			text, ok := item["text"].(string)
+			if !ok || strings.TrimSpace(text) == "" {
+				return createTaskError(fmt.Errorf("content[%d].text must not be empty", index), "invalid_content", http.StatusBadRequest, true)
+			}
+			hasText = true
+		case "image_url":
+			mediaField = "image_url"
+		case "video_url":
+			mediaField = "video_url"
+		case "audio_url":
+			mediaField = "audio_url"
+		default:
+			return createTaskError(fmt.Errorf("unsupported content type %q", contentType), "invalid_content", http.StatusBadRequest, true)
+		}
+
+		if mediaField != "" {
+			allowedFields[mediaField] = true
+			allowedFields["role"] = true
+			media, ok := item[mediaField].(map[string]interface{})
+			if !ok || len(media) != 1 {
+				return createTaskError(fmt.Errorf("content[%d].%s must contain only url", index, mediaField), "invalid_content", http.StatusBadRequest, true)
+			}
+			mediaURL, ok := media["url"].(string)
+			if !ok || strings.TrimSpace(mediaURL) == "" {
+				return createTaskError(fmt.Errorf("content[%d].%s.url is required", index, mediaField), "invalid_content", http.StatusBadRequest, true)
+			}
+			if !isAllowedVideoMediaURL(mediaURL) {
+				return createTaskError(fmt.Errorf("content[%d].%s.url must be an http(s) URL or Data URI", index, mediaField), "invalid_content", http.StatusBadRequest, true)
+			}
+			if role, exists := item["role"]; exists {
+				roleValue, ok := role.(string)
+				if !ok {
+					return createTaskError(fmt.Errorf("content[%d].role must be a string", index), "invalid_content", http.StatusBadRequest, true)
+				}
+				validRole := roleValue == ""
+				switch contentType {
+				case "image_url":
+					validRole = validRole || roleValue == "reference_image" || roleValue == "first_frame" || roleValue == "last_frame"
+				case "video_url":
+					validRole = validRole || roleValue == "reference_video"
+				case "audio_url":
+					validRole = validRole || roleValue == "reference_audio"
+				}
+				if !validRole {
+					return createTaskError(fmt.Errorf("content[%d].role %q is invalid for type %q", index, roleValue, contentType), "invalid_content", http.StatusBadRequest, true)
+				}
+			}
+		}
+
+		for field := range item {
+			if !allowedFields[field] {
+				return createTaskError(fmt.Errorf("field %q is not valid for content type %q", field, contentType), "invalid_content", http.StatusBadRequest, true)
+			}
+		}
+	}
+	if !hasText {
+		return createTaskError(fmt.Errorf("content must contain a non-empty text item"), "invalid_content", http.StatusBadRequest, true)
+	}
+	return nil
+}
+
+func isAllowedVideoMediaURL(rawURL string) bool {
+	value := strings.TrimSpace(rawURL)
+	if strings.HasPrefix(strings.ToLower(value), "asset://") {
+		return false
+	}
+	if strings.HasPrefix(strings.ToLower(value), "data:") {
+		_, payload, ok := strings.Cut(value, ",")
+		return ok && strings.TrimSpace(payload) != ""
+	}
+	parsed, err := url.Parse(value)
+	if err != nil || parsed.Host == "" {
+		return false
+	}
+	return parsed.Scheme == "http" || parsed.Scheme == "https"
+}
+
 func isKnownTaskField(field string) bool {
 	knownFields := map[string]bool{
 		"prompt":           true,

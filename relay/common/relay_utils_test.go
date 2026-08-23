@@ -109,14 +109,18 @@ func TestValidateMultipartDirectNormalizesImageField(t *testing.T) {
 	require.Equal(t, constant.TaskActionGenerate, info.Action)
 }
 
-func TestValidateMultipartDirectAcceptsUnifiedVideoReferences(t *testing.T) {
+func TestValidateVolcengineVideoRequestAcceptsCanonicalContent(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	body := strings.NewReader(`{
 		"model":"seedance-2.0-720p",
-		"prompt":"animate",
 		"duration":5,
-		"reference_images":["https://example.com/person.png"],
-		"reference_videos":["https://example.com/action.mp4"],
+		"ratio":"16:9",
+		"resolution":"720p",
+		"content":[
+			{"type":"text","text":"animate"},
+			{"type":"image_url","role":"reference_image","image_url":{"url":"https://example.com/person.png"}},
+			{"type":"video_url","role":"reference_video","video_url":{"url":"https://example.com/action.mp4"}}
+		],
 		"generate_audio":false
 	}`)
 	request := httptest.NewRequest(http.MethodPost, "/v1/videos", body)
@@ -126,16 +130,101 @@ func TestValidateMultipartDirectAcceptsUnifiedVideoReferences(t *testing.T) {
 	defer rootcommon.CleanupBodyStorage(context)
 	info := &RelayInfo{TaskRelayInfo: &TaskRelayInfo{}}
 
-	taskErr := ValidateMultipartDirect(context, info)
+	taskErr := ValidateVolcengineVideoRequest(context, info)
 
 	require.Nil(t, taskErr)
 	storedReq, err := GetTaskRequest(context)
 	require.NoError(t, err)
 	require.NotNil(t, storedReq.GenerateAudio)
 	assert.False(t, *storedReq.GenerateAudio)
-	assert.Equal(t, []string{"https://example.com/person.png"}, storedReq.ReferenceImages)
-	assert.Equal(t, []string{"https://example.com/action.mp4"}, storedReq.ReferenceVideos)
+	assert.Equal(t, "animate", storedReq.Prompt)
+	require.Len(t, storedReq.Content, 3)
+	assert.Equal(t, "16:9", storedReq.Ratio)
 	assert.Equal(t, constant.TaskActionGenerate, info.Action)
+}
+
+func TestValidateVolcengineVideoRequestRejectsNonCanonicalFields(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	request := httptest.NewRequest(http.MethodPost, "/v1/videos", strings.NewReader(`{
+		"model":"seedance-2.0-720p",
+		"content":[{"type":"text","text":"animate"}],
+		"duration":5,
+		"ratio":"16:9",
+		"resolution":"720p",
+		"reference_images":["https://example.com/person.png"]
+	}`))
+	request.Header.Set("Content-Type", "application/json")
+	context, _ := gin.CreateTestContext(httptest.NewRecorder())
+	context.Request = request
+	defer rootcommon.CleanupBodyStorage(context)
+
+	taskErr := ValidateVolcengineVideoRequest(context, &RelayInfo{TaskRelayInfo: &TaskRelayInfo{}})
+
+	require.NotNil(t, taskErr)
+	assert.Equal(t, "unsupported_parameter", taskErr.Code)
+}
+
+func TestValidateVolcengineVideoRequestRejectsInvalidDurationAndContent(t *testing.T) {
+	tests := []struct {
+		name string
+		body string
+	}{
+		{
+			name: "zero duration",
+			body: `{"model":"seedance-2.0-720p","content":[{"type":"text","text":"animate"}],"duration":0,"ratio":"16:9","resolution":"720p"}`,
+		},
+		{
+			name: "fractional duration",
+			body: `{"model":"seedance-2.0-720p","content":[{"type":"text","text":"animate"}],"duration":5.5,"ratio":"16:9","resolution":"720p"}`,
+		},
+		{
+			name: "field does not match content type",
+			body: `{"model":"seedance-2.0-720p","content":[{"type":"text","text":"animate","image_url":{"url":"https://example.com/ignored.png"}}],"duration":5,"ratio":"16:9","resolution":"720p"}`,
+		},
+		{
+			name: "empty media url",
+			body: `{"model":"seedance-2.0-720p","content":[{"type":"text","text":"animate"},{"type":"image_url","image_url":{"url":""}}],"duration":5,"ratio":"16:9","resolution":"720p"}`,
+		},
+		{
+			name: "text role",
+			body: `{"model":"seedance-2.0-720p","content":[{"type":"text","text":"animate","role":"reference_image"}],"duration":5,"ratio":"16:9","resolution":"720p"}`,
+		},
+		{
+			name: "role does not match media type",
+			body: `{"model":"seedance-2.0-720p","content":[{"type":"text","text":"animate"},{"type":"image_url","role":"reference_video","image_url":{"url":"https://example.com/reference.png"}}],"duration":5,"ratio":"16:9","resolution":"720p"}`,
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			request := httptest.NewRequest(http.MethodPost, "/v1/videos", strings.NewReader(test.body))
+			request.Header.Set("Content-Type", "application/json")
+			context, _ := gin.CreateTestContext(httptest.NewRecorder())
+			context.Request = request
+			defer rootcommon.CleanupBodyStorage(context)
+
+			taskErr := ValidateVolcengineVideoRequest(context, &RelayInfo{TaskRelayInfo: &TaskRelayInfo{}})
+
+			require.NotNil(t, taskErr)
+			assert.Contains(t, []string{"invalid_duration", "invalid_request", "invalid_content"}, taskErr.Code)
+		})
+	}
+}
+
+func TestValidateVolcengineVideoRequestRejectsClientAssetReferences(t *testing.T) {
+	request := httptest.NewRequest(http.MethodPost, "/v1/videos", strings.NewReader(`{
+		"model":"seedance-2.0-mini",
+		"content":[{"type":"text","text":"animate"},{"type":"image_url","image_url":{"url":"asset://asset-private"}}],
+		"duration":5,"ratio":"16:9","resolution":"720p"
+	}`))
+	request.Header.Set("Content-Type", "application/json")
+	context, _ := gin.CreateTestContext(httptest.NewRecorder())
+	context.Request = request
+	defer rootcommon.CleanupBodyStorage(context)
+
+	taskErr := ValidateVolcengineVideoRequest(context, &RelayInfo{TaskRelayInfo: &TaskRelayInfo{}})
+	require.NotNil(t, taskErr)
+	assert.Equal(t, "invalid_content", taskErr.Code)
 }
 
 // TestTaskDurationBounds guards the billing invariant that user-supplied

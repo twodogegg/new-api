@@ -6,9 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
-	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -41,13 +39,14 @@ type contentItem struct {
 }
 
 type createRequest struct {
-	Model      string        `json:"model"`
-	Content    []contentItem `json:"content"`
-	Duration   int           `json:"duration"`
-	Ratio      string        `json:"ratio,omitempty"`
-	Resolution string        `json:"resolution,omitempty"`
-	Seed       *int          `json:"seed,omitempty"`
-	Watermark  *bool         `json:"watermark,omitempty"`
+	Model         string        `json:"model"`
+	Content       []contentItem `json:"content"`
+	Duration      int           `json:"duration"`
+	Ratio         string        `json:"ratio,omitempty"`
+	Resolution    string        `json:"resolution,omitempty"`
+	Seed          *int          `json:"seed,omitempty"`
+	GuidanceScale *float64      `json:"guidance_scale,omitempty"`
+	Watermark     *bool         `json:"watermark,omitempty"`
 }
 
 type responseTask struct {
@@ -78,7 +77,7 @@ func (a *TaskAdaptor) Init(info *relaycommon.RelayInfo) {
 }
 
 func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycommon.RelayInfo) *taskdto.TaskError {
-	if taskErr := relaycommon.ValidateMultipartDirect(c, info); taskErr != nil {
+	if taskErr := relaycommon.ValidateVolcengineVideoRequest(c, info); taskErr != nil {
 		return taskErr
 	}
 	req, err := relaycommon.GetTaskRequest(c)
@@ -87,6 +86,14 @@ func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycom
 	}
 	if _, ok := supportedModels[info.UpstreamModelName]; !ok {
 		return service.TaskErrorWrapperLocal(fmt.Errorf("NoToken does not support model %q", info.UpstreamModelName), "unsupported_model", http.StatusBadRequest)
+	}
+	if req.GenerateAudio != nil {
+		return service.TaskErrorWrapperLocal(fmt.Errorf("NoToken does not support generate_audio"), "unsupported_parameter", http.StatusBadRequest)
+	}
+	for _, item := range req.VideoContent() {
+		if item.Role == "first_frame" || item.Role == "last_frame" {
+			return service.TaskErrorWrapperLocal(fmt.Errorf("NoToken does not support %s", item.Role), "unsupported_parameter", http.StatusBadRequest)
+		}
 	}
 	if _, err := noTokenContent(req.VideoContent()); err != nil {
 		return service.TaskErrorWrapperLocal(err, "invalid_content", http.StatusBadRequest)
@@ -133,13 +140,14 @@ func (a *TaskAdaptor) BuildRequestBody(c *gin.Context, info *relaycommon.RelayIn
 		duration = defaultDuration
 	}
 	body := createRequest{
-		Model:      info.UpstreamModelName,
-		Content:    content,
-		Duration:   duration,
-		Ratio:      req.AspectRatioValue(),
-		Resolution: req.Resolution,
-		Seed:       req.Seed,
-		Watermark:  req.Watermark,
+		Model:         info.UpstreamModelName,
+		Content:       content,
+		Duration:      duration,
+		Ratio:         req.Ratio,
+		Resolution:    req.Resolution,
+		Seed:          req.Seed,
+		GuidanceScale: req.GuidanceScale,
+		Watermark:     req.Watermark,
 	}
 	data, err := common.Marshal(body)
 	if err != nil {
@@ -167,20 +175,8 @@ func (a *TaskAdaptor) DoResponse(c *gin.Context, resp *http.Response, info *rela
 		return "", nil, service.TaskErrorWrapperLocal(fmt.Errorf("upstream task id is empty"), "invalid_response", http.StatusBadGateway)
 	}
 
-	video := dto.NewOpenAIVideo()
+	video := dto.NewVolcengineVideoTask()
 	video.ID = info.PublicTaskID
-	video.TaskID = info.PublicTaskID
-	video.Model = info.OriginModelName
-	video.CreatedAt = time.Now().Unix()
-	if req, err := relaycommon.GetTaskRequest(c); err == nil {
-		video.Duration = req.DurationSeconds()
-		if video.Duration == 0 {
-			video.Duration = defaultDuration
-		}
-		video.Seconds = strconv.Itoa(video.Duration)
-		video.AspectRatio = req.AspectRatioValue()
-		video.Resolution = req.Resolution
-	}
 	c.JSON(http.StatusOK, video)
 	return upstream.ID, responseBody, nil
 }
@@ -238,30 +234,18 @@ func (a *TaskAdaptor) ParseTaskResult(respBody []byte) (*relaycommon.TaskInfo, e
 }
 
 func (a *TaskAdaptor) ConvertToOpenAIVideo(task *model.Task) ([]byte, error) {
-	video := task.ToOpenAIVideo()
+	video := dto.NewVolcengineVideoTask()
+	video.ID = task.TaskID
+	video.SetStatus(string(task.Status))
 	var response responseTask
 	if err := common.Unmarshal(task.Data, &response); err != nil {
 		return nil, fmt.Errorf("unmarshal NoToken task data failed: %w", err)
 	}
-	if video.Duration == 0 && task.PrivateData.VideoRequest != nil {
-		video.Duration = task.PrivateData.VideoRequest.Duration
-	}
-	if video.Duration == 0 && task.PrivateData.BillingContext != nil {
-		video.Duration = int(task.PrivateData.BillingContext.OtherRatios["seconds"])
-	}
-	if video.Duration > 0 {
-		video.Seconds = strconv.Itoa(video.Duration)
-	}
-	if task.PrivateData.VideoRequest != nil {
-		video.AspectRatio = task.PrivateData.VideoRequest.AspectRatio
-		video.Resolution = task.PrivateData.VideoRequest.Resolution
-	}
-	if task.Status == model.TaskStatusSuccess && response.Content.VideoURL != "" {
-		video.VideoURL = response.Content.VideoURL
-		video.SetMetadata("url", video.VideoURL)
+	if task.Status == model.TaskStatusSuccess {
+		video.SetVideoURL(taskcommon.BuildProxyURL(task.TaskID))
 	}
 	if response.Error != nil {
-		video.Error = &dto.OpenAIVideoError{Code: response.Error.Code, Message: response.Error.Message}
+		video.Error = &dto.VolcengineVideoError{Code: response.Error.Code, Message: response.Error.Message}
 	}
 	return common.Marshal(video)
 }
@@ -279,13 +263,16 @@ func noTokenContent(content []relaycommon.VideoContentItem) ([]contentItem, erro
 	for _, item := range content {
 		switch item.Type {
 		case "text":
-			if strings.TrimSpace(item.Text) == "" {
+			if strings.TrimSpace(item.Text) == "" || item.Role != "" {
 				return nil, fmt.Errorf("text content must not be empty")
 			}
 			items = append(items, contentItem{Type: item.Type, Text: item.Text})
 		case "image_url":
 			if item.ImageURL == nil || strings.TrimSpace(item.ImageURL.URL) == "" {
 				return nil, fmt.Errorf("image_url is required")
+			}
+			if item.Role != "" && item.Role != "reference_image" {
+				return nil, fmt.Errorf("invalid image role %q", item.Role)
 			}
 			items = append(items, contentItem{Type: item.Type, ImageURL: &relaycommon.VideoMediaURL{URL: item.ImageURL.URL}})
 		default:

@@ -65,6 +65,12 @@ const (
 
 )
 
+func IsSeedanceVideoChannel(channelType int) bool {
+	return channelType == ChannelTypeMAIToken ||
+		channelType == ChannelTypeNoToken ||
+		channelType == ChannelTypeVP
+}
+
 var ChannelBaseURLs = []string{
 	"",                                    // 0
 	"https://api.openai.com",              // 1

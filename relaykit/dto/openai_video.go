@@ -15,7 +15,7 @@ const (
 
 type OpenAIVideo struct {
 	ID                 string            `json:"id"`
-	TaskID             string            `json:"task_id,omitempty"` //兼容旧接口 待废弃
+	TaskID             string            `json:"task_id,omitempty"`
 	Object             string            `json:"object"`
 	Model              string            `json:"model"`
 	Status             string            `json:"status"` // Should use VideoStatus constants: VideoStatusQueued, VideoStatusInProgress, VideoStatusCompleted, VideoStatusFailed
@@ -26,6 +26,7 @@ type OpenAIVideo struct {
 	Seconds            string            `json:"seconds,omitempty"`
 	Size               string            `json:"size,omitempty"`
 	Duration           int               `json:"duration,omitempty"`
+	Ratio              string            `json:"ratio,omitempty"`
 	AspectRatio        string            `json:"aspect_ratio,omitempty"`
 	Resolution         string            `json:"resolution,omitempty"`
 	VideoURL           string            `json:"video_url,omitempty"`

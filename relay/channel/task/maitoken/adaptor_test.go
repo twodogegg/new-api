@@ -28,17 +28,18 @@ func newMAITokenContext(body string) (*gin.Context, *relaycommon.RelayInfo) {
 	return c, info
 }
 
-func TestTaskAdaptorBuildsMAITokenRequestFromUnifiedVideoFields(t *testing.T) {
+func TestTaskAdaptorBuildsMAITokenRequestFromVolcengineVideoFields(t *testing.T) {
 	c, info := newMAITokenContext(`{
 		"model":"seedance-2.0-720p",
-		"prompt":"让人物参考动作视频自然转身",
 		"duration":5,
-		"aspect_ratio":"16:9",
-		"size":"1280x720",
+		"ratio":"16:9",
 		"resolution":"720p",
-		"reference_images":["https://example.com/person.png"],
-		"reference_videos":["https://example.com/action.mp4"],
-		"reference_audios":["https://example.com/music.mp3"],
+		"content":[
+			{"type":"text","text":"让人物参考动作视频自然转身"},
+			{"type":"image_url","role":"reference_image","image_url":{"url":"https://example.com/person.png"}},
+			{"type":"video_url","role":"reference_video","video_url":{"url":"https://example.com/action.mp4"}},
+			{"type":"audio_url","role":"reference_audio","audio_url":{"url":"https://example.com/music.mp3"}}
+		],
 		"generate_audio":false,
 		"seed":-1
 	}`)
@@ -55,7 +56,6 @@ func TestTaskAdaptorBuildsMAITokenRequestFromUnifiedVideoFields(t *testing.T) {
 	assert.Equal(t, "sd-2.0-720p", request.Model)
 	assert.Equal(t, "5", request.Seconds)
 	assert.Equal(t, "16:9", request.Ratio)
-	assert.Equal(t, "1280x720", request.Size)
 	assert.Equal(t, "720p", request.Resolution)
 	require.NotNil(t, request.GenerateAudio)
 	assert.False(t, *request.GenerateAudio)
@@ -68,15 +68,16 @@ func TestTaskAdaptorBuildsMAITokenRequestFromUnifiedVideoFields(t *testing.T) {
 	assert.Equal(t, "reference_audio", request.Content[3].Role)
 }
 
-func TestTaskAdaptorAcceptsContentCompatibilityInput(t *testing.T) {
+func TestTaskAdaptorAcceptsVolcengineContentInput(t *testing.T) {
 	c, info := newMAITokenContext(`{
 		"model":"seedance-2.0-720p",
 		"content":[
 			{"type":"text","text":"让人物自然微笑"},
 			{"type":"image_url","image_url":{"url":"https://example.com/person.png"}}
 		],
-		"seconds":"5",
-		"ratio":"9:16"
+		"duration":5,
+		"ratio":"9:16",
+		"resolution":"720p"
 	}`)
 	defer common.CleanupBodyStorage(c)
 	adaptor := &TaskAdaptor{}
@@ -96,37 +97,27 @@ func TestTaskAdaptorRejectsUnsupportedOrUnsafeParameters(t *testing.T) {
 	}{
 		{
 			name: "watermark",
-			body: `{"model":"seedance-2.0-720p","prompt":"test","duration":5,"watermark":false}`,
+			body: `{"model":"seedance-2.0-720p","content":[{"type":"text","text":"test"}],"duration":5,"ratio":"16:9","resolution":"720p","watermark":false}`,
 			code: "unsupported_parameter",
 		},
 		{
 			name: "duration",
-			body: `{"model":"seedance-2.0-720p","prompt":"test","duration":16}`,
+			body: `{"model":"seedance-2.0-720p","content":[{"type":"text","text":"test"}],"duration":16,"ratio":"16:9","resolution":"720p"}`,
 			code: "invalid_duration",
 		},
 		{
-			name: "invalid seconds",
-			body: `{"model":"seedance-2.0-720p","prompt":"test","seconds":"five"}`,
-			code: "invalid_seconds",
+			name: "unsupported seconds",
+			body: `{"model":"seedance-2.0-720p","content":[{"type":"text","text":"test"}],"duration":5,"ratio":"16:9","resolution":"720p","seconds":"5"}`,
+			code: "unsupported_parameter",
 		},
 		{
 			name: "explicit zero duration",
-			body: `{"model":"seedance-2.0-720p","prompt":"test","duration":0}`,
-			code: "invalid_duration",
-		},
-		{
-			name: "explicit zero seconds",
-			body: `{"model":"seedance-2.0-720p","prompt":"test","seconds":"0"}`,
-			code: "invalid_duration",
-		},
-		{
-			name: "explicit empty seconds",
-			body: `{"model":"seedance-2.0-720p","prompt":"test","seconds":""}`,
+			body: `{"model":"seedance-2.0-720p","content":[{"type":"text","text":"test"}],"duration":0,"ratio":"16:9","resolution":"720p"}`,
 			code: "invalid_duration",
 		},
 		{
 			name: "video without image",
-			body: `{"model":"seedance-2.0-720p","prompt":"test","duration":5,"reference_videos":["https://example.com/action.mp4"]}`,
+			body: `{"model":"seedance-2.0-720p","content":[{"type":"text","text":"test"},{"type":"video_url","role":"reference_video","video_url":{"url":"https://example.com/action.mp4"}}],"duration":5,"ratio":"16:9","resolution":"720p"}`,
 			code: "invalid_content",
 		},
 	}
@@ -142,17 +133,13 @@ func TestTaskAdaptorRejectsUnsupportedOrUnsafeParameters(t *testing.T) {
 	}
 }
 
-func TestTaskAdaptorDefaultsAbsentDurationToFourSeconds(t *testing.T) {
-	c, info := newMAITokenContext(`{"model":"seedance-2.0-720p","prompt":"test"}`)
+func TestTaskAdaptorRejectsMissingCanonicalDuration(t *testing.T) {
+	c, info := newMAITokenContext(`{"model":"seedance-2.0-720p","content":[{"type":"text","text":"test"}],"ratio":"16:9","resolution":"720p"}`)
 	defer common.CleanupBodyStorage(c)
-	adaptor := &TaskAdaptor{}
 
-	require.Nil(t, adaptor.ValidateRequestAndSetAction(c, info))
-	body, err := adaptor.BuildRequestBody(c, info)
-	require.NoError(t, err)
-	var request createRequest
-	require.NoError(t, common.DecodeJson(body, &request))
-	assert.Equal(t, "4", request.Seconds)
+	taskErr := (&TaskAdaptor{}).ValidateRequestAndSetAction(c, info)
+	require.NotNil(t, taskErr)
+	assert.Equal(t, "missing_duration", taskErr.Code)
 }
 
 func TestTaskAdaptorKeepsUpstreamTaskIDPrivateAndNormalizesStatus(t *testing.T) {
@@ -170,6 +157,7 @@ func TestTaskAdaptorKeepsUpstreamTaskIDPrivateAndNormalizesStatus(t *testing.T) 
 	require.Nil(t, taskErr)
 	assert.Equal(t, "task_upstream", upstreamID)
 	assert.Contains(t, recorder.Body.String(), `"id":"task_public"`)
+	assert.Contains(t, recorder.Body.String(), `"status":"queued"`)
 	assert.NotContains(t, recorder.Body.String(), upstreamID)
 
 	result, err := (&TaskAdaptor{}).ParseTaskResult([]byte(`{"id":"task_upstream","status":"completed","progress":100,"video_url":"https://cdn.example.com/video.mp4"}`))
@@ -178,7 +166,7 @@ func TestTaskAdaptorKeepsUpstreamTaskIDPrivateAndNormalizesStatus(t *testing.T) 
 	assert.Empty(t, result.Url)
 }
 
-func TestConvertToOpenAIVideoUsesRequestSnapshotFallback(t *testing.T) {
+func TestConvertToOpenAIVideoUsesVolcengineTaskStatus(t *testing.T) {
 	task := &model.Task{
 		TaskID:    "task_public",
 		Status:    model.TaskStatusInProgress,
@@ -189,10 +177,9 @@ func TestConvertToOpenAIVideoUsesRequestSnapshotFallback(t *testing.T) {
 		},
 		PrivateData: model.TaskPrivateData{
 			VideoRequest: &model.VideoRequestSnapshot{
-				Duration:    5,
-				AspectRatio: "16:9",
-				Size:        "1280x720",
-				Resolution:  "720p",
+				Duration:   5,
+				Ratio:      "16:9",
+				Resolution: "720p",
 			},
 		},
 	}
@@ -201,10 +188,11 @@ func TestConvertToOpenAIVideoUsesRequestSnapshotFallback(t *testing.T) {
 	require.NoError(t, err)
 	var video map[string]interface{}
 	require.NoError(t, common.Unmarshal(data, &video))
-	assert.Equal(t, float64(5), video["duration"])
-	assert.Equal(t, "5", video["seconds"])
-	assert.Equal(t, "16:9", video["aspect_ratio"])
-	assert.Equal(t, "1280x720", video["size"])
-	assert.Equal(t, "720p", video["resolution"])
+	assert.Equal(t, "task_public", video["id"])
+	assert.Equal(t, "processing", video["status"])
+	assert.NotContains(t, video, "object")
+	assert.NotContains(t, video, "duration")
+	assert.NotContains(t, video, "ratio")
+	assert.NotContains(t, video, "resolution")
 	assert.NotContains(t, video, "completed_at")
 }

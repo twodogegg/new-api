@@ -177,6 +177,9 @@ func channelSupportsRequestPath(channel *model.Channel, requestPath string, requ
 	if channel == nil {
 		return false
 	}
+	if requestPath == "/v1/videos" && !constant.IsSeedanceVideoChannel(channel.Type) {
+		return false
+	}
 	if channel.Type != constant.ChannelTypeAdvancedCustom {
 		return true
 	}

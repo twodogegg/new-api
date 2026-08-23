@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"net/url"
 	"path"
-	"strconv"
 	"strings"
 	"time"
 
@@ -103,7 +102,7 @@ func (a *TaskAdaptor) Init(info *relaycommon.RelayInfo) {
 }
 
 func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycommon.RelayInfo) *taskdto.TaskError {
-	if taskErr := relaycommon.ValidateMultipartDirect(c, info); taskErr != nil {
+	if taskErr := relaycommon.ValidateVolcengineVideoRequest(c, info); taskErr != nil {
 		return taskErr
 	}
 	req, err := relaycommon.GetTaskRequest(c)
@@ -134,6 +133,14 @@ func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycom
 	}
 	if images > 9 || videos > 3 || audios > 3 {
 		return service.TaskErrorWrapperLocal(fmt.Errorf("VP supports at most 9 images, 3 videos, and 3 audios"), "invalid_content", http.StatusBadRequest)
+	}
+	if req.GuidanceScale != nil {
+		return service.TaskErrorWrapperLocal(fmt.Errorf("VP does not support guidance_scale"), "unsupported_parameter", http.StatusBadRequest)
+	}
+	for _, item := range content {
+		if item.Role == "first_frame" || item.Role == "last_frame" {
+			return service.TaskErrorWrapperLocal(fmt.Errorf("VP does not support %s", item.Role), "unsupported_parameter", http.StatusBadRequest)
+		}
 	}
 	info.Action = constant.TaskActionGenerate
 	c.Set("task_request", req)
@@ -172,7 +179,7 @@ func (a *TaskAdaptor) BuildRequestBody(c *gin.Context, info *relaycommon.RelayIn
 		Model:         info.UpstreamModelName,
 		Prompt:        req.Prompt,
 		Duration:      req.DurationSeconds(),
-		AspectRatio:   req.AspectRatioValue(),
+		AspectRatio:   req.Ratio,
 		Resolution:    req.Resolution,
 		GenerateAudio: req.GenerateAudio,
 		Watermark:     req.Watermark,
@@ -249,20 +256,8 @@ func (a *TaskAdaptor) DoResponse(c *gin.Context, resp *http.Response, info *rela
 	if upstreamID == "" {
 		return "", nil, service.TaskErrorWrapperLocal(fmt.Errorf("VP upstream task id is empty"), "invalid_response", http.StatusBadGateway)
 	}
-	video := dto.NewOpenAIVideo()
+	video := dto.NewVolcengineVideoTask()
 	video.ID = info.PublicTaskID
-	video.TaskID = info.PublicTaskID
-	video.Model = info.OriginModelName
-	video.CreatedAt = time.Now().Unix()
-	if req, err := relaycommon.GetTaskRequest(c); err == nil {
-		video.Duration = req.DurationSeconds()
-		if video.Duration == 0 {
-			video.Duration = defaultDuration
-		}
-		video.Seconds = strconv.Itoa(video.Duration)
-		video.AspectRatio = req.AspectRatioValue()
-		video.Resolution = req.Resolution
-	}
 	c.JSON(http.StatusOK, video)
 	return upstreamID, responseBody, nil
 }
@@ -332,21 +327,11 @@ func (a *TaskAdaptor) ParseTaskResult(respBody []byte) (*relaycommon.TaskInfo, e
 }
 
 func (a *TaskAdaptor) ConvertToOpenAIVideo(task *model.Task) ([]byte, error) {
-	video := task.ToOpenAIVideo()
-	if task.PrivateData.VideoRequest != nil {
-		video.Duration = task.PrivateData.VideoRequest.Duration
-		video.AspectRatio = task.PrivateData.VideoRequest.AspectRatio
-		video.Resolution = task.PrivateData.VideoRequest.Resolution
-	}
-	if video.Duration == 0 && task.PrivateData.BillingContext != nil {
-		video.Duration = int(task.PrivateData.BillingContext.OtherRatios["seconds"])
-	}
-	if video.Duration > 0 {
-		video.Seconds = strconv.Itoa(video.Duration)
-	}
+	video := dto.NewVolcengineVideoTask()
+	video.ID = task.TaskID
+	video.SetStatus(string(task.Status))
 	if task.Status == model.TaskStatusSuccess {
-		video.VideoURL = taskcommon.BuildProxyURL(task.TaskID)
-		video.SetMetadata("url", video.VideoURL)
+		video.SetVideoURL(taskcommon.BuildProxyURL(task.TaskID))
 	}
 	return common.Marshal(video)
 }

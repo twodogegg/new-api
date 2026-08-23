@@ -322,15 +322,15 @@ export interface TaskRequestContentItem {
 }
 
 export interface TaskRequestSnapshot {
-  model?: string
-  prompt?: string
-  duration?: number
-  aspect_ratio?: string
-  size?: string
-  resolution?: string
+	model?: string
+	prompt?: string
+	duration?: number
+	ratio?: string
+	resolution?: string
   generate_audio?: boolean
   watermark?: boolean
   seed?: number
+  guidance_scale?: number
   content?: TaskRequestContentItem[]
 }
 

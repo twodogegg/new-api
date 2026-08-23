@@ -104,13 +104,14 @@ function VideoParameters(props: { details: TaskDetails }) {
     <>
       <DetailRow label={t('Model')} value={request.model || '-'} mono />
       <DetailRow label={t('Duration')} value={request.duration || '-'} />
-      <DetailRow
-        label={t('Aspect Ratio')}
-        value={request.aspect_ratio || '-'}
-      />
+      {request.ratio && (
+        <DetailRow label={t('Aspect Ratio')} value={request.ratio} />
+      )}
       <DetailRow label={t('Resolution')} value={request.resolution || '-'} />
-      <DetailRow label={t('Size')} value={request.size || '-'} />
       <DetailRow label={t('Seed')} value={request.seed ?? '-'} mono />
+      {request.guidance_scale != null && (
+        <DetailRow label={t('Guidance Scale')} value={request.guidance_scale} />
+      )}
       {request.generate_audio != null && (
         <DetailRow
           label={t('Generate Audio')}

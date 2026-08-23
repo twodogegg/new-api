@@ -67,12 +67,12 @@ type TaskRequestSnapshotDto struct {
 	Model         string                      `json:"model,omitempty"`
 	Prompt        string                      `json:"prompt,omitempty"`
 	Duration      int                         `json:"duration,omitempty"`
-	AspectRatio   string                      `json:"aspect_ratio,omitempty"`
-	Size          string                      `json:"size,omitempty"`
+	Ratio         string                      `json:"ratio,omitempty"`
 	Resolution    string                      `json:"resolution,omitempty"`
 	GenerateAudio *bool                       `json:"generate_audio,omitempty"`
 	Watermark     *bool                       `json:"watermark,omitempty"`
 	Seed          *int                        `json:"seed,omitempty"`
+	GuidanceScale *float64                    `json:"guidance_scale,omitempty"`
 	Content       []TaskRequestContentItemDto `json:"content,omitempty"`
 }
 

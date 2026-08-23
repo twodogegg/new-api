@@ -3,7 +3,7 @@
   "info": {
     "title": "Darl 统一视频 API",
     "version": "1.0.0",
-    "description": "面向不同视频上游的统一异步视频任务协议。"
+    "description": "采用火山 / Seedance content 多模态格式的异步视频任务协议。"
   },
   "externalDocs": {
     "description": "New API 统一视频接口说明",
@@ -19,52 +19,31 @@
         "tags": ["统一视频 API"],
         "summary": "创建视频生成任务",
         "operationId": "createUnifiedVideo",
-        "description": "创建异步视频生成任务。不同上游的请求字段、任务状态和结果地址由渠道适配器转换。",
+        "description": "只接受火山 / Seedance 的 application/json content 格式；不支持 multipart 或其他顶层字段。",
         "security": [{"BearerAuth": []}],
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
-              "schema": {"$ref": "#/components/schemas/DarlUnifiedVideoRequest"},
+              "schema": {"$ref": "#/components/schemas/DarlVolcengineVideoRequest"},
               "example": {
-                "model": "seedance-2.0-720p",
-                "prompt": "让人物按照参考视频的动作自然转身",
+                "model": "seedance-2.0-mini",
+                "content": [
+                  {"type": "text", "text": "让 @image1 中的人物自然转身。"},
+                  {"type": "image_url", "role": "reference_image", "image_url": {"url": "https://example.com/person.png"}}
+                ],
                 "duration": 5,
-                "aspect_ratio": "16:9",
+                "ratio": "16:9",
                 "resolution": "720p",
-                "reference_images": ["https://example.com/person.png"],
-                "reference_videos": ["https://example.com/action.mp4"],
-                "reference_audios": ["https://example.com/music.mp3"],
-                "generate_audio": true,
-                "seed": -1
-              }
-            },
-            "multipart/form-data": {
-              "schema": {
-                "type": "object",
-                "description": "OpenAI/Sora 兼容的 multipart 输入；推荐新接入方使用 application/json。",
-                "properties": {
-                  "model": {"type": "string", "description": "模型名称"},
-                  "prompt": {"type": "string", "description": "提示词"},
-                  "seconds": {"type": "string", "description": "兼容字段：生成秒数"},
-                  "input_reference": {"type": "string", "format": "binary", "description": "兼容字段：单张参考图片文件"}
-                },
-                "required": ["model"]
+                "watermark": false
               }
             }
           }
         },
         "responses": {
-          "200": {
-            "description": "任务创建成功",
-            "content": {
-              "application/json": {
-                "schema": {"$ref": "#/components/schemas/DarlVideoTask"},
-                "example": {"id": "task_xxxxxxxxx", "object": "video", "model": "seedance-2.0-720p", "status": "queued", "progress": 0, "created_at": 1781180000, "duration": 5, "aspect_ratio": "16:9", "resolution": "720p"}
-              }
-            }
-          },
-          "400": {"description": "请求参数错误", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DarlVideoErrorResponse"}}}}
+          "200": {"description": "任务创建成功", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DarlVideoCreateResponse"}}}},
+          "400": {"description": "请求参数错误", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DarlVideoErrorResponse"}}}},
+          "415": {"description": "仅支持 application/json", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DarlVideoErrorResponse"}}}}
         }
       }
     },
@@ -73,11 +52,10 @@
         "tags": ["统一视频 API"],
         "summary": "查询视频生成任务",
         "operationId": "getUnifiedVideo",
-        "description": "查询中转站公开任务 ID 对应的状态和结果。",
         "security": [{"BearerAuth": []}],
-        "parameters": [{"name": "id", "in": "path", "required": true, "description": "创建任务返回的中转站公开任务 ID", "schema": {"type": "string"}, "example": "task_xxxxxxxxx"}],
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}, "example": "task_xxxxxxxxx"}],
         "responses": {
-          "200": {"description": "任务状态", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DarlVideoTask"}, "example": {"id": "task_xxxxxxxxx", "object": "video", "model": "seedance-2.0-720p", "status": "completed", "progress": 100, "created_at": 1781180000, "completed_at": 1781180090, "duration": 5, "aspect_ratio": "16:9", "resolution": "720p", "video_url": "https://api.darl.cn/v1/videos/task_xxxxxxxxx/content"}}}},
+          "200": {"description": "任务状态", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DarlVideoTask"}}}},
           "404": {"description": "任务不存在", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DarlVideoErrorResponse"}}}}
         }
       }
@@ -87,9 +65,8 @@
         "tags": ["统一视频 API"],
         "summary": "下载已完成视频",
         "operationId": "downloadUnifiedVideo",
-        "description": "下载已完成任务的视频文件；未完成或不存在时返回 JSON 错误。",
         "security": [{"BearerAuth": []}],
-        "parameters": [{"name": "id", "in": "path", "required": true, "description": "创建任务返回的中转站公开任务 ID", "schema": {"type": "string"}, "example": "task_xxxxxxxxx"}],
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}, "example": "task_xxxxxxxxx"}],
         "responses": {
           "200": {"description": "视频文件", "content": {"video/mp4": {"schema": {"type": "string", "format": "binary"}}}},
           "404": {"description": "视频不存在或任务尚未完成", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DarlVideoErrorResponse"}}}}
@@ -98,68 +75,72 @@
     }
   },
   "components": {
-    "securitySchemes": {"BearerAuth": {"type": "http", "scheme": "bearer", "bearerFormat": "API Key"}},
+    "securitySchemes": {
+      "BearerAuth": {"type": "http", "scheme": "bearer", "bearerFormat": "API Key"}
+    },
     "schemas": {
-      "DarlUnifiedVideoRequest": {
+      "DarlVolcengineVideoRequest": {
         "type": "object",
-        "required": ["model"],
-        "description": "推荐使用语义化统一字段。seconds、ratio、size、input_reference 和 content 是兼容输入；使用 content 时，不得再在顶层重复传入素材字段。无法映射到上游的显式参数返回 400，不会静默丢弃。",
+        "additionalProperties": false,
+        "required": ["model", "content", "duration", "ratio", "resolution"],
         "properties": {
-          "model": {"type": "string", "description": "对外公开模型名；由渠道模型映射转换为上游模型名", "example": "seedance-2.0-720p"},
-          "prompt": {"type": "string", "description": "视频提示词；兼容输入可由 content 的首个 text 元素提供"},
-          "duration": {"type": "integer", "minimum": 1, "maximum": 3600, "description": "视频时长，单位为秒；具体范围还受模型能力限制", "example": 5},
-          "aspect_ratio": {"type": "string", "description": "画面比例，例如 16:9、9:16、1:1", "example": "16:9"},
-          "resolution": {"type": "string", "description": "输出分辨率，例如 480p、720p、1080p", "example": "720p"},
-          "first_frame_url": {"type": "string", "description": "首帧图片的可访问 URL 或上游认可的 asset:// 素材引用"},
-          "last_frame_url": {"type": "string", "description": "尾帧图片的可访问 URL 或上游认可的 asset:// 素材引用"},
-          "reference_images": {"type": "array", "description": "参考图片 URL 列表", "items": {"type": "string"}},
-          "reference_videos": {"type": "array", "description": "参考视频 URL 列表", "items": {"type": "string"}},
-          "reference_audios": {"type": "array", "description": "参考音频 URL 列表", "items": {"type": "string"}},
+          "model": {"type": "string", "minLength": 1, "description": "对外公开模型名"},
+          "content": {"type": "array", "minItems": 1, "description": "文本与媒体素材序列，至少包含一个非空 text 项。text 项只可带 text；媒体项只可带与 type 对应的 *_url，role 必须与媒体类型匹配。", "items": {"$ref": "#/components/schemas/DarlVideoContentPart"}},
+          "duration": {"type": "integer", "minimum": 1, "maximum": 3600, "description": "视频时长，单位为秒"},
+          "ratio": {"type": "string", "minLength": 1, "description": "画面比例，例如 16:9、9:16、1:1"},
+          "resolution": {"type": "string", "minLength": 1, "description": "输出分辨率，例如 480p、720p、1080p"},
           "generate_audio": {"type": "boolean", "description": "是否生成同步音频"},
-          "watermark": {"type": "boolean", "description": "是否添加水印；不支持此参数的渠道会返回 400"},
+          "watermark": {"type": "boolean", "description": "是否添加水印；不支持的渠道返回 400"},
           "seed": {"type": "integer", "description": "随机种子"},
-          "seconds": {"type": "string", "description": "兼容字段：视频时长，单位为秒"},
-          "ratio": {"type": "string", "description": "兼容字段：画面比例"},
-          "size": {"type": "string", "description": "兼容 OpenAI/Sora 的尺寸，例如 1280x720"},
-          "input_reference": {"type": "string", "description": "兼容 OpenAI/Sora 的单张参考图 URL"},
-          "content": {"type": "array", "description": "兼容 MAI Token/火山的完整多模态内容序列；不与顶层素材字段混用", "items": {"$ref": "#/components/schemas/DarlVideoContentPart"}}
+          "guidance_scale": {"type": "number", "description": "提示词引导强度；当前仅 NoToken 渠道支持"}
         }
       },
       "DarlVideoContentPart": {
         "type": "object",
+        "additionalProperties": false,
         "required": ["type"],
         "properties": {
           "type": {"type": "string", "enum": ["text", "image_url", "video_url", "audio_url"]},
-          "text": {"type": "string", "description": "当 type 为 text 时的文本内容"},
-          "role": {"type": "string", "enum": ["reference_image", "first_frame", "last_frame", "reference_video", "reference_audio"], "description": "媒体素材的参考职责"},
+          "text": {"type": "string", "minLength": 1, "description": "仅 type 为 text 时传入，且不能为空"},
+          "role": {"type": "string", "enum": ["reference_image", "first_frame", "last_frame", "reference_video", "reference_audio"]},
           "image_url": {"$ref": "#/components/schemas/DarlVideoMediaUrl"},
           "video_url": {"$ref": "#/components/schemas/DarlVideoMediaUrl"},
           "audio_url": {"$ref": "#/components/schemas/DarlVideoMediaUrl"}
         }
       },
-      "DarlVideoMediaUrl": {"type": "object", "required": ["url"], "properties": {"url": {"type": "string", "description": "可访问的公网媒体 URL、上游认可的 asset:// 素材引用或 Data URI"}}},
+      "DarlVideoMediaUrl": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["url"],
+        "properties": {"url": {"type": "string", "minLength": 1, "description": "可公开访问的 http/https 媒体 URL 或 Data URI；不接受客户端传入 asset://"}}
+      },
       "DarlVideoTask": {
         "type": "object",
-        "required": ["id", "object", "model", "status", "progress", "created_at"],
-        "description": "中转站公开的视频任务对象。id 不暴露上游任务 ID；completed_at 只会在终态返回。",
+        "required": ["id", "status"],
         "properties": {
           "id": {"type": "string", "description": "中转站公开任务 ID"},
-          "object": {"type": "string", "enum": ["video"], "description": "对象类型"},
-          "model": {"type": "string", "description": "使用的公开模型名"},
-          "status": {"type": "string", "enum": ["queued", "in_progress", "completed", "failed"], "description": "任务状态"},
-          "progress": {"type": "integer", "description": "任务进度百分比"},
-          "created_at": {"type": "integer", "description": "创建时间 Unix 时间戳"},
-          "completed_at": {"type": "integer", "description": "完成时间 Unix 时间戳；仅终态返回"},
-          "expires_at": {"type": "integer", "description": "结果过期时间 Unix 时间戳"},
-          "duration": {"type": "integer", "description": "归一化后的视频时长，单位为秒"},
-          "aspect_ratio": {"type": "string", "description": "画面比例"},
-          "resolution": {"type": "string", "description": "输出分辨率"},
-          "video_url": {"type": "string", "description": "仅成功后返回的中转站视频下载地址"},
-          "error": {"type": "object", "properties": {"message": {"type": "string", "description": "任务失败原因"}, "code": {"type": "string", "description": "错误代码"}}},
-          "metadata": {"type": "object", "description": "额外元数据", "additionalProperties": true}
+          "status": {"type": "string", "enum": ["queued", "processing", "succeeded", "failed"]},
+          "content": {"$ref": "#/components/schemas/DarlVideoTaskContent"},
+          "error": {"type": "object", "properties": {"message": {"type": "string"}, "code": {"type": "string"}}}
         }
       },
-      "DarlVideoErrorResponse": {"type": "object", "properties": {"error": {"type": "object", "properties": {"message": {"type": "string", "description": "错误信息"}, "type": {"type": "string", "description": "错误类型"}, "param": {"type": "string", "nullable": true, "description": "相关参数"}, "code": {"type": "string", "nullable": true, "description": "错误代码"}}}}}
+      "DarlVideoCreateResponse": {
+        "type": "object",
+        "required": ["id", "status"],
+        "properties": {
+          "id": {"type": "string", "description": "中转站公开任务 ID"},
+          "status": {"type": "string", "enum": ["queued"]}
+        }
+      },
+      "DarlVideoTaskContent": {
+        "type": "object",
+        "required": ["video_url"],
+        "properties": {"video_url": {"type": "string", "description": "任务成功后的视频地址"}}
+      },
+      "DarlVideoErrorResponse": {
+        "type": "object",
+        "properties": {"error": {"type": "object", "properties": {"message": {"type": "string"}, "type": {"type": "string"}, "param": {"type": "string", "nullable": true}, "code": {"type": "string", "nullable": true}}}}
+      }
     }
   }
 }

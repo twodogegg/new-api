@@ -120,12 +120,14 @@ type VideoRequestSnapshot struct {
 	Model         string                    `json:"model,omitempty"`
 	Prompt        string                    `json:"prompt,omitempty"`
 	Duration      int                       `json:"duration,omitempty"`
+	Ratio         string                    `json:"ratio,omitempty"`
 	AspectRatio   string                    `json:"aspect_ratio,omitempty"`
 	Size          string                    `json:"size,omitempty"`
 	Resolution    string                    `json:"resolution,omitempty"`
 	GenerateAudio *bool                     `json:"generate_audio,omitempty"`
 	Watermark     *bool                     `json:"watermark,omitempty"`
 	Seed          *int                      `json:"seed,omitempty"`
+	GuidanceScale *float64                  `json:"guidance_scale,omitempty"`
 	Content       []VideoRequestContentItem `json:"content,omitempty"`
 }
 
@@ -147,12 +149,14 @@ func NewVideoRequestSnapshot(modelName string, request commonRelay.TaskSubmitReq
 		Model:         modelName,
 		Prompt:        request.Prompt,
 		Duration:      request.DurationSeconds(),
-		AspectRatio:   request.AspectRatioValue(),
+		Ratio:         request.Ratio,
+		AspectRatio:   request.AspectRatio,
 		Size:          request.Size,
 		Resolution:    request.Resolution,
 		GenerateAudio: copyBool(request.GenerateAudio),
 		Watermark:     copyBool(request.Watermark),
 		Seed:          copyInt(request.Seed),
+		GuidanceScale: copyFloat64(request.GuidanceScale),
 	}
 
 	for _, item := range request.VideoContent() {
@@ -191,6 +195,14 @@ func copyBool(value *bool) *bool {
 }
 
 func copyInt(value *int) *int {
+	if value == nil {
+		return nil
+	}
+	copy := *value
+	return &copy
+}
+
+func copyFloat64(value *float64) *float64 {
 	if value == nil {
 		return nil
 	}

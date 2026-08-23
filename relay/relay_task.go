@@ -198,6 +198,14 @@ func ResolveOriginTask(c *gin.Context, info *relaycommon.RelayInfo) *dto.TaskErr
 // 控制器负责 defer Refund 和成功后 Settle。
 func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitResult, *dto.TaskError) {
 	info.InitChannelMeta(c)
+	if c.Request.URL.Path == "/v1/videos" {
+		if !constant.IsSeedanceVideoChannel(info.ChannelType) {
+			return nil, service.TaskErrorWrapperLocal(
+				fmt.Errorf("/v1/videos only supports Volcano/Seedance channels"),
+				"unsupported_video_channel", http.StatusBadRequest,
+			)
+		}
+	}
 
 	// 1. 先应用模型映射，再按上游模型选择任务协议。
 	// MiniMax V1/V2 共用渠道类型，但异步查询协议不同，因此 platform 必须随任务持久化。
@@ -532,16 +540,27 @@ func videoFetchByIDRespBodyBuilder(c *gin.Context) (respBody []byte, taskResp *d
 		return
 	}
 
-	isOpenAIVideoAPI := strings.HasPrefix(c.Request.RequestURI, "/v1/videos/")
+	isUnifiedVideoAPI := strings.HasPrefix(c.Request.RequestURI, "/v1/videos/")
+	if isUnifiedVideoAPI {
+		channelModel, channelErr := model.GetChannelById(originTask.ChannelId, true)
+		if channelErr != nil {
+			taskResp = service.TaskErrorWrapper(channelErr, "get_channel_failed", http.StatusInternalServerError)
+			return
+		}
+		if !constant.IsSeedanceVideoChannel(channelModel.Type) {
+			taskResp = service.TaskErrorWrapperLocal(fmt.Errorf("task channel does not support the unified Seedance video format"), "unsupported_video_channel", http.StatusBadRequest)
+			return
+		}
+	}
 
 	// Gemini/Vertex 支持实时查询：用户 fetch 时直接从上游拉取最新状态
-	if realtimeResp := tryRealtimeFetch(originTask, isOpenAIVideoAPI); len(realtimeResp) > 0 {
+	if realtimeResp := tryRealtimeFetch(originTask, isUnifiedVideoAPI); len(realtimeResp) > 0 {
 		respBody = realtimeResp
 		return
 	}
 
-	// OpenAI Video API 格式: 走各 adaptor 的 ConvertToOpenAIVideo
-	if isOpenAIVideoAPI {
+	// 统一视频 API 格式：由各渠道适配器转换为火山风格的任务响应。
+	if isUnifiedVideoAPI {
 		adaptor := GetTaskAdaptor(originTask.Platform)
 		if adaptor == nil {
 			taskResp = service.TaskErrorWrapperLocal(fmt.Errorf("invalid channel id: %d", originTask.ChannelId), "invalid_channel_id", http.StatusBadRequest)
@@ -574,7 +593,7 @@ func videoFetchByIDRespBodyBuilder(c *gin.Context) (respBody []byte, taskResp *d
 // tryRealtimeFetch 尝试从上游实时拉取 Gemini/Vertex 任务状态。
 // 仅当渠道类型为 Gemini 或 Vertex 时触发；其他渠道或出错时返回 nil。
 // 当非 OpenAI Video API 时，还会构建自定义格式的响应体。
-func tryRealtimeFetch(task *model.Task, isOpenAIVideoAPI bool) []byte {
+func tryRealtimeFetch(task *model.Task, isUnifiedVideoAPI bool) []byte {
 	channelModel, err := model.GetChannelById(task.ChannelId, true)
 	if err != nil {
 		return nil
@@ -633,8 +652,8 @@ func tryRealtimeFetch(task *model.Task, isOpenAIVideoAPI bool) []byte {
 		_, _ = task.UpdateWithStatus(snap.Status)
 	}
 
-	// OpenAI Video API 由调用者的 ConvertToOpenAIVideo 分支处理
-	if isOpenAIVideoAPI {
+	// 统一视频 API 由调用者的 ConvertToOpenAIVideo 分支处理。
+	if isUnifiedVideoAPI {
 		return nil
 	}
 
@@ -741,12 +760,12 @@ func TaskModel2AdminDetailDto(task *model.Task) *dto.TaskDetailDto {
 			Model:         request.Model,
 			Prompt:        request.Prompt,
 			Duration:      request.Duration,
-			AspectRatio:   request.AspectRatio,
-			Size:          request.Size,
+			Ratio:         request.Ratio,
 			Resolution:    request.Resolution,
 			GenerateAudio: request.GenerateAudio,
 			Watermark:     request.Watermark,
 			Seed:          request.Seed,
+			GuidanceScale: request.GuidanceScale,
 		}
 		for _, item := range request.Content {
 			detail.Request.Content = append(detail.Request.Content, dto.TaskRequestContentItemDto{

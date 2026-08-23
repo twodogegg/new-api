@@ -890,6 +890,7 @@ type TaskSubmitReq struct {
 	GenerateAudio   *bool                  `json:"generate_audio,omitempty"`
 	Watermark       *bool                  `json:"watermark,omitempty"`
 	Seed            *int                   `json:"seed,omitempty"`
+	GuidanceScale   *float64               `json:"guidance_scale,omitempty"`
 	Metadata        map[string]interface{} `json:"metadata,omitempty"`
 	durationSet     bool
 	secondsSet      bool

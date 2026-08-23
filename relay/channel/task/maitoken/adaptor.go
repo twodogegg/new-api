@@ -8,7 +8,6 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -58,7 +57,6 @@ type createRequest struct {
 	Content       []relaycommon.VideoContentItem `json:"content"`
 	Seconds       string                         `json:"seconds,omitempty"`
 	Ratio         string                         `json:"ratio,omitempty"`
-	Size          string                         `json:"size,omitempty"`
 	Resolution    string                         `json:"resolution,omitempty"`
 	GenerateAudio *bool                          `json:"generate_audio,omitempty"`
 	Seed          *int                           `json:"seed,omitempty"`
@@ -96,7 +94,7 @@ func (a *TaskAdaptor) Init(info *relaycommon.RelayInfo) {
 }
 
 func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycommon.RelayInfo) *taskdto.TaskError {
-	if taskErr := relaycommon.ValidateMultipartDirect(c, info); taskErr != nil {
+	if taskErr := relaycommon.ValidateVolcengineVideoRequest(c, info); taskErr != nil {
 		return taskErr
 	}
 	req, err := relaycommon.GetTaskRequest(c)
@@ -117,25 +115,10 @@ func validateRequest(req *relaycommon.TaskSubmitReq, modelName string) (string, 
 		return "unsupported_model", fmt.Errorf("MAI Token does not support model %q", modelName)
 	}
 
-	if req.HasDuration() && req.Duration <= 0 {
+	if req.Duration <= 0 {
 		return "invalid_duration", fmt.Errorf("duration must be a positive integer")
 	}
-	if req.HasSeconds() {
-		if strings.TrimSpace(req.Seconds) == "" {
-			return "invalid_duration", fmt.Errorf("seconds must be a positive integer")
-		}
-		if _, err := strconv.Atoi(req.Seconds); err != nil {
-			return "invalid_duration", fmt.Errorf("seconds must be an integer")
-		}
-		seconds, _ := strconv.Atoi(req.Seconds)
-		if seconds <= 0 {
-			return "invalid_duration", fmt.Errorf("seconds must be a positive integer")
-		}
-	}
 	duration := req.DurationSeconds()
-	if duration == 0 {
-		duration = defaultDuration
-	}
 	maxAllowedDuration := min(maxDuration, relaycommon.MaxTaskDurationSeconds)
 	if duration < minDuration || duration > maxAllowedDuration {
 		return "invalid_duration", fmt.Errorf("duration must be between %d and %d", minDuration, maxAllowedDuration)
@@ -143,11 +126,14 @@ func validateRequest(req *relaycommon.TaskSubmitReq, modelName string) (string, 
 	if req.Resolution != "" && req.Resolution != expectedResolution {
 		return "invalid_resolution", fmt.Errorf("resolution must be %s for model %s", expectedResolution, modelName)
 	}
-	if ratio := req.AspectRatioValue(); ratio != "" && !supportedRatios[ratio] {
-		return "invalid_aspect_ratio", fmt.Errorf("unsupported aspect_ratio %q", ratio)
+	if !supportedRatios[req.Ratio] {
+		return "invalid_ratio", fmt.Errorf("unsupported ratio %q", req.Ratio)
 	}
 	if req.Watermark != nil {
 		return "unsupported_parameter", fmt.Errorf("MAI Token does not support watermark")
+	}
+	if req.GuidanceScale != nil {
+		return "unsupported_parameter", fmt.Errorf("MAI Token does not support guidance_scale")
 	}
 
 	images := 0
@@ -255,8 +241,7 @@ func (a *TaskAdaptor) BuildRequestBody(c *gin.Context, info *relaycommon.RelayIn
 		Prompt:        req.Prompt,
 		Content:       content,
 		Seconds:       strconv.Itoa(duration),
-		Ratio:         req.AspectRatioValue(),
-		Size:          req.Size,
+		Ratio:         req.Ratio,
 		Resolution:    req.Resolution,
 		GenerateAudio: req.GenerateAudio,
 		Seed:          req.Seed,
@@ -291,20 +276,8 @@ func (a *TaskAdaptor) DoResponse(c *gin.Context, resp *http.Response, info *rela
 		return "", nil, service.TaskErrorWrapperLocal(fmt.Errorf("upstream task id is empty"), "invalid_response", http.StatusBadGateway)
 	}
 
-	video := dto.NewOpenAIVideo()
+	video := dto.NewVolcengineVideoTask()
 	video.ID = info.PublicTaskID
-	video.TaskID = info.PublicTaskID
-	video.Model = info.OriginModelName
-	video.CreatedAt = time.Now().Unix()
-	if req, err := relaycommon.GetTaskRequest(c); err == nil {
-		video.Duration = req.DurationSeconds()
-		if video.Duration == 0 {
-			video.Duration = defaultDuration
-		}
-		video.Seconds = strconv.Itoa(video.Duration)
-		video.AspectRatio = req.AspectRatioValue()
-		video.Resolution = req.Resolution
-	}
 	c.JSON(http.StatusOK, video)
 	return upstreamID, responseBody, nil
 }
@@ -365,48 +338,18 @@ func (a *TaskAdaptor) ParseTaskResult(respBody []byte) (*relaycommon.TaskInfo, e
 }
 
 func (a *TaskAdaptor) ConvertToOpenAIVideo(task *model.Task) ([]byte, error) {
-	video := task.ToOpenAIVideo()
+	video := dto.NewVolcengineVideoTask()
+	video.ID = task.TaskID
+	video.SetStatus(string(task.Status))
 	var response responseTask
 	if err := common.Unmarshal(task.Data, &response); err != nil {
 		return nil, fmt.Errorf("unmarshal task data failed: %w", err)
 	}
-	video.Duration = responseDuration(response.Seconds)
-	if video.Duration == 0 && task.PrivateData.VideoRequest != nil {
-		video.Duration = task.PrivateData.VideoRequest.Duration
-	}
-	if video.Duration == 0 && task.PrivateData.BillingContext != nil {
-		video.Duration = int(task.PrivateData.BillingContext.OtherRatios["seconds"])
-	}
-	if video.Duration > 0 {
-		video.Seconds = strconv.Itoa(video.Duration)
-	}
-	video.AspectRatio = response.Ratio
-	video.Size = response.Size
-	video.Resolution = response.Resolution
-	if task.PrivateData.VideoRequest != nil {
-		if video.AspectRatio == "" {
-			video.AspectRatio = task.PrivateData.VideoRequest.AspectRatio
-		}
-		if video.Size == "" {
-			video.Size = task.PrivateData.VideoRequest.Size
-		}
-		if video.Resolution == "" {
-			video.Resolution = task.PrivateData.VideoRequest.Resolution
-		}
-	}
-	if video.Resolution == "" {
-		modelName := response.Model
-		if modelName == "" {
-			modelName = task.Properties.UpstreamModelName
-		}
-		video.Resolution = modelResolutions[modelName]
-	}
 	if task.Status == model.TaskStatusSuccess {
-		video.VideoURL = taskcommon.BuildProxyURL(task.TaskID)
-		video.SetMetadata("url", video.VideoURL)
+		video.SetVideoURL(taskcommon.BuildProxyURL(task.TaskID))
 	}
 	if response.Error != nil {
-		video.Error = &dto.OpenAIVideoError{Code: response.Error.Code, Message: response.Error.Message}
+		video.Error = &dto.VolcengineVideoError{Code: response.Error.Code, Message: response.Error.Message}
 	}
 	return common.Marshal(video)
 }

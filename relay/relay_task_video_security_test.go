@@ -1,6 +1,8 @@
 package relay
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"strings"
 	"testing"
@@ -8,9 +10,24 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
+	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestRelayTaskSubmitRejectsNonUnifiedChannelOnV1Videos(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	context, _ := gin.CreateTestContext(httptest.NewRecorder())
+	context.Request = httptest.NewRequest(http.MethodPost, "/v1/videos", strings.NewReader(`{}`))
+	context.Set(string(constant.ContextKeyChannelType), constant.ChannelTypeOpenAI)
+
+	result, taskErr := RelayTaskSubmit(context, &relaycommon.RelayInfo{TaskRelayInfo: &relaycommon.TaskRelayInfo{}})
+
+	assert.Nil(t, result)
+	require.NotNil(t, taskErr)
+	assert.Equal(t, "unsupported_video_channel", taskErr.Code)
+}
 
 func TestTaskModel2DtoRedactsUpstreamVideoTaskIDs(t *testing.T) {
 	for _, channelType := range []int{constant.ChannelTypeMAIToken, constant.ChannelTypeDoubaoVideo} {
@@ -61,7 +78,9 @@ func TestTaskModel2AdminDetailDtoDoesNotExposeUpstreamKey(t *testing.T) {
 			ResultURL:        "https://cdn.example.com/video.mp4?X-Tos-Signature=temporary-result-signature",
 			LastPollingError: "upstream error: Authorization: Bearer polling-secret-must-not-leak",
 			VideoRequest: &model.VideoRequestSnapshot{
-				Prompt: "保留完整提示词",
+				Prompt:        "保留完整提示词",
+				Ratio:         "16:9",
+				GuidanceScale: common.GetPointer(7.5),
 			},
 		},
 	}
@@ -72,6 +91,9 @@ func TestTaskModel2AdminDetailDtoDoesNotExposeUpstreamKey(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "upstream_task_id", detail.UpstreamTaskID)
 	assert.Equal(t, "保留完整提示词", detail.Request.Prompt)
+	assert.Equal(t, "16:9", detail.Request.Ratio)
+	require.NotNil(t, detail.Request.GuidanceScale)
+	assert.Equal(t, 7.5, *detail.Request.GuidanceScale)
 	assert.NotContains(t, string(body), "upstream-key-must-not-leak")
 	assert.NotContains(t, string(body), "temporary-credential")
 	assert.NotContains(t, string(body), "temporary-signature")

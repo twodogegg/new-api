@@ -9,6 +9,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
+	taskcommon "github.com/QuantumNous/new-api/relay/channel/task/taskcommon"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
@@ -31,12 +32,15 @@ func newNoTokenContext(body string) (*gin.Context, *relaycommon.RelayInfo) {
 func TestTaskAdaptorBuildsNoTokenRequest(t *testing.T) {
 	c, info := newNoTokenContext(`{
 		"model":"seedance-2.0-mini",
-		"prompt":"让人物自然转身",
 		"duration":5,
-		"aspect_ratio":"16:9",
+		"ratio":"16:9",
 		"resolution":"720p",
-		"reference_images":["https://example.com/person.png"],
+		"content":[
+			{"type":"text","text":"让人物自然转身"},
+			{"type":"image_url","role":"reference_image","image_url":{"url":"https://example.com/person.png"}}
+		],
 		"seed":123,
+		"guidance_scale":7.5,
 		"watermark":false
 	}`)
 	defer common.CleanupBodyStorage(c)
@@ -55,6 +59,8 @@ func TestTaskAdaptorBuildsNoTokenRequest(t *testing.T) {
 	assert.Equal(t, "720p", request.Resolution)
 	require.NotNil(t, request.Seed)
 	assert.Equal(t, 123, *request.Seed)
+	require.NotNil(t, request.GuidanceScale)
+	assert.Equal(t, 7.5, *request.GuidanceScale)
 	require.NotNil(t, request.Watermark)
 	assert.False(t, *request.Watermark)
 	require.Len(t, request.Content, 2)
@@ -62,6 +68,12 @@ func TestTaskAdaptorBuildsNoTokenRequest(t *testing.T) {
 	assert.Equal(t, "让人物自然转身", request.Content[0].Text)
 	require.NotNil(t, request.Content[1].ImageURL)
 	assert.Equal(t, "https://example.com/person.png", request.Content[1].ImageURL.URL)
+	var upstreamBody map[string]interface{}
+	requestData, err := common.Marshal(request)
+	require.NoError(t, err)
+	require.NoError(t, common.Unmarshal(requestData, &upstreamBody))
+	content := upstreamBody["content"].([]interface{})
+	assert.NotContains(t, content[1].(map[string]interface{}), "role")
 }
 
 func TestTaskAdaptorRejectsUnsupportedModelAndMedia(t *testing.T) {
@@ -73,15 +85,39 @@ func TestTaskAdaptorRejectsUnsupportedModelAndMedia(t *testing.T) {
 	}{
 		{
 			name:  "model",
-			body:  `{"model":"seedance-2.0-mini","prompt":"test"}`,
+			body:  `{"model":"seedance-2.0-mini","content":[{"type":"text","text":"test"}],"duration":5,"ratio":"16:9","resolution":"720p"}`,
 			model: "unknown",
 			code:  "unsupported_model",
 		},
 		{
-			name:  "video",
-			body:  `{"model":"seedance-2.0-mini","prompt":"test","reference_videos":["https://example.com/reference.mp4"]}`,
+			name:  "invalid image role",
+			body:  `{"model":"seedance-2.0-mini","content":[{"type":"text","text":"test"},{"type":"image_url","role":"unsupported","image_url":{"url":"https://example.com/reference.png"}}],"duration":5,"ratio":"16:9","resolution":"720p"}`,
 			model: "seedance-2.0-mini",
 			code:  "invalid_content",
+		},
+		{
+			name:  "unsupported video reference",
+			body:  `{"model":"seedance-2.0-mini","content":[{"type":"text","text":"test"},{"type":"video_url","role":"reference_video","video_url":{"url":"https://example.com/reference.mp4"}}],"duration":5,"ratio":"16:9","resolution":"720p"}`,
+			model: "seedance-2.0-mini",
+			code:  "invalid_content",
+		},
+		{
+			name:  "unsupported audio reference",
+			body:  `{"model":"seedance-2.0-mini","content":[{"type":"text","text":"test"},{"type":"audio_url","role":"reference_audio","audio_url":{"url":"https://example.com/reference.mp3"}}],"duration":5,"ratio":"16:9","resolution":"720p"}`,
+			model: "seedance-2.0-mini",
+			code:  "invalid_content",
+		},
+		{
+			name:  "unsupported generate audio",
+			body:  `{"model":"seedance-2.0-mini","content":[{"type":"text","text":"test"}],"duration":5,"ratio":"16:9","resolution":"720p","generate_audio":false}`,
+			model: "seedance-2.0-mini",
+			code:  "unsupported_parameter",
+		},
+		{
+			name:  "unsupported first frame",
+			body:  `{"model":"seedance-2.0-mini","content":[{"type":"text","text":"test"},{"type":"image_url","role":"first_frame","image_url":{"url":"https://example.com/first.png"}}],"duration":5,"ratio":"16:9","resolution":"720p"}`,
+			model: "seedance-2.0-mini",
+			code:  "unsupported_parameter",
 		},
 	}
 
@@ -135,14 +171,25 @@ func TestTaskAdaptorParsesNoTokenResultAndConvertsVideo(t *testing.T) {
 		UpdatedAt: 120,
 		Data:      []byte(`{"status":"succeeded","content":{"video_url":"https://cdn.example.com/output.mp4"}}`),
 		PrivateData: model.TaskPrivateData{
-			VideoRequest: &model.VideoRequestSnapshot{Duration: 5, AspectRatio: "16:9", Resolution: "720p"},
+			VideoRequest: &model.VideoRequestSnapshot{Duration: 5, Ratio: "16:9", Resolution: "720p"},
 		},
 	}
 	data, err := (&TaskAdaptor{}).ConvertToOpenAIVideo(task)
 	require.NoError(t, err)
 	var video map[string]interface{}
 	require.NoError(t, common.Unmarshal(data, &video))
-	assert.Equal(t, "https://cdn.example.com/output.mp4", video["video_url"])
-	assert.Equal(t, float64(5), video["duration"])
-	assert.Equal(t, "16:9", video["aspect_ratio"])
+	assert.Equal(t, "task_public", video["id"])
+	assert.Equal(t, "succeeded", video["status"])
+	content, ok := video["content"].(map[string]interface{})
+	require.True(t, ok)
+	assert.Equal(t, taskcommon.BuildProxyURL("task_public"), content["video_url"])
+	assert.NotContains(t, video, "object")
+	assert.NotContains(t, video, "model")
+	assert.NotContains(t, video, "duration")
+	assert.NotContains(t, video, "ratio")
+	assert.NotContains(t, video, "resolution")
+	assert.NotContains(t, video, "task_id")
+	assert.NotContains(t, video, "seconds")
+	assert.NotContains(t, video, "size")
+	assert.NotContains(t, video, "aspect_ratio")
 }
