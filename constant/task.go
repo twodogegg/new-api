@@ -8,6 +8,8 @@ const (
 	TaskPlatformMiniMaxV2               = "minimax-video-v2"
 )
 
+const MiniMaxH3ModelName = "MiniMax-H3"
+
 const (
 	SunoActionMusic  = "MUSIC"
 	SunoActionLyrics = "LYRICS"

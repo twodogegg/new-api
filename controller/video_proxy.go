@@ -74,8 +74,8 @@ func VideoProxy(c *gin.Context) {
 		videoProxyError(c, http.StatusInternalServerError, "server_error", "Failed to retrieve channel information")
 		return
 	}
-	if !constant.IsSeedanceVideoChannel(channel.Type) {
-		videoProxyError(c, http.StatusBadRequest, "unsupported_video_channel", "Task does not use the unified Seedance video format")
+	if !constant.IsUnifiedVideoTask(channel.Type, task.Platform) {
+		videoProxyError(c, http.StatusBadRequest, "unsupported_video_channel", "Task does not use the unified video format")
 		return
 	}
 	baseURL := channel.GetBaseURL()

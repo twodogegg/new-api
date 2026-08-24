@@ -1,0 +1,138 @@
+- generic [ref=e2]:
+  - generic [ref=e32]:
+    - link "跳到主内容" [ref=e33] [cursor=pointer]:
+      - /url: "#content"
+    - banner [ref=e34]:
+      - generic [ref=e35]:
+        - button "Toggle Sidebar" [ref=e36] [cursor=pointer]
+        - link "返回主页" [ref=e38] [cursor=pointer]:
+          - /url: /
+          - img "徽标" [ref=e40]
+          - generic [ref=e41]: New API
+        - generic [ref=e42]:
+          - navigation [ref=e44]:
+            - link "主页" [ref=e45] [cursor=pointer]:
+              - /url: /
+            - link "控制台" [ref=e46] [cursor=pointer]:
+              - /url: /dashboard
+            - link "模型广场" [ref=e47] [cursor=pointer]:
+              - /url: /pricing
+            - link "排行榜" [ref=e48] [cursor=pointer]:
+              - /url: /rankings
+            - link "文档" [ref=e49] [cursor=pointer]:
+              - /url: https://docs.newapi.pro
+            - link "关于" [ref=e50] [cursor=pointer]:
+              - /url: /about
+          - button "搜索" [ref=e51] [cursor=pointer]:
+            - generic:
+              - generic: ⌘
+              - text: K
+          - button "通知" [ref=e53] [cursor=pointer]
+          - button "更改语言" [ref=e54] [cursor=pointer]
+          - button "打开主题设置" [ref=e56] [cursor=pointer]
+          - button "A" [ref=e57] [cursor=pointer]
+    - generic [ref=e60]:
+      - generic [ref=e63]:
+        - list [ref=e65]:
+          - listitem [ref=e66]:
+            - link "返回控制台" [ref=e67] [cursor=pointer]:
+              - /url: /dashboard/overview
+        - generic [ref=e73]:
+          - generic [ref=e74]: 系统管理
+          - list [ref=e75]:
+            - listitem [ref=e76]:
+              - button "站点与品牌" [ref=e77] [cursor=pointer]
+            - listitem [ref=e84]:
+              - button "身份验证" [ref=e85] [cursor=pointer]
+            - listitem [ref=e91]:
+              - button "计费与支付" [ref=e92] [cursor=pointer]
+            - listitem [ref=e98]:
+              - button "模型与路由" [ref=e99] [cursor=pointer]
+            - listitem [ref=e106]:
+              - button "安全与限制" [ref=e107] [cursor=pointer]
+            - listitem [ref=e113]:
+              - button "控制台内容" [ref=e114] [cursor=pointer]
+            - listitem [ref=e120]:
+              - button "运维" [expanded] [ref=e121] [cursor=pointer]
+              - list [ref=e128]:
+                - listitem [ref=e129]:
+                  - link "系统行为" [ref=e130] [cursor=pointer]:
+                    - /url: /system-settings/operations/behavior
+                - listitem [ref=e132]:
+                  - link "监控与警报" [ref=e133] [cursor=pointer]:
+                    - /url: /system-settings/operations/alerts
+                - listitem [ref=e135]:
+                  - link "SMTP 邮箱" [ref=e136] [cursor=pointer]:
+                    - /url: /system-settings/operations/email
+                - listitem [ref=e138]:
+                  - link "Worker 代理" [ref=e139] [cursor=pointer]:
+                    - /url: /system-settings/operations/worker
+                - listitem [ref=e141]:
+                  - link "Tencent Cloud COS Storage" [ref=e142] [cursor=pointer]:
+                    - /url: /system-settings/operations/tencent-cos-storage
+                - listitem [ref=e144]:
+                  - link "日志维护" [ref=e145] [cursor=pointer]:
+                    - /url: /system-settings/operations/logs
+                - listitem [ref=e147]:
+                  - link "性能" [ref=e148] [cursor=pointer]:
+                    - /url: /system-settings/operations/performance
+                - listitem [ref=e150]:
+                  - link "系统维护" [ref=e151] [cursor=pointer]:
+                    - /url: /system-settings/operations/update-checker
+        - button "Toggle Sidebar" [ref=e153]
+      - main [ref=e154]:
+        - main [ref=e156]:
+          - generic [ref=e158]:
+            - heading "Tencent Cloud COS Storage" [level=2] [ref=e160]
+            - button "Save COS settings" [ref=e166] [cursor=pointer]
+          - generic [ref=e171]:
+            - generic [ref=e172]:
+              - generic [ref=e173]:
+                - generic [ref=e174]: Enable Tencent Cloud COS
+                - paragraph [ref=e175]: Store platform-uploaded media in COS and generate temporary URLs for upstream providers.
+              - switch "Enable Tencent Cloud COS" [ref=e176]
+              - checkbox [ref=e177]
+            - generic [ref=e178]:
+              - generic [ref=e179]:
+                - generic [ref=e180]: COS Region
+                - textbox "COS Region" [ref=e181]:
+                  - /placeholder: ap-guangzhou
+                - paragraph [ref=e182]: "For example: ap-guangzhou"
+              - generic [ref=e183]:
+                - generic [ref=e184]: COS Bucket
+                - textbox "COS Bucket" [ref=e185]:
+                  - /placeholder: example-1250000000
+                - paragraph [ref=e186]: Use the full COS bucket name, including the app ID suffix.
+              - generic [ref=e187]:
+                - generic [ref=e188]: COS SecretId
+                - textbox "COS SecretId" [ref=e189]:
+                  - /placeholder: 留空以保留现有凭证
+                - paragraph [ref=e190]: Only stored server-side and never returned by the settings API.
+              - generic [ref=e191]:
+                - generic [ref=e192]: COS SecretKey
+                - textbox "COS SecretKey" [ref=e193]:
+                  - /placeholder: 留空以保留现有凭证
+                - paragraph [ref=e194]: Only stored server-side and never returned by the settings API.
+              - generic [ref=e195]:
+                - generic [ref=e196]: Object Prefix
+                - textbox "Object Prefix" [ref=e197]:
+                  - /placeholder: media
+                  - text: media
+                - paragraph [ref=e198]: Objects will be stored below this prefix.
+              - generic [ref=e199]:
+                - generic [ref=e200]: Public Base URL (Optional)
+                - textbox "Public Base URL (Optional)" [ref=e201]:
+                  - /placeholder: https://demo.darl.cn
+                - paragraph [ref=e202]: Use your COS custom domain or CDN domain. HTTPS is required; leave blank to use COS presigned URLs.
+              - generic [ref=e203]:
+                - generic [ref=e204]: Presigned URL Expiry (seconds)
+                - spinbutton "Presigned URL Expiry (seconds)" [ref=e205]: "86400"
+                - paragraph [ref=e206]: "Default: 86400 seconds (24 hours)."
+  - generic [ref=e207]:
+    - heading "Command Palette" [level=2] [ref=e208]
+    - paragraph [ref=e209]: Search for a command to run...
+  - region "Notifications alt+T":
+    - list:
+      - listitem [ref=e210]:
+        - button "Close toast" [ref=e211] [cursor=pointer]
+        - generic [ref=e219]: 欢迎回来！

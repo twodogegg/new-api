@@ -1,6 +1,6 @@
-# 统一视频生成接口
+# Seedance 统一视频生成接口
 
-New API 对外只提供一套火山 / Seedance 请求格式。不同渠道在内部完成字段、任务状态和结果地址的转换，不向调用方暴露其他上游协议。
+New API 对外使用火山式 `content` 多模态请求格式接入 Seedance。不同 Seedance 渠道在内部完成字段、任务状态和结果地址的转换，不向调用方暴露其他上游协议。
 
 ## 接口
 
@@ -12,7 +12,7 @@ GET  /v1/videos/{id}/content
 
 所有接口使用 `Authorization: Bearer <token>` 鉴权。创建任务只接受 `application/json`；不支持 `multipart/form-data`。
 
-当前只接入 NoToken、MAI Token 和 VP 三种 Seedance 上游；其他渠道不会使用本接口。
+当前接入 NoToken、MAI Token 和 VP 三种 Seedance 上游；其他渠道不会使用本接口。
 
 ## 素材文件
 

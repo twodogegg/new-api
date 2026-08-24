@@ -27,7 +27,7 @@ func newVideoContext(body string) (*gin.Context, *relaycommon.RelayInfo) {
 	return c, info
 }
 
-func TestTaskAdaptorCreatesPublicTaskAndKeepsUpstreamIDPrivate(t *testing.T) {
+func TestTaskAdaptorCreatesUnifiedPublicTaskAndKeepsUpstreamIDPrivate(t *testing.T) {
 	recorder := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(recorder)
 	info := &relaycommon.RelayInfo{
@@ -41,6 +41,7 @@ func TestTaskAdaptorCreatesPublicTaskAndKeepsUpstreamIDPrivate(t *testing.T) {
 	require.Nil(t, taskErr)
 	require.Equal(t, "424010985738629", upstreamID)
 	require.Contains(t, recorder.Body.String(), `"id":"task_public"`)
+	require.Contains(t, recorder.Body.String(), `"status":"queued"`)
 	require.NotContains(t, recorder.Body.String(), upstreamID)
 }
 
@@ -75,18 +76,43 @@ func TestTaskAdaptorKeepsTaskPendingOnQueryError(t *testing.T) {
 
 func TestTaskAdaptorReservesWorstCaseReferenceInputCost(t *testing.T) {
 	c, info := newVideoContext(`{}`)
-	content := []ContentItem{{Type: "text", Text: common.GetPointer("prompt")}, {
-		Type: "video_url", VideoURL: &URLValue{URL: "https://example.com/ref.mp4"}, Role: common.GetPointer("reference_video"),
+	content := []relaycommon.VideoContentItem{{Type: "text", Text: "prompt"}, {
+		Type: "video_url", VideoURL: &relaycommon.VideoMediaURL{URL: "https://example.com/ref.mp4"}, Role: "reference_video",
 	}}
 	for i := 0; i < 6; i++ {
-		content = append(content, ContentItem{Type: "image_url", ImageURL: &URLValue{URL: "https://example.com/ref.png"}, Role: common.GetPointer("reference_image")})
+		content = append(content, relaycommon.VideoContentItem{Type: "image_url", ImageURL: &relaycommon.VideoMediaURL{URL: "https://example.com/ref.png"}, Role: "reference_image"})
 	}
-	c.Set("task_request", VideoRequest{Model: ModelName, Content: content, Resolution: "2K", Duration: 5, Ratio: common.GetPointer("adaptive")})
+	c.Set("task_request", relaycommon.TaskSubmitReq{Model: ModelName, Content: content, Resolution: "2K", Duration: 5, Ratio: "adaptive"})
 	info.PriceData.ModelPrice = 0.13
 
 	ratios := (&TaskAdaptor{}).EstimateBilling(c, info)
 
 	require.InDelta(t, 5+15+0.04/0.13, ratios["billable_units"], 0.000001)
+}
+
+func TestTaskAdaptorAcceptsDocumentedH3ReferenceLimits(t *testing.T) {
+	req := VideoRequest{
+		Model:      ModelName,
+		Resolution: "2K",
+		Duration:   5,
+		Ratio:      common.GetPointer("adaptive"),
+		Content: []ContentItem{{
+			Type: "text",
+			Text: common.GetPointer("prompt"),
+		}},
+	}
+	for i := 0; i < 9; i++ {
+		req.Content = append(req.Content, ContentItem{Type: "image_url", ImageURL: &URLValue{URL: "https://example.com/image.png"}, Role: common.GetPointer("reference_image")})
+	}
+	for i := 0; i < 3; i++ {
+		req.Content = append(req.Content, ContentItem{Type: "video_url", VideoURL: &URLValue{URL: "https://example.com/reference.mp4"}, Role: common.GetPointer("reference_video")})
+		req.Content = append(req.Content, ContentItem{Type: "audio_url", AudioURL: &URLValue{URL: "https://example.com/reference.mp3"}, Role: common.GetPointer("reference_audio")})
+	}
+
+	code, err := validateVideoRequest(&req)
+
+	require.Empty(t, code)
+	require.NoError(t, err)
 }
 
 func TestTaskAdaptorSettlesFromUpstreamUsage(t *testing.T) {
@@ -104,7 +130,7 @@ func TestTaskAdaptorSettlesFromUpstreamUsage(t *testing.T) {
 	require.Nil(t, clamp)
 }
 
-func TestTaskAdaptorConvertsFailedTaskToOpenAIVideo(t *testing.T) {
+func TestTaskAdaptorConvertsFailedTaskToUnifiedVideo(t *testing.T) {
 	task := &model.Task{
 		TaskID:     "task_public",
 		Status:     model.TaskStatusFailure,
@@ -119,8 +145,29 @@ func TestTaskAdaptorConvertsFailedTaskToOpenAIVideo(t *testing.T) {
 	require.NoError(t, common.Unmarshal(data, &response))
 	errorBody, ok := response["error"].(map[string]any)
 	require.True(t, ok)
+	require.Equal(t, "failed", response["status"])
 	require.Equal(t, "1026", errorBody["code"])
 	require.Equal(t, "sensitive content", errorBody["message"])
+}
+
+func TestTaskAdaptorConvertsSucceededTaskToUnifiedVideo(t *testing.T) {
+	task := &model.Task{
+		TaskID:     "task_public",
+		Status:     model.TaskStatusSuccess,
+		Data:       []byte(`{"task":{"status":"succeeded"}}`),
+		Properties: model.Properties{OriginModelName: ModelName},
+	}
+
+	data, err := (&TaskAdaptor{}).ConvertToOpenAIVideo(task)
+
+	require.NoError(t, err)
+	var response map[string]any
+	require.NoError(t, common.Unmarshal(data, &response))
+	require.Equal(t, "task_public", response["id"])
+	require.Equal(t, "succeeded", response["status"])
+	content, ok := response["content"].(map[string]any)
+	require.True(t, ok)
+	require.Contains(t, content["video_url"], "/v1/videos/task_public/content")
 }
 
 func TestTaskAdaptorBuildsMiniMaxH3CreateRequest(t *testing.T) {
@@ -133,7 +180,8 @@ func TestTaskAdaptorBuildsMiniMaxH3CreateRequest(t *testing.T) {
 		],
 		"resolution":"2K",
 		"duration":5,
-		"ratio":"adaptive"
+		"ratio":"adaptive",
+		"watermark":false
 	}`
 	c, info := newVideoContext(body)
 
@@ -156,6 +204,8 @@ func TestTaskAdaptorBuildsMiniMaxH3CreateRequest(t *testing.T) {
 	require.Equal(t, 5, got.Duration)
 	require.NotNil(t, got.Ratio)
 	require.Equal(t, "adaptive", *got.Ratio)
+	require.NotNil(t, got.AIGCWatermark)
+	require.False(t, *got.AIGCWatermark)
 	require.Len(t, got.Content, 2)
 }
 
@@ -181,9 +231,14 @@ func TestTaskAdaptorRejectsInvalidMiniMaxH3Content(t *testing.T) {
 			code: "invalid_content",
 		},
 		{
-			name: "callback cannot expose upstream task id",
+			name: "callback is not part of the public format",
 			body: `{"model":"MiniMax-H3","content":[{"type":"text","text":"prompt"}],"resolution":"2K","duration":5,"ratio":"16:9","callback_url":"https://example.com/callback"}`,
-			code: "unsupported_callback_url",
+			code: "unsupported_parameter",
+		},
+		{
+			name: "seed is not supported",
+			body: `{"model":"MiniMax-H3","content":[{"type":"text","text":"prompt"}],"resolution":"2K","duration":5,"ratio":"16:9","seed":42}`,
+			code: "unsupported_parameter",
 		},
 		{
 			name: "frame and reference inputs are mutually exclusive",

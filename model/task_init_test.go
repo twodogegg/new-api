@@ -16,6 +16,7 @@ func TestInitTaskStoresVideoUpstreamKey(t *testing.T) {
 		constant.ChannelTypeVolcEngine,
 		constant.ChannelTypeMAIToken,
 		constant.ChannelTypeNoToken,
+		constant.ChannelTypeMiniMax,
 	} {
 		t.Run(constant.GetChannelTypeName(channelType), func(t *testing.T) {
 			task := InitTask(constant.TaskPlatform("video"), &relaycommon.RelayInfo{

@@ -65,10 +65,28 @@ const (
 
 )
 
-func IsSeedanceVideoChannel(channelType int) bool {
+// IsUnifiedVideoChannel reports whether a channel implements the single public
+// /v1/videos protocol. The protocol uses the Volcano-style content array even
+// when the internal upstream API differs.
+func IsUnifiedVideoChannel(channelType int) bool {
 	return channelType == ChannelTypeMAIToken ||
 		channelType == ChannelTypeNoToken ||
-		channelType == ChannelTypeVP
+		channelType == ChannelTypeVP ||
+		channelType == ChannelTypeMiniMax
+}
+
+func IsUnifiedVideoUpstreamModel(channelType int, modelName string) bool {
+	if !IsUnifiedVideoChannel(channelType) {
+		return false
+	}
+	return channelType != ChannelTypeMiniMax || modelName == MiniMaxH3ModelName
+}
+
+func IsUnifiedVideoTask(channelType int, platform TaskPlatform) bool {
+	if !IsUnifiedVideoChannel(channelType) {
+		return false
+	}
+	return channelType != ChannelTypeMiniMax || platform == TaskPlatformMiniMaxV2
 }
 
 var ChannelBaseURLs = []string{

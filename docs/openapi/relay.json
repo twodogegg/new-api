@@ -5,6 +5,9 @@
     "description": "",
     "version": "1.0.0"
   },
+  "x-apifox-doc-import-sources": [
+    "http://127.0.0.1:4523/export/openapi/3?version=3.0"
+  ],
   "tags": [
     {
       "name": "获取模型列表"
@@ -550,7 +553,7 @@
       "post": {
         "summary": "创建视频 ",
         "deprecated": false,
-        "description": "统一视频生成接口。只接受火山 / Seedance 的 application/json content 多模态格式，不支持 multipart 或其他顶层字段。不同上游的字段、状态和结果地址由渠道适配器转换。\n",
+        "description": "统一视频生成接口。只接受火山式 application/json content 多模态格式，不支持 multipart 或其他顶层字段。不同上游的字段、状态和结果地址由渠道适配器转换。\n",
         "operationId": "createVideo",
         "tags": [
           "视频生成/统一格式"
@@ -4187,7 +4190,7 @@
       "UnifiedVideoRequest": {
         "type": "object",
         "additionalProperties": false,
-        "description": "采用火山 / Seedance content 多模态格式的视频生成请求。",
+        "description": "采用火山式 content 多模态格式的视频生成请求。",
         "required": [
           "model",
           "content",

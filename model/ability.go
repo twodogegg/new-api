@@ -190,7 +190,7 @@ func filterAbilitiesByRequestPathAndModel(abilities []Ability, requestPath strin
 		if !exists {
 			continue
 		}
-		if requestPath == "/v1/videos" && !constant.IsSeedanceVideoChannel(channelType) {
+		if requestPath == "/v1/videos" && !constant.IsUnifiedVideoChannel(channelType) {
 			continue
 		}
 		config, isAdvancedCustom := advancedConfigs[ability.ChannelId]

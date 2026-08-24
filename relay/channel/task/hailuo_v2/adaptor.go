@@ -9,7 +9,6 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/QuantumNous/new-api/common"
@@ -26,7 +25,7 @@ import (
 )
 
 const (
-	ModelName                = "MiniMax-H3"
+	ModelName                = constant.MiniMaxH3ModelName
 	defaultBaseURL           = "https://api.minimaxi.com"
 	legacyBaseURL            = "https://api.minimax.chat"
 	extraImagePrice          = 0.04
@@ -48,18 +47,66 @@ func (a *TaskAdaptor) Init(info *relaycommon.RelayInfo) {
 }
 
 func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycommon.RelayInfo) *taskdto.TaskError {
-	var req VideoRequest
-	if err := common.UnmarshalBodyReusable(c, &req); err != nil {
+	if taskErr := relaycommon.ValidateVolcengineVideoRequest(c, info); taskErr != nil {
+		return taskErr
+	}
+	req, err := relaycommon.GetTaskRequest(c)
+	if err != nil {
 		return service.TaskErrorWrapperLocal(err, "invalid_request", http.StatusBadRequest)
 	}
-	if code, err := validateVideoRequest(&req); err != nil {
+	if info.UpstreamModelName != ModelName {
+		return service.TaskErrorWrapperLocal(fmt.Errorf("MiniMax H3 does not support model %q", info.UpstreamModelName), "unsupported_model", http.StatusBadRequest)
+	}
+	if req.GenerateAudio != nil || req.Seed != nil || req.GuidanceScale != nil {
+		return service.TaskErrorWrapperLocal(fmt.Errorf("MiniMax H3 does not support generate_audio, seed, or guidance_scale"), "unsupported_parameter", http.StatusBadRequest)
+	}
+	upstreamRequest := buildVideoRequest(req, info.UpstreamModelName)
+	if code, err := validateVideoRequest(&upstreamRequest); err != nil {
 		return service.TaskErrorWrapperLocal(err, code, http.StatusBadRequest)
 	}
 
-	req.Model = info.UpstreamModelName
 	info.Action = constant.TaskActionGenerate
 	c.Set("task_request", req)
 	return nil
+}
+
+func buildVideoRequest(req relaycommon.TaskSubmitReq, modelName string) VideoRequest {
+	content := make([]ContentItem, 0, len(req.Content))
+	for _, item := range req.Content {
+		upstreamItem := ContentItem{Type: item.Type}
+		if item.Text != "" {
+			text := item.Text
+			upstreamItem.Text = &text
+		}
+		if item.Role != "" {
+			role := item.Role
+			upstreamItem.Role = &role
+		}
+		switch item.Type {
+		case "image_url":
+			if item.ImageURL != nil {
+				upstreamItem.ImageURL = &URLValue{URL: item.ImageURL.URL}
+			}
+		case "video_url":
+			if item.VideoURL != nil {
+				upstreamItem.VideoURL = &URLValue{URL: item.VideoURL.URL}
+			}
+		case "audio_url":
+			if item.AudioURL != nil {
+				upstreamItem.AudioURL = &URLValue{URL: item.AudioURL.URL}
+			}
+		}
+		content = append(content, upstreamItem)
+	}
+	ratio := req.Ratio
+	return VideoRequest{
+		Model:         modelName,
+		Content:       content,
+		Resolution:    req.Resolution,
+		Duration:      req.DurationSeconds(),
+		Ratio:         &ratio,
+		AIGCWatermark: req.Watermark,
+	}
 }
 
 func validateVideoRequest(req *VideoRequest) (string, error) {
@@ -147,7 +194,7 @@ func validateVideoRequest(req *VideoRequest) (string, error) {
 	if !hasPrompt {
 		return "invalid_content", fmt.Errorf("content must include a non-empty text item")
 	}
-	if firstFrames > 1 || lastFrames > 1 || referenceImages > 9 || referenceVideos > 3 || referenceAudios > 3 || referenceImages+referenceVideos+referenceAudios > 12 {
+	if firstFrames > 1 || lastFrames > 1 || referenceImages > 9 || referenceVideos > 3 || referenceAudios > 3 {
 		return "invalid_content", fmt.Errorf("content exceeds media count limits")
 	}
 	hasReference := hasReferenceImage || hasReferenceVideo || hasReferenceAudio
@@ -177,16 +224,12 @@ func (a *TaskAdaptor) BuildRequestHeader(_ *gin.Context, req *http.Request, _ *r
 	return nil
 }
 
-func (a *TaskAdaptor) BuildRequestBody(c *gin.Context, _ *relaycommon.RelayInfo) (io.Reader, error) {
-	value, ok := c.Get("task_request")
-	if !ok {
-		return nil, fmt.Errorf("request not found in context")
+func (a *TaskAdaptor) BuildRequestBody(c *gin.Context, info *relaycommon.RelayInfo) (io.Reader, error) {
+	req, err := relaycommon.GetTaskRequest(c)
+	if err != nil {
+		return nil, err
 	}
-	req, ok := value.(VideoRequest)
-	if !ok {
-		return nil, fmt.Errorf("invalid request type in context")
-	}
-	data, err := common.Marshal(req)
+	data, err := common.Marshal(buildVideoRequest(req, info.UpstreamModelName))
 	if err != nil {
 		return nil, err
 	}
@@ -212,11 +255,8 @@ func (a *TaskAdaptor) DoResponse(c *gin.Context, resp *http.Response, info *rela
 		return "", nil, service.TaskErrorWrapperLocal(fmt.Errorf("upstream task_id is empty"), "invalid_response", http.StatusBadGateway)
 	}
 
-	video := dto.NewOpenAIVideo()
+	video := dto.NewVolcengineVideoTask()
 	video.ID = info.PublicTaskID
-	video.TaskID = info.PublicTaskID
-	video.CreatedAt = time.Now().Unix()
-	video.Model = info.OriginModelName
 	c.JSON(http.StatusOK, video)
 	return createResponse.TaskID, responseBody, nil
 }
@@ -285,13 +325,18 @@ func (a *TaskAdaptor) GetChannelName() string {
 }
 
 func (a *TaskAdaptor) ConvertToOpenAIVideo(task *model.Task) ([]byte, error) {
-	video := task.ToOpenAIVideo()
+	video := dto.NewVolcengineVideoTask()
+	video.ID = task.TaskID
+	video.SetStatus(string(task.Status))
 	var response QueryResponse
 	if err := common.Unmarshal(task.Data, &response); err != nil {
 		return nil, fmt.Errorf("unmarshal task data failed: %w", err)
 	}
+	if task.Status == model.TaskStatusSuccess {
+		video.SetVideoURL(taskcommon.BuildProxyURL(task.TaskID))
+	}
 	if response.Task.Error != nil {
-		video.Error = &dto.OpenAIVideoError{
+		video.Error = &dto.VolcengineVideoError{
 			Code:    response.Task.Error.Code,
 			Message: response.Task.Error.Message,
 		}
@@ -300,12 +345,8 @@ func (a *TaskAdaptor) ConvertToOpenAIVideo(task *model.Task) ([]byte, error) {
 }
 
 func (a *TaskAdaptor) EstimateBilling(c *gin.Context, info *relaycommon.RelayInfo) map[string]float64 {
-	value, ok := c.Get("task_request")
-	if !ok {
-		return nil
-	}
-	req, ok := value.(VideoRequest)
-	if !ok || info.PriceData.ModelPrice <= 0 {
+	req, err := relaycommon.GetTaskRequest(c)
+	if err != nil || info.PriceData.ModelPrice <= 0 {
 		return nil
 	}
 
@@ -315,11 +356,11 @@ func (a *TaskAdaptor) EstimateBilling(c *gin.Context, info *relaycommon.RelayInf
 		if item.Type == "image_url" {
 			inputImages++
 		}
-		if item.Type == "video_url" && item.Role != nil && *item.Role == "reference_video" {
+		if item.Type == "video_url" && item.Role == "reference_video" {
 			hasReferenceVideo = true
 		}
 	}
-	billableSeconds := req.Duration
+	billableSeconds := req.DurationSeconds()
 	if hasReferenceVideo {
 		billableSeconds += maxReferenceInputSeconds
 	}

@@ -1,0 +1,175 @@
+- generic [ref=f1e2]:
+  - generic [ref=f1e29]:
+    - link "跳到主内容" [ref=f1e30] [cursor=pointer]:
+      - /url: "#content"
+    - banner [ref=f1e31]:
+      - generic [ref=f1e32]:
+        - button "Toggle Sidebar" [ref=f1e33] [cursor=pointer]
+        - link "返回主页" [ref=f1e35] [cursor=pointer]:
+          - /url: /
+          - img "徽标" [ref=f1e37]
+          - generic [ref=f1e38]: New API
+        - generic [ref=f1e39]:
+          - navigation [ref=f1e41]:
+            - link "主页" [ref=f1e42] [cursor=pointer]:
+              - /url: /
+            - link "控制台" [ref=f1e43] [cursor=pointer]:
+              - /url: /dashboard
+            - link "模型广场" [ref=f1e44] [cursor=pointer]:
+              - /url: /pricing
+            - link "排行榜" [ref=f1e45] [cursor=pointer]:
+              - /url: /rankings
+            - link "文档" [ref=f1e46] [cursor=pointer]:
+              - /url: https://docs.newapi.pro
+            - link "关于" [ref=f1e47] [cursor=pointer]:
+              - /url: /about
+          - button "搜索" [ref=f1e48] [cursor=pointer]:
+            - generic:
+              - generic: ⌘
+              - text: K
+          - button "通知" [ref=f1e50] [cursor=pointer]
+          - button "更改语言" [ref=f1e51] [cursor=pointer]
+          - button "打开主题设置" [ref=f1e53] [cursor=pointer]
+          - button "A" [ref=f1e54] [cursor=pointer]
+    - generic [ref=f1e57]:
+      - generic [ref=f1e60]:
+        - generic [ref=f1e62]:
+          - generic [ref=f1e63]:
+            - generic [ref=f1e64]: 聊天
+            - list [ref=f1e65]:
+              - listitem [ref=f1e66]:
+                - link "游乐场" [ref=f1e67] [cursor=pointer]:
+                  - /url: /playground
+              - listitem [ref=f1e71]:
+                - button "聊天" [ref=f1e72] [cursor=pointer]
+          - generic [ref=f1e78]:
+            - generic [ref=f1e79]: 常规
+            - list [ref=f1e80]:
+              - listitem [ref=f1e81]:
+                - link "概览" [ref=f1e82] [cursor=pointer]:
+                  - /url: /dashboard/overview
+              - listitem [ref=f1e86]:
+                - link "数据看板" [ref=f1e87] [cursor=pointer]:
+                  - /url: /dashboard/models
+              - listitem [ref=f1e94]:
+                - link "API 密钥" [ref=f1e95] [cursor=pointer]:
+                  - /url: /keys
+              - listitem [ref=f1e101]:
+                - link "使用日志" [ref=f1e102] [cursor=pointer]:
+                  - /url: /usage-logs/common
+              - listitem [ref=f1e107]:
+                - link "任务日志" [ref=f1e108] [cursor=pointer]:
+                  - /url: /usage-logs/task
+          - generic [ref=f1e113]:
+            - generic [ref=f1e114]: 个人
+            - list [ref=f1e115]:
+              - listitem [ref=f1e116]:
+                - link "钱包" [ref=f1e117] [cursor=pointer]:
+                  - /url: /wallet
+              - listitem [ref=f1e122]:
+                - link "个人资料" [ref=f1e123] [cursor=pointer]:
+                  - /url: /profile
+          - generic [ref=f1e128]:
+            - generic [ref=f1e129]: 管理员
+            - list [ref=f1e130]:
+              - listitem [ref=f1e131]:
+                - link "渠道" [ref=f1e132] [cursor=pointer]:
+                  - /url: /channels
+              - listitem [ref=f1e140]:
+                - link "模型" [ref=f1e141] [cursor=pointer]:
+                  - /url: /models/metadata
+              - listitem [ref=f1e146]:
+                - link "用户" [ref=f1e147] [cursor=pointer]:
+                  - /url: /users
+              - listitem [ref=f1e154]:
+                - link "兑换码" [ref=f1e155] [cursor=pointer]:
+                  - /url: /redemption-codes
+              - listitem [ref=f1e159]:
+                - link "订阅" [ref=f1e160] [cursor=pointer]:
+                  - /url: /subscriptions
+              - listitem [ref=f1e164]:
+                - link "系统信息" [ref=f1e165] [cursor=pointer]:
+                  - /url: /system-info
+              - listitem [ref=f1e178]:
+                - link "系统设置" [ref=f1e179] [cursor=pointer]:
+                  - /url: /system-settings/site
+        - button "Toggle Sidebar" [ref=f1e184]
+      - main [ref=f1e185]:
+        - main [ref=f1e187]:
+          - generic [ref=f1e189]:
+            - heading "任务日志" [level=2] [ref=f1e191]
+            - tablist [ref=f1e194]:
+              - tab "全部" [selected] [ref=f1e195] [cursor=pointer]
+              - tab "仅自己" [ref=f1e196] [cursor=pointer]
+          - generic [ref=f1e198]:
+            - tablist [ref=f1e200]:
+              - tab "绘图日志" [ref=f1e201] [cursor=pointer]
+              - tab "任务日志" [selected] [ref=f1e202] [cursor=pointer]
+            - generic [ref=f1e204]:
+              - generic [ref=f1e205]:
+                - generic [ref=f1e207]:
+                  - button "2026-08-22 00:00 ~ 2026-08-22 21:49" [ref=f1e209] [cursor=pointer]
+                  - textbox "任务 ID" [ref=f1e212]:
+                    - /placeholder: 按任务 ID 筛选
+                  - textbox "渠道 ID" [ref=f1e214]
+                - generic [ref=f1e216]:
+                  - button "重置" [disabled]
+                  - button "搜索" [ref=f1e217] [cursor=pointer]
+                  - button "查看" [ref=f1e218] [cursor=pointer]
+              - table [ref=f1e222]:
+                - rowgroup [ref=f1e232]:
+                  - row [ref=f1e233]:
+                    - columnheader "提交时间" [ref=f1e234]
+                    - columnheader "渠道" [ref=f1e236]
+                    - columnheader "用户" [ref=f1e238]
+                    - columnheader "任务 ID" [ref=f1e240]
+                    - columnheader "耗时" [ref=f1e242]
+                    - columnheader "状态" [ref=f1e244]
+                    - columnheader "进度" [ref=f1e246]
+                    - columnheader "详情" [ref=f1e248]
+                - rowgroup [ref=f1e250]:
+                  - row [ref=f1e251]:
+                    - cell "2026-08-22 19:40:21 2026-08-22 19:43:39" [ref=f1e252]:
+                      - generic [ref=f1e253]:
+                        - generic [ref=f1e254]: 2026-08-22 19:40:21
+                        - generic [ref=f1e255]: 2026-08-22 19:43:39
+                    - cell "#2" [ref=f1e256]:
+                      - 'generic "Click to copy: 2" [ref=f1e257]': "#2"
+                    - cell [ref=f1e259]:
+                      - button "A admin" [ref=f1e260] [cursor=pointer]:
+                        - generic [ref=f1e261]: A
+                        - generic [ref=f1e263]: admin
+                    - cell "task_vxeW1BhRaEtjz3S4E8d2EowZ6Xhrh0D3 62 · 图生视频" [ref=f1e264]:
+                      - generic [ref=f1e265]:
+                        - 'generic "Click to copy: task_vxeW1BhRaEtjz3S4E8d2EowZ6Xhrh0D3" [ref=f1e266]': task_vxeW1BhRaEtjz3S4E8d2EowZ6Xhrh0D3
+                        - generic [ref=f1e268]: 62 · 图生视频
+                    - cell "198.0s" [ref=f1e269]
+                    - cell "成功" [ref=f1e272]
+                    - cell "100%" [ref=f1e275]
+                    - cell [ref=f1e277]:
+                      - button "查看详情" [ref=f1e278] [cursor=pointer]
+          - generic [ref=f1e281]:
+            - generic [ref=f1e282]:
+              - generic [ref=f1e283]: 总计：
+              - generic [ref=f1e284]: "1"
+            - generic [ref=f1e285]:
+              - paragraph [ref=f1e286]: 每页行数
+              - combobox [ref=f1e287] [cursor=pointer]:
+                - generic [ref=f1e288]: "100"
+              - textbox [ref=f1e289]: "100"
+            - generic [ref=f1e290]:
+              - button "前往首页" [disabled]
+              - button "前往上一页" [disabled]
+              - button "前往第 1 页 1" [ref=f1e292] [cursor=pointer]:
+                - generic [ref=f1e293]: 前往第 1 页
+                - text: "1"
+              - button "前往下一页" [disabled]
+              - button "前往末页" [disabled]
+  - generic [ref=f1e294]:
+    - heading "Command Palette" [level=2] [ref=f1e295]
+    - paragraph [ref=f1e296]: Search for a command to run...
+  - region "Notifications alt+T":
+    - list:
+      - listitem [ref=f1e297]:
+        - button "Close toast" [ref=f1e298] [cursor=pointer]
+        - generic [ref=f1e306]: 欢迎回来！

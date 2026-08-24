@@ -225,7 +225,7 @@ func filterChannelsByRequestPathAndModel(channels []int, requestPath string, mod
 			filtered = append(filtered, channelId)
 			continue
 		}
-		if requestPath == "/v1/videos" && !constant.IsSeedanceVideoChannel(channel.Type) {
+		if requestPath == "/v1/videos" && !constant.IsUnifiedVideoChannel(channel.Type) {
 			continue
 		}
 		if channel.Type != constant.ChannelTypeAdvancedCustom {

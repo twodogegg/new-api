@@ -199,9 +199,9 @@ func ResolveOriginTask(c *gin.Context, info *relaycommon.RelayInfo) *dto.TaskErr
 func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitResult, *dto.TaskError) {
 	info.InitChannelMeta(c)
 	if c.Request.URL.Path == "/v1/videos" {
-		if !constant.IsSeedanceVideoChannel(info.ChannelType) {
+		if !constant.IsUnifiedVideoChannel(info.ChannelType) {
 			return nil, service.TaskErrorWrapperLocal(
-				fmt.Errorf("/v1/videos only supports Volcano/Seedance channels"),
+				fmt.Errorf("/v1/videos only supports channels that implement the unified video format"),
 				"unsupported_video_channel", http.StatusBadRequest,
 			)
 		}
@@ -217,6 +217,12 @@ func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitRe
 		if err := helper.ModelMappedHelper(c, info, nil); err != nil {
 			return nil, service.TaskErrorWrapperLocal(err, "model_mapping_failed", http.StatusBadRequest)
 		}
+	}
+	if c.Request.URL.Path == "/v1/videos" && !constant.IsUnifiedVideoUpstreamModel(info.ChannelType, info.UpstreamModelName) {
+		return nil, service.TaskErrorWrapperLocal(
+			fmt.Errorf("channel does not support model %q with the unified video format", info.UpstreamModelName),
+			"unsupported_video_channel", http.StatusBadRequest,
+		)
 	}
 	if platform == "" {
 		platform = GetTaskPlatformForModel(c, info.UpstreamModelName)
@@ -547,8 +553,8 @@ func videoFetchByIDRespBodyBuilder(c *gin.Context) (respBody []byte, taskResp *d
 			taskResp = service.TaskErrorWrapper(channelErr, "get_channel_failed", http.StatusInternalServerError)
 			return
 		}
-		if !constant.IsSeedanceVideoChannel(channelModel.Type) {
-			taskResp = service.TaskErrorWrapperLocal(fmt.Errorf("task channel does not support the unified Seedance video format"), "unsupported_video_channel", http.StatusBadRequest)
+		if !constant.IsUnifiedVideoTask(channelModel.Type, originTask.Platform) {
+			taskResp = service.TaskErrorWrapperLocal(fmt.Errorf("task channel does not support the unified video format"), "unsupported_video_channel", http.StatusBadRequest)
 			return
 		}
 	}

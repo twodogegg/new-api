@@ -284,7 +284,8 @@ func InitTask(platform constant.TaskPlatform, relayInfo *commonRelay.RelayInfo) 
 			relayInfo.ChannelMeta.ChannelType == constant.ChannelTypeVolcEngine ||
 			relayInfo.ChannelMeta.ChannelType == constant.ChannelTypeMAIToken ||
 			relayInfo.ChannelMeta.ChannelType == constant.ChannelTypeNoToken ||
-			relayInfo.ChannelMeta.ChannelType == constant.ChannelTypeVP {
+			relayInfo.ChannelMeta.ChannelType == constant.ChannelTypeVP ||
+			relayInfo.ChannelMeta.ChannelType == constant.ChannelTypeMiniMax {
 			privateData.Key = relayInfo.ChannelMeta.ApiKey
 		}
 		if relayInfo.UpstreamModelName != "" {

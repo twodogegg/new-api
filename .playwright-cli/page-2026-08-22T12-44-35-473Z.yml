@@ -1,0 +1,252 @@
+- generic [ref=e1]:
+  - generic [ref=e2]:
+    - generic [ref=e29]:
+      - link [ref=e308] [cursor=pointer]:
+        - /url: "#content"
+        - text: 跳到主内容
+      - banner [ref=e31]:
+        - generic [ref=e32]:
+          - button [ref=e309] [cursor=pointer]:
+            - generic [ref=e34]: Toggle Sidebar
+          - link [ref=e310] [cursor=pointer]:
+            - /url: /
+            - generic [ref=e38]: New API
+          - generic [ref=e39]:
+            - navigation [ref=e41]:
+              - link [ref=e312] [cursor=pointer]:
+                - /url: /
+                - text: 主页
+              - link [ref=e313] [cursor=pointer]:
+                - /url: /dashboard
+                - text: 控制台
+              - link [ref=e314] [cursor=pointer]:
+                - /url: /pricing
+                - text: 模型广场
+              - link [ref=e315] [cursor=pointer]:
+                - /url: /rankings
+                - text: 排行榜
+              - link [ref=e316] [cursor=pointer]:
+                - /url: https://docs.newapi.pro
+                - text: 文档
+              - link [ref=e317] [cursor=pointer]:
+                - /url: /about
+                - text: 关于
+            - button [ref=e318] [cursor=pointer]:
+              - generic [ref=e49]: 搜索
+              - generic:
+                - generic: ⌘
+                - text: K
+            - button [ref=e319] [cursor=pointer]
+            - button [ref=e320] [cursor=pointer]:
+              - generic [ref=e52]: 更改语言
+            - button [ref=e321] [cursor=pointer]
+            - button [ref=e322] [cursor=pointer]:
+              - generic [ref=e55]: A
+      - generic [ref=e57]:
+        - generic [ref=e60]:
+          - generic [ref=e62]:
+            - generic [ref=e63]:
+              - generic [ref=e64]: 聊天
+              - list [ref=e65]:
+                - listitem [ref=e66]:
+                  - link [ref=e323] [cursor=pointer]:
+                    - /url: /playground
+                    - generic [ref=e70]: 游乐场
+                - listitem [ref=e71]:
+                  - button [ref=e324] [cursor=pointer]:
+                    - generic [ref=e75]: 聊天
+            - generic [ref=e78]:
+              - generic [ref=e79]: 常规
+              - list [ref=e80]:
+                - listitem [ref=e81]:
+                  - link [ref=e325] [cursor=pointer]:
+                    - /url: /dashboard/overview
+                    - generic [ref=e85]: 概览
+                - listitem [ref=e86]:
+                  - link [ref=e326] [cursor=pointer]:
+                    - /url: /dashboard/models
+                    - generic [ref=e93]: 数据看板
+                - listitem [ref=e94]:
+                  - link [ref=e327] [cursor=pointer]:
+                    - /url: /keys
+                    - generic [ref=e100]: API 密钥
+                - listitem [ref=e101]:
+                  - link [ref=e328] [cursor=pointer]:
+                    - /url: /usage-logs/common
+                    - generic [ref=e106]: 使用日志
+                - listitem [ref=e107]:
+                  - link [ref=e329] [cursor=pointer]:
+                    - /url: /usage-logs/task
+                    - generic [ref=e112]: 任务日志
+            - generic [ref=e113]:
+              - generic [ref=e114]: 个人
+              - list [ref=e115]:
+                - listitem [ref=e116]:
+                  - link [ref=e330] [cursor=pointer]:
+                    - /url: /wallet
+                    - generic [ref=e121]: 钱包
+                - listitem [ref=e122]:
+                  - link [ref=e331] [cursor=pointer]:
+                    - /url: /profile
+                    - generic [ref=e127]: 个人资料
+            - generic [ref=e128]:
+              - generic [ref=e129]: 管理员
+              - list [ref=e130]:
+                - listitem [ref=e131]:
+                  - link [ref=e332] [cursor=pointer]:
+                    - /url: /channels
+                    - generic [ref=e139]: 渠道
+                - listitem [ref=e140]:
+                  - link [ref=e333] [cursor=pointer]:
+                    - /url: /models/metadata
+                    - generic [ref=e145]: 模型
+                - listitem [ref=e146]:
+                  - link [ref=e334] [cursor=pointer]:
+                    - /url: /users
+                    - generic [ref=e153]: 用户
+                - listitem [ref=e154]:
+                  - link [ref=e335] [cursor=pointer]:
+                    - /url: /redemption-codes
+                    - generic [ref=e158]: 兑换码
+                - listitem [ref=e159]:
+                  - link [ref=e336] [cursor=pointer]:
+                    - /url: /subscriptions
+                    - generic [ref=e163]: 订阅
+                - listitem [ref=e164]:
+                  - link [ref=e337] [cursor=pointer]:
+                    - /url: /system-info
+                    - generic [ref=e177]: 系统信息
+                - listitem [ref=e178]:
+                  - link [ref=e338] [cursor=pointer]:
+                    - /url: /system-settings/site
+                    - generic [ref=e183]: 系统设置
+          - button [ref=e339]
+        - main [ref=e185]:
+          - main [ref=e187]:
+            - generic [ref=e189]:
+              - heading [level=2] [ref=e340]: 任务日志
+              - tablist [ref=e194]:
+                - tab [selected] [ref=e341] [cursor=pointer]: 全部
+                - tab [ref=e342] [cursor=pointer]: 仅自己
+            - generic [ref=e198]:
+              - tablist [ref=e200]:
+                - tab [ref=e343] [cursor=pointer]: 绘图日志
+                - tab [selected] [ref=e344] [cursor=pointer]: 任务日志
+              - generic [ref=e204]:
+                - generic [ref=e205]:
+                  - generic [ref=e207]:
+                    - button [ref=e345] [cursor=pointer]:
+                      - generic [ref=e210]: 2026-08-22 00:00 ~ 2026-08-22 21:44
+                    - textbox [ref=e346]:
+                      - /placeholder: 按任务 ID 筛选
+                    - textbox [ref=e347]:
+                      - /placeholder: 渠道 ID
+                  - generic [ref=e216]:
+                    - button [disabled]: 重置
+                    - button [ref=e348] [cursor=pointer]: 搜索
+                    - button [ref=e349] [cursor=pointer]: 查看
+                - table [ref=e222]:
+                  - rowgroup [ref=e232]:
+                    - row [ref=e350]:
+                      - columnheader [ref=e351]:
+                        - generic [ref=e235]: 提交时间
+                      - columnheader [ref=e352]:
+                        - generic [ref=e237]: 渠道
+                      - columnheader [ref=e353]:
+                        - generic [ref=e239]: 用户
+                      - columnheader [ref=e354]:
+                        - generic [ref=e241]: 任务 ID
+                      - columnheader [ref=e355]:
+                        - generic [ref=e243]: 耗时
+                      - columnheader [ref=e356]:
+                        - generic [ref=e245]: 状态
+                      - columnheader [ref=e357]:
+                        - generic [ref=e247]: 进度
+                      - columnheader [ref=e358]:
+                        - generic [ref=e249]: 详情
+                  - rowgroup [ref=e250]:
+                    - row [ref=e359]:
+                      - cell [ref=e360]:
+                        - generic [ref=e253]:
+                          - generic [ref=e254]: 2026-08-22 19:40:21
+                          - generic [ref=e255]: 2026-08-22 19:43:39
+                      - cell [ref=e361]:
+                        - generic [ref=e362]: "#2"
+                      - cell [ref=e363]:
+                        - button [ref=e364] [cursor=pointer]:
+                          - generic [ref=e261]: A
+                          - generic [ref=e263]: admin
+                      - cell [ref=e365]:
+                        - generic [ref=e265]:
+                          - generic [ref=e366]: task_vxeW1BhRaEtjz3S4E8d2EowZ6Xhrh0D3
+                          - generic [ref=e268]: 62 · 图生视频
+                      - cell [ref=e367]:
+                        - generic [ref=e368]: 198.0s
+                      - cell [ref=e369]:
+                        - generic [ref=e370]: 成功
+                      - cell [ref=e371]:
+                        - generic [ref=e276]: 100%
+                      - cell [ref=e372]:
+                        - button [ref=e373] [cursor=pointer]: 查看详情
+            - generic [ref=e281]:
+              - generic [ref=e282]:
+                - generic [ref=e283]: 总计：
+                - generic [ref=e284]: "1"
+              - generic [ref=e285]:
+                - paragraph [ref=e286]: 每页行数
+                - combobox [ref=e287] [cursor=pointer]:
+                  - generic [ref=e288]: "100"
+                - textbox [ref=e289]: "100"
+              - generic [ref=e290]:
+                - button [disabled]:
+                  - generic: 前往首页
+                - button [disabled]:
+                  - generic: 前往上一页
+                - button [ref=e374] [cursor=pointer]:
+                  - generic [ref=e293]: 前往第 1 页
+                  - text: "1"
+                - button [disabled]:
+                  - generic: 前往下一页
+                - button [disabled]:
+                  - generic: 前往末页
+    - generic [ref=e294]:
+      - heading [level=2] [ref=e375]: Command Palette
+      - paragraph [ref=e296]: Search for a command to run...
+    - region "Notifications alt+T"
+  - dialog [ref=e379]:
+    - generic [ref=e380]:
+      - heading "任务详情" [level=2] [ref=e381]
+      - paragraph [ref=e382]: 查看此任务的完整信息
+    - generic [ref=e386]:
+      - generic [ref=e387]:
+        - generic [ref=e388]: 任务
+        - generic [ref=e389]:
+          - generic [ref=e390]:
+            - generic [ref=e391]: 任务 ID
+            - generic [ref=e392]: task_vxeW1BhRaEtjz3S4E8d2EowZ6Xhrh0D3
+          - generic [ref=e393]:
+            - generic [ref=e394]: 上游任务 ID
+            - generic [ref=e395]: task_ApoVXiDo8CUaz4FcAe04fl2CFT8KXqLH
+          - generic [ref=e396]:
+            - generic [ref=e397]: 状态
+            - generic "成功" [ref=e399]
+          - generic [ref=e401]:
+            - generic [ref=e402]: 进度
+            - generic [ref=e403]: 100%
+          - generic [ref=e404]:
+            - generic [ref=e405]: 提交时间
+            - generic [ref=e406]: 2026-08-22 19:40:21
+          - generic [ref=e407]:
+            - generic [ref=e408]: 起始时间
+            - generic [ref=e409]: 2026-08-22 19:40:54
+          - generic [ref=e410]:
+            - generic [ref=e411]: 完成时间
+            - generic [ref=e412]: 2026-08-22 19:43:39
+      - generic [ref=e413]:
+        - generic [ref=e414]: 请求参数
+        - paragraph [ref=e416]: 此任务未记录请求快照
+      - generic [ref=e417]: 结果预览
+      - generic [ref=e421]:
+        - generic [ref=e422]: 上游原始响应
+        - generic [ref=e423]: "{ \"content\": { \"video_url\": \"https://ark-acg-cn-beijing.tos-cn-beijing.volces.com/doubao-seedance-2-0-mini/02178739882630600000000000000000000ffffac158e25bc8d20.mp4?X-Tos-Algorithm=TOS4-HMAC-SHA256&X-Tos-Credential=AKLTYWJkZTExNjA1ZDUyNDc3YzhjNTM5OGIyNjBhNDcyOTQ%2F20260822%2Fcn-beijing%2Ftos%2Frequest&X-Tos-Date=20260822T114236Z&X-Tos-Expires=86400&X-Tos-Signature=bfe87fdc95c72b4a3fdbfc4e4e451444168c0a41542be8b571c1594199d16f34&X-Tos-SignedHeaders=host\" }, \"created_at\": 1787398822, \"draft\": false, \"duration\": 4, \"execution_expires_after\": 172800, \"framespersecond\": 24, \"generate_audio\": true, \"id\": \"task_vxeW1BhRaEtjz3S4E8d2EowZ6Xhrh0D3\", \"model\": \"seedance-2.0-mini\", \"ratio\": \"16:9\", \"resolution\": \"720p\", \"seed\": 20509, \"service_tier\": \"default\", \"status\": \"succeeded\", \"tools\": null, \"updated_at\": 1787399003, \"usage\": { \"completion_tokens\": 87300, \"tool_usage\": { \"web_search\": 0 }, \"total_tokens\": 87300 } }"
+    - button "Close" [active] [ref=e425] [cursor=pointer]

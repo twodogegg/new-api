@@ -1,0 +1,31 @@
+- generic [ref=f4e2]:
+  - generic [ref=f4e6]:
+    - link [ref=f4e7] [cursor=pointer]:
+      - /url: /
+      - img "徽标" [ref=f4e9]
+      - heading "New API" [level=1] [ref=f4e10]
+    - generic [ref=f4e13]:
+      - generic [ref=f4e14]:
+        - heading "登录" [level=2] [ref=f4e15]
+        - paragraph [ref=f4e16]:
+          - text: 没有账号？
+          - link "注册" [ref=f4e17] [cursor=pointer]:
+            - /url: /sign-up
+          - text: .
+      - generic [ref=f4e18]:
+        - generic [ref=f4e19]:
+          - generic [ref=f4e20]: 用户名或电子邮件
+          - textbox "用户名或电子邮件" [ref=f4e21]:
+            - /placeholder: 输入您的用户名或电子邮件
+            - text: admin
+        - generic [ref=f4e22]:
+          - generic [ref=f4e23]: 密码
+          - generic [ref=f4e24]:
+            - textbox "密码" [active] [invalid] [ref=f4e25]:
+              - /placeholder: 输入密码
+            - button "Toggle password visibility" [ref=f4e26] [cursor=pointer]
+          - paragraph [ref=f4e29]: 请输入密码
+          - link "忘记密码？" [ref=f4e27] [cursor=pointer]:
+            - /url: /forgot-password
+        - button "登录" [ref=f4e28] [cursor=pointer]
+  - region "Notifications alt+T"
