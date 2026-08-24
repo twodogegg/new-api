@@ -1,0 +1,313 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Darl Dola Seedream 5.0 Pro 图像 API",
+    "version": "1.0.0",
+    "description": "Dola Seedream 5.0 Pro 经由 Darl 的 OpenAI 兼容图片生成接口调用。此规范独立于 Seedance 和 MiniMax H3 视频 API。"
+  },
+  "externalDocs": {
+    "description": "Dola Seedream 5.0 Pro 图像接口说明",
+    "url": "../dola-seedream-5-image-api.md"
+  },
+  "x-apifox-doc-import-sources": [
+    "/Users/goudan/Github/new-api/docs/dola-seedream-5-image-api.md",
+    "/Users/goudan/Github/new-api/docs/openapi/relay.json",
+    "https://vp.735678.xyz/docs"
+  ],
+  "servers": [
+    {
+      "url": "https://api.darl.cn",
+      "description": "Darl 正式环境"
+    }
+  ],
+  "paths": {
+    "/v1/images/generations": {
+      "post": {
+        "tags": ["Dola Seedream 图像"],
+        "summary": "生成 Dola Seedream 5.0 Pro 图像",
+        "operationId": "generateDolaSeedream5Image",
+        "description": "调用 Darl 的 OpenAI 兼容图片入口。模型固定为 dola-seedream-5-0-pro-260628-ep；input_reference 不是公开参数，也不会向上游传递。",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DarlDolaSeedream5ImageRequest"
+              },
+              "example": {
+                "model": "dola-seedream-5-0-pro-260628-ep",
+                "prompt": "一只橘猫坐在窗边，午后阳光，写实摄影风格",
+                "n": 1,
+                "size": "1024x1024",
+                "aspect_ratio": "1:1",
+                "response_format": "url"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "图片生成成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DarlDolaSeedream5ImageResponse"
+                },
+                "example": {
+                  "created": 1787539200,
+                  "data": [
+                    {
+                      "url": "https://example.com/generated-image.png"
+                    }
+                  ]
+                }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "仅 stream=true 且上游支持时返回。"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/DarlDolaSeedream5ImageInvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/DarlDolaSeedream5ImageUnauthorized"
+          },
+          "502": {
+            "$ref": "#/components/responses/DarlDolaSeedream5ImageUpstreamError"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "BearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "API Key"
+      }
+    },
+    "schemas": {
+      "DarlDolaSeedream5ImageRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "model",
+          "prompt"
+        ],
+        "properties": {
+          "model": {
+            "type": "string",
+            "enum": [
+              "dola-seedream-5-0-pro-260628-ep"
+            ],
+            "description": "Dola Seedream 5.0 Pro 公开模型名。"
+          },
+          "prompt": {
+            "type": "string",
+            "minLength": 1,
+            "description": "图像描述。"
+          },
+          "n": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 128,
+            "default": 1,
+            "description": "生成数量；当前默认分组按每张 0.65 计费。"
+          },
+          "size": {
+            "type": "string",
+            "description": "输出尺寸或分辨率档位；可用值由上游模型决定。"
+          },
+          "aspect_ratio": {
+            "type": "string",
+            "description": "输出宽高比，例如 1:1、16:9、9:16；可用值由上游模型决定。"
+          },
+          "quality": {
+            "type": "string",
+            "description": "图像质量档位；可用值由上游模型决定。"
+          },
+          "response_format": {
+            "type": "string",
+            "enum": [
+              "url",
+              "b64_json"
+            ],
+            "description": "结果格式；可用格式由上游模型决定。"
+          },
+          "images": {
+            "type": "array",
+            "description": "参考图 URL 列表；参考图数量、格式和大小由上游模型决定。",
+            "items": {
+              "type": "string",
+              "format": "uri"
+            }
+          },
+          "image": {
+            "oneOf": [
+              {
+                "type": "string",
+                "format": "uri"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uri"
+                }
+              }
+            ],
+            "description": "单张或多张参考图 URL。"
+          },
+          "mask": {
+            "type": "string",
+            "format": "uri",
+            "description": "编辑或局部生成的蒙版 URL。"
+          },
+          "input_fidelity": {
+            "type": "string",
+            "description": "参考图保真度。"
+          },
+          "background": {
+            "type": "string",
+            "description": "背景模式。"
+          },
+          "moderation": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "object"
+              }
+            ],
+            "description": "内容审核设置。"
+          },
+          "output_format": {
+            "type": "string",
+            "description": "输出图像编码格式。"
+          },
+          "output_compression": {
+            "type": "integer",
+            "description": "兼容输出格式的压缩级别。"
+          },
+          "partial_images": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "流式响应中的中间图数量。"
+          },
+          "watermark": {
+            "type": "boolean",
+            "description": "水印开关。"
+          },
+          "stream": {
+            "type": "boolean",
+            "description": "启用图片流式响应。"
+          }
+        }
+      },
+      "DarlDolaSeedream5ImageResponse": {
+        "type": "object",
+        "required": [
+          "created",
+          "data"
+        ],
+        "properties": {
+          "created": {
+            "type": "integer",
+            "description": "Unix 时间戳。"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DarlDolaSeedream5ImageData"
+            }
+          }
+        }
+      },
+      "DarlDolaSeedream5ImageData": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "description": "response_format=url 时的图片地址。"
+          },
+          "b64_json": {
+            "type": "string",
+            "description": "response_format=b64_json 且上游支持时的 Base64 图像数据。"
+          },
+          "revised_prompt": {
+            "type": "string",
+            "description": "上游返回时的修订后提示词。"
+          }
+        }
+      },
+      "DarlDolaSeedream5ImageError": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "object",
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              },
+              "param": {
+                "type": "string",
+                "nullable": true
+              },
+              "code": {
+                "type": "string",
+                "nullable": true
+              }
+            }
+          }
+        }
+      }
+    },
+    "responses": {
+      "DarlDolaSeedream5ImageInvalidRequest": {
+        "description": "模型、提示词、n、参考图或其他请求参数无效。",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/DarlDolaSeedream5ImageError"
+            }
+          }
+        }
+      },
+      "DarlDolaSeedream5ImageUnauthorized": {
+        "description": "Bearer Token 缺失、无效或无权使用该模型。",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/DarlDolaSeedream5ImageError"
+            }
+          }
+        }
+      },
+      "DarlDolaSeedream5ImageUpstreamError": {
+        "description": "上游图片服务不可用或返回了无法转换的响应。",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/DarlDolaSeedream5ImageError"
+            }
+          }
+        }
+      }
+    }
+  }
+}
