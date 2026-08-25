@@ -24,7 +24,9 @@ func TestVideoProxyDownloadsH3ContentWithStoredKey(t *testing.T) {
 
 	fetchSetting := system_setting.GetFetchSetting()
 	originalFetchSetting := *fetchSetting
-	fetchSetting.EnableSSRFProtection = false
+	fetchSetting.EnableSSRFProtection = true
+	fetchSetting.AllowPrivateIp = false
+	fetchSetting.AllowedPorts = []string{"80", "443"}
 	t.Cleanup(func() { *fetchSetting = originalFetchSetting })
 	service.InitHttpClient()
 

@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useQuery } from '@tanstack/react-query'
-import { Check, Copy, ExternalLink, LoaderCircle } from 'lucide-react'
+import { Check, Copy, Download, ExternalLink, LoaderCircle } from 'lucide-react'
 import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -90,6 +90,80 @@ function renderResponseData(data: unknown): string {
   }
 }
 
+function parseResponseData(data: unknown): unknown {
+  if (typeof data !== 'string') return data
+  try {
+    return JSON.parse(data)
+  } catch {
+    return null
+  }
+}
+
+function getImageSource(value: string, keyHint = ''): string | null {
+  const normalizedKey = keyHint.toLowerCase()
+  const isImageKey = normalizedKey.includes('image')
+  const isVideoKey = normalizedKey.includes('video')
+  const isImageData = value.startsWith('data:image/')
+  if (isImageData) return value
+
+  if (isExternalHttpUrl(value)) {
+    try {
+      const isImagePath = /\.(avif|gif|jpe?g|png|webp)$/i.test(
+        new URL(value).pathname
+      )
+      if (!isVideoKey && (isImageKey || isImagePath)) return value
+    } catch {
+      return null
+    }
+  }
+
+  if (
+    isImageKey &&
+    /^[A-Za-z0-9+/]+={0,2}$/.test(value) &&
+    value.length % 4 === 0
+  ) {
+    try {
+      const header = atob(value.slice(0, 16))
+      let mimeType = ''
+      if (header.startsWith('\x89PNG\r\n\x1a\n')) mimeType = 'image/png'
+      if (header.startsWith('\xff\xd8\xff')) mimeType = 'image/jpeg'
+      if (header.startsWith('GIF8')) mimeType = 'image/gif'
+      if (header.startsWith('RIFF') && header.slice(8, 12) === 'WEBP') {
+        mimeType = 'image/webp'
+      }
+      if (header.slice(4, 12) === 'ftypavif') mimeType = 'image/avif'
+      if (mimeType) return `data:${mimeType};base64,${value}`
+    } catch {
+      return null
+    }
+  }
+  return null
+}
+
+function collectImageSources(
+  value: unknown,
+  keyHint = '',
+  result: string[] = []
+): string[] {
+  if (typeof value === 'string') {
+    const source = getImageSource(value, keyHint)
+    if (source && !result.includes(source)) {
+      result.push(source)
+    }
+    return result
+  }
+  if (Array.isArray(value)) {
+    value.forEach((item) => collectImageSources(item, keyHint, result))
+    return result
+  }
+  if (value && typeof value === 'object') {
+    Object.entries(value).forEach(([key, child]) =>
+      collectImageSources(child, `${keyHint}.${key}`, result)
+    )
+  }
+  return result
+}
+
 function VideoParameters(props: { details: TaskDetails }) {
   const { t } = useTranslation()
   const request = props.details.request
@@ -147,7 +221,12 @@ function InputMedia(props: { details: TaskDetails }) {
     ?.filter((item) => item.type !== 'text' && item.url)
     .map((item) => {
       const url = item.url ?? ''
-      return { ...item, url, isExternalHttpUrl: isExternalHttpUrl(url) }
+      return {
+        ...item,
+        url,
+        imageSource: getImageSource(url, item.type),
+        isExternalHttpUrl: isExternalHttpUrl(url),
+      }
     })
   if (!media?.length) return null
   return (
@@ -157,31 +236,68 @@ function InputMedia(props: { details: TaskDetails }) {
           key={`${item.type}-${item.role}-${item.url}`}
           label={item.role ? `${item.type} · ${item.role}` : item.type}
           value={
-            <div className='flex min-w-0 items-center gap-1'>
-              {item.isExternalHttpUrl ? (
-                <a
-                  href={item.url}
-                  target='_blank'
-                  rel='noopener noreferrer'
-                  className='text-primary min-w-0 flex-1 truncate hover:underline'
-                  title={item.url}
-                >
-                  {item.url}
-                </a>
-              ) : (
-                <span className='min-w-0 flex-1 truncate' title={item.url}>
-                  {item.url}
-                </span>
+            <div className='min-w-0 space-y-2'>
+              {item.imageSource && (
+                <img
+                  src={item.imageSource}
+                  alt={item.role || t('Reference image')}
+                  className='max-h-40 max-w-full rounded border object-contain'
+                />
               )}
-              <CopyButton value={item.url} />
-              {item.isExternalHttpUrl ? (
-                <ExternalLink className='text-muted-foreground size-3.5 shrink-0' />
-              ) : null}
+              <div className='flex min-w-0 items-center gap-1'>
+                {item.isExternalHttpUrl ? (
+                  <a
+                    href={item.url}
+                    target='_blank'
+                    rel='noopener noreferrer'
+                    className='text-primary min-w-0 flex-1 truncate hover:underline'
+                    title={item.url}
+                  >
+                    {item.url}
+                  </a>
+                ) : (
+                  <span className='min-w-0 flex-1 truncate' title={item.url}>
+                    {item.url}
+                  </span>
+                )}
+                <CopyButton value={item.url} />
+                {item.isExternalHttpUrl ? (
+                  <ExternalLink className='text-muted-foreground size-3.5 shrink-0' />
+                ) : null}
+              </div>
             </div>
           }
           mono
         />
       ))}
+    </DetailSection>
+  )
+}
+
+function OutputImages(props: { details: TaskDetails }) {
+  const { t } = useTranslation()
+  const sources = collectImageSources(parseResponseData(props.details.data))
+  if (!sources.length) return null
+  return (
+    <DetailSection label={t('Generated images')}>
+      <div className='grid grid-cols-2 gap-3 sm:grid-cols-3'>
+        {sources.map((source) => (
+          <a
+            key={source}
+            href={source}
+            target='_blank'
+            rel='noopener noreferrer'
+            className='block overflow-hidden rounded border'
+          >
+            <img
+              src={source}
+              alt={t('Generated image')}
+              className='aspect-square w-full object-contain'
+              loading='lazy'
+            />
+          </a>
+        ))}
+      </div>
     </DetailSection>
   )
 }
@@ -212,11 +328,21 @@ function VideoPreview(props: { taskId: string }) {
   if (!videoObjectURL) return null
 
   return (
-    <video
-      controls
-      src={videoObjectURL}
-      className='aspect-video w-full rounded-md bg-black'
-    />
+    <div className='space-y-2'>
+      <video
+        controls
+        src={videoObjectURL}
+        className='aspect-video w-full rounded-md bg-black'
+      />
+      <Button
+        variant='outline'
+        size='sm'
+        render={<a href={videoObjectURL} download={`${props.taskId}.mp4`} />}
+      >
+        <Download className='size-3.5' />
+        {t('Download')}
+      </Button>
+    </div>
   )
 }
 
@@ -302,6 +428,8 @@ export function TaskDetailsDialog(props: TaskDetailsDialogProps) {
         </DetailSection>
 
         <InputMedia details={details} />
+
+        <OutputImages details={details} />
 
         {details.status === 'SUCCESS' && (
           <DetailSection label={t('Result Preview')}>
