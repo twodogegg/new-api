@@ -303,9 +303,9 @@ func ValidateMultipartDirect(c *gin.Context, info *RelayInfo) *dto.TaskError {
 }
 
 // ValidateVolcengineVideoRequest validates the single public video request
-// format used by the Seedance channels. It intentionally accepts only the
-// Volcano/NoToken JSON fields; OpenAI/Sora multipart and flattened media
-// fields belong to other task protocols and are not silently translated here.
+// format used by the unified video channels. It intentionally accepts only
+// content-array JSON fields; OpenAI/Sora multipart and flattened media fields
+// belong to other task protocols and are not silently translated here.
 func ValidateVolcengineVideoRequest(c *gin.Context, info *RelayInfo) *dto.TaskError {
 	if !strings.HasPrefix(strings.ToLower(c.GetHeader("Content-Type")), "application/json") {
 		return createTaskError(fmt.Errorf("Content-Type must be application/json"), "unsupported_media_type", http.StatusUnsupportedMediaType, true)
@@ -316,19 +316,23 @@ func ValidateVolcengineVideoRequest(c *gin.Context, info *RelayInfo) *dto.TaskEr
 		return createTaskError(err, "invalid_request", http.StatusBadRequest, true)
 	}
 	allowedFields := map[string]bool{
-		"model":          true,
-		"content":        true,
-		"duration":       true,
-		"ratio":          true,
-		"resolution":     true,
-		"generate_audio": true,
-		"watermark":      true,
-		"seed":           true,
-		"guidance_scale": true,
+		"model":               true,
+		"content":             true,
+		"duration":            true,
+		"ratio":               true,
+		"resolution":          true,
+		"generate_audio":      true,
+		"watermark":           true,
+		"guidance_scale":      true,
+		"num_inference_steps": true,
+		"turbo":               true,
 	}
 	for field := range fields {
 		if !allowedFields[field] {
-			return createTaskError(fmt.Errorf("field %q is not supported by the Volcano video format", field), "unsupported_parameter", http.StatusBadRequest, true)
+			return createTaskError(fmt.Errorf("field %q is not supported by the unified video format", field), "unsupported_parameter", http.StatusBadRequest, true)
+		}
+		if (field == "num_inference_steps" || field == "turbo") && info.UpstreamModelName != constant.MiniMaxH3ModelName {
+			return createTaskError(fmt.Errorf("field %q is only supported by MiniMax-H3", field), "unsupported_parameter", http.StatusBadRequest, true)
 		}
 	}
 
@@ -355,7 +359,7 @@ func ValidateVolcengineVideoRequest(c *gin.Context, info *RelayInfo) *dto.TaskEr
 	if strings.TrimSpace(req.Ratio) == "" {
 		return createTaskError(fmt.Errorf("ratio field is required"), "missing_ratio", http.StatusBadRequest, true)
 	}
-	if strings.TrimSpace(req.Resolution) == "" {
+	if strings.TrimSpace(req.Resolution) == "" && info.UpstreamModelName != constant.MiniMaxH3ModelName {
 		return createTaskError(fmt.Errorf("resolution field is required"), "missing_resolution", http.StatusBadRequest, true)
 	}
 	if taskErr := validateTaskDurationBounds(req); taskErr != nil {

@@ -33,6 +33,10 @@ const (
 	minVideoDuration         = 4
 	maxVideoDuration         = 15
 	maxReferenceInputSeconds = 15
+	defaultResolution        = "384P"
+	minInferenceSteps        = 1
+	maxInferenceSteps        = 100
+	turboDefaultSteps        = 8
 )
 
 type TaskAdaptor struct {
@@ -59,6 +63,9 @@ func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycom
 	}
 	if req.GenerateAudio != nil || req.Seed != nil || req.GuidanceScale != nil {
 		return service.TaskErrorWrapperLocal(fmt.Errorf("MiniMax H3 does not support generate_audio, seed, or guidance_scale"), "unsupported_parameter", http.StatusBadRequest)
+	}
+	if req.Resolution == "" {
+		req.Resolution = defaultResolution
 	}
 	upstreamRequest := buildVideoRequest(req, info.UpstreamModelName)
 	if code, err := validateVideoRequest(&upstreamRequest); err != nil {
@@ -98,14 +105,28 @@ func buildVideoRequest(req relaycommon.TaskSubmitReq, modelName string) VideoReq
 		}
 		content = append(content, upstreamItem)
 	}
+	resolution := req.Resolution
+	if resolution == "" {
+		resolution = defaultResolution
+	}
 	ratio := req.Ratio
+	watermark := false
+	if req.Watermark != nil {
+		watermark = *req.Watermark
+	}
+	steps := req.NumInferenceSteps
+	if req.Turbo != nil && *req.Turbo && steps == nil {
+		steps = common.GetPointer(turboDefaultSteps)
+	}
 	return VideoRequest{
-		Model:         modelName,
-		Content:       content,
-		Resolution:    req.Resolution,
-		Duration:      req.DurationSeconds(),
-		Ratio:         &ratio,
-		AIGCWatermark: req.Watermark,
+		Model:             modelName,
+		Content:           content,
+		Resolution:        resolution,
+		Duration:          req.DurationSeconds(),
+		Ratio:             &ratio,
+		NumInferenceSteps: steps,
+		Turbo:             req.Turbo,
+		AIGCWatermark:     &watermark,
 	}
 }
 
@@ -114,11 +135,17 @@ func validateVideoRequest(req *VideoRequest) (string, error) {
 	if req.Duration < minVideoDuration || req.Duration > maxAllowedDuration {
 		return "invalid_duration", fmt.Errorf("duration must be between %d and %d", minVideoDuration, maxAllowedDuration)
 	}
-	if req.Resolution != "2K" {
-		return "invalid_resolution", fmt.Errorf("resolution must be 2K")
+	if req.Resolution != "384P" && req.Resolution != "480P" && req.Resolution != "768P" {
+		return "invalid_resolution", fmt.Errorf("resolution must be 384P, 480P, or 768P")
 	}
 	if req.CallbackURL != nil {
 		return "unsupported_callback_url", fmt.Errorf("callback_url is not supported")
+	}
+	if req.AIGCWatermark != nil && *req.AIGCWatermark {
+		return "unsupported_parameter", fmt.Errorf("MiniMax H3 only supports aigc_watermark=false")
+	}
+	if req.NumInferenceSteps != nil && (*req.NumInferenceSteps < minInferenceSteps || *req.NumInferenceSteps > maxInferenceSteps) {
+		return "invalid_num_inference_steps", fmt.Errorf("num_inference_steps must be between %d and %d", minInferenceSteps, maxInferenceSteps)
 	}
 	validRatios := map[string]bool{
 		"adaptive": true, "21:9": true, "16:9": true, "4:3": true,
@@ -207,8 +234,16 @@ func validateVideoRequest(req *VideoRequest) (string, error) {
 	if !hasFrame && !hasReference && (ratio == "" || ratio == "adaptive") {
 		return "invalid_ratio", fmt.Errorf("text generation requires a non-adaptive ratio")
 	}
-	if hasFrame || (hasReference && ratio == "") {
-		req.Ratio = common.GetPointer("adaptive")
+	if hasFrame && ratio != "adaptive" {
+		return "invalid_ratio", fmt.Errorf("first_frame and last_frame generation requires ratio adaptive")
+	}
+	if req.Turbo != nil && *req.Turbo {
+		if hasReference {
+			return "invalid_turbo", fmt.Errorf("turbo is only supported for text or first_frame/last_frame generation")
+		}
+		if req.NumInferenceSteps == nil || *req.NumInferenceSteps < 4 || *req.NumInferenceSteps > 8 {
+			return "invalid_turbo", fmt.Errorf("turbo requires num_inference_steps between 4 and 8")
+		}
 	}
 	return "", nil
 }
@@ -280,6 +315,28 @@ func (a *TaskAdaptor) FetchTask(baseURL, key string, body map[string]any, proxy 
 	return client.Do(req)
 }
 
+func (a *TaskAdaptor) CancelTask(baseURL, key string, taskID string, proxy string) (*http.Response, error) {
+	if strings.TrimSpace(taskID) == "" {
+		return nil, fmt.Errorf("invalid task_id")
+	}
+
+	req, err := http.NewRequest(
+		http.MethodDelete,
+		normalizeBaseURL(baseURL)+"/v2/video_generation/"+url.PathEscape(taskID),
+		nil,
+	)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Authorization", "Bearer "+key)
+	client, err := service.GetHttpClientWithProxy(proxy)
+	if err != nil {
+		return nil, fmt.Errorf("new proxy http client failed: %w", err)
+	}
+	return client.Do(req)
+}
+
 func (a *TaskAdaptor) ParseTaskResult(respBody []byte) (*relaycommon.TaskInfo, error) {
 	var response QueryResponse
 	if err := common.Unmarshal(respBody, &response); err != nil {
@@ -297,9 +354,12 @@ func (a *TaskAdaptor) ParseTaskResult(respBody []byte) (*relaycommon.TaskInfo, e
 	case "queued":
 		result.Status = model.TaskStatusQueued
 		result.Progress = taskcommon.ProgressQueued
-	case "running":
+	case "processing", "running", "initializing", "sampling", "decoding":
 		result.Status = model.TaskStatusInProgress
 		result.Progress = taskcommon.ProgressInProgress
+		if response.Task.Progress != nil && response.Task.Progress.Percent > 0 && response.Task.Progress.Percent < 100 {
+			result.Progress = fmt.Sprintf("%d%%", response.Task.Progress.Percent)
+		}
 	case "succeeded":
 		result.Status = model.TaskStatusSuccess
 		result.Progress = taskcommon.ProgressComplete

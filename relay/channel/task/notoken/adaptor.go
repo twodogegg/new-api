@@ -44,7 +44,6 @@ type createRequest struct {
 	Duration      int           `json:"duration"`
 	Ratio         string        `json:"ratio,omitempty"`
 	Resolution    string        `json:"resolution,omitempty"`
-	Seed          *int          `json:"seed,omitempty"`
 	GuidanceScale *float64      `json:"guidance_scale,omitempty"`
 	Watermark     *bool         `json:"watermark,omitempty"`
 }
@@ -145,7 +144,6 @@ func (a *TaskAdaptor) BuildRequestBody(c *gin.Context, info *relaycommon.RelayIn
 		Duration:      duration,
 		Ratio:         req.Ratio,
 		Resolution:    req.Resolution,
-		Seed:          req.Seed,
 		GuidanceScale: req.GuidanceScale,
 		Watermark:     req.Watermark,
 	}

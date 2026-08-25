@@ -135,6 +135,17 @@ func VideoProxy(c *gin.Context) {
 			apiKey = channel.Key
 		}
 		req.Header.Set("Authorization", "Bearer "+apiKey)
+	case constant.ChannelTypeMiniMax:
+		if task.Platform == constant.TaskPlatformMiniMaxV2 {
+			videoURL = fmt.Sprintf("%s/v1/videos/%s/content", baseURL, task.GetUpstreamTaskID())
+			apiKey := task.PrivateData.Key
+			if apiKey == "" {
+				apiKey = channel.Key
+			}
+			req.Header.Set("Authorization", "Bearer "+apiKey)
+		} else {
+			videoURL = task.GetResultURL()
+		}
 	default:
 		// Video URL is stored in PrivateData.ResultURL (fallback to FailReason for old data)
 		videoURL = task.GetResultURL()

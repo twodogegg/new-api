@@ -12,7 +12,7 @@ GET  /v1/videos/{id}/content
 
 所有接口使用 `Authorization: Bearer <token>` 鉴权。创建任务只接受 `application/json`；不支持 `multipart/form-data`。
 
-当前接入 NoToken、MAI Token 和 VP 三种 Seedance 上游；其他渠道不会使用本接口。
+当前接入 NoToken、MAI Token、VP 三种 Seedance 上游以及 MiniMax H3；其他渠道不会使用本接口。MiniMax H3 的模型专用限制见 [MiniMax H3 视频生成接口](./minimax-h3-video-api.md)。
 
 ## 素材文件
 
@@ -102,13 +102,14 @@ NoToken 兼容上传只需传递 `file`，上传和查询响应均不包含 `pur
 | `content` | array | 是 | 文本与参考素材的完整序列，至少包含一项 `text` |
 | `duration` | integer | 是 | 视频时长，单位为秒；具体范围由模型校验 |
 | `ratio` | string | 是 | 画面比例，例如 `16:9`、`9:16`、`1:1` |
-| `resolution` | string | 是 | 输出分辨率，例如 `480p`、`720p`、`1080p` |
+| `resolution` | string | 条件必填 | 输出分辨率，例如 `480p`、`720p`、`1080p`；MiniMax H3 可省略，默认 `384P` |
 | `generate_audio` | boolean | 否 | 是否生成同步音频 |
 | `watermark` | boolean | 否 | 是否添加水印；不支持该参数的渠道返回 `400 unsupported_parameter` |
-| `seed` | integer | 否 | 随机种子 |
 | `guidance_scale` | number | 否 | 提示词引导强度；当前仅 NoToken 渠道支持 |
+| `num_inference_steps` | integer | 否 | 仅 MiniMax H3 支持，范围 `1`–`100` |
+| `turbo` | boolean | 否 | 仅 MiniMax H3 支持，需同时遵守 H3 的模式与步数限制 |
 
-除上表外，`POST /v1/videos` 不接受其他顶层字段，会返回 `400 unsupported_parameter`。例如：`prompt`、`seconds`、`size`、`aspect_ratio`、`input_reference`、`reference_images`、`reference_videos`、`reference_audios`、`first_frame_url` 和 `last_frame_url`。
+除上表外，`POST /v1/videos` 不接受其他顶层字段，会返回 `400 unsupported_parameter`。例如：`prompt`、`seconds`、`size`、`aspect_ratio`、`input_reference`、`seed`、`reference_images`、`reference_videos`、`reference_audios`、`first_frame_url` 和 `last_frame_url`。
 
 ### content 元素
 
@@ -160,5 +161,6 @@ queued -> processing -> succeeded
 | NoToken | 本文格式 | 原样使用 `content`、`duration`、`ratio`、`resolution` 等字段；当前仅支持文本和图片素材，不支持 `generate_audio` |
 | MAI Token | 本文格式 | 从 `content` 的文本项生成其内部 `prompt`，将 `duration` 转为其 `seconds` |
 | VP | 本文格式 | 下载并登记素材，内部使用 `asset://<素材编号>` 后创建任务 |
+| MiniMax H3 | 本文格式 | 转换为本地 H3 的 V2 创建、查询、取消与下载接口；H3 专用参数与限制见独立文档 |
 
 各渠道支持的模型与素材上限由渠道适配器校验。MAI Token 和 VP 最多支持 9 张图片、3 段视频、3 段音频；MAI Token 的视频或音频参考需要至少一张图片。

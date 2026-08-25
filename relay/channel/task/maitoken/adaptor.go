@@ -59,7 +59,6 @@ type createRequest struct {
 	Ratio         string                         `json:"ratio,omitempty"`
 	Resolution    string                         `json:"resolution,omitempty"`
 	GenerateAudio *bool                          `json:"generate_audio,omitempty"`
-	Seed          *int                           `json:"seed,omitempty"`
 }
 
 type responseTask struct {
@@ -244,7 +243,6 @@ func (a *TaskAdaptor) BuildRequestBody(c *gin.Context, info *relaycommon.RelayIn
 		Ratio:         req.Ratio,
 		Resolution:    req.Resolution,
 		GenerateAudio: req.GenerateAudio,
-		Seed:          req.Seed,
 	}
 	data, err := common.Marshal(body)
 	if err != nil {

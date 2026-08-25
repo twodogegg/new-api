@@ -14,13 +14,15 @@ type ContentItem struct {
 }
 
 type VideoRequest struct {
-	Model         string        `json:"model"`
-	Content       []ContentItem `json:"content"`
-	Resolution    string        `json:"resolution"`
-	Duration      int           `json:"duration"`
-	Ratio         *string       `json:"ratio,omitempty"`
-	CallbackURL   *string       `json:"callback_url,omitempty"`
-	AIGCWatermark *bool         `json:"aigc_watermark,omitempty"`
+	Model             string        `json:"model"`
+	Content           []ContentItem `json:"content"`
+	Resolution        string        `json:"resolution"`
+	Duration          int           `json:"duration"`
+	Ratio             *string       `json:"ratio,omitempty"`
+	NumInferenceSteps *int          `json:"num_inference_steps,omitempty"`
+	Turbo             *bool         `json:"turbo,omitempty"`
+	CallbackURL       *string       `json:"callback_url,omitempty"`
+	AIGCWatermark     *bool         `json:"aigc_watermark,omitempty"`
 }
 
 type CreateResponse struct {
@@ -42,11 +44,17 @@ type ErrorDetail struct {
 }
 
 type VideoTask struct {
-	ID      string           `json:"id"`
-	Status  string           `json:"status"`
-	Content VideoTaskContent `json:"content,omitempty"`
-	Error   *VideoTaskError  `json:"error,omitempty"`
-	Usage   VideoTaskUsage   `json:"usage,omitempty"`
+	ID       string             `json:"id"`
+	Status   string             `json:"status"`
+	Progress *VideoTaskProgress `json:"progress,omitempty"`
+	Content  VideoTaskContent   `json:"content,omitempty"`
+	Error    *VideoTaskError    `json:"error,omitempty"`
+	Usage    VideoTaskUsage     `json:"usage,omitempty"`
+}
+
+type VideoTaskProgress struct {
+	Stage   string `json:"stage,omitempty"`
+	Percent int    `json:"percent,omitempty"`
 }
 
 type VideoTaskContent struct {

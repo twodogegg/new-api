@@ -83,6 +83,13 @@ type OpenAIVideoConverter interface {
 	ConvertToOpenAIVideo(originTask *model.Task) ([]byte, error)
 }
 
+// TaskCancellationAdaptor is implemented by task channels that can cancel a
+// submitted task at the upstream. It stays separate from TaskAdaptor so
+// channels without a cancellation API do not need a no-op implementation.
+type TaskCancellationAdaptor interface {
+	CancelTask(baseURL string, key string, taskID string, proxy string) (*http.Response, error)
+}
+
 type CompletionBillingAdaptor interface {
 	UseCompletionBilling()
 }

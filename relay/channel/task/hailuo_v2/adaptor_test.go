@@ -68,6 +68,21 @@ func TestTaskAdaptorFetchesAndParsesSucceededTask(t *testing.T) {
 	require.Equal(t, "https://example.com/video.mp4", result.Url)
 }
 
+func TestTaskAdaptorCancelsTask(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.Equal(t, http.MethodDelete, r.Method)
+		require.Equal(t, "/v2/video_generation/424010985738629", r.URL.Path)
+		require.Equal(t, "Bearer secret", r.Header.Get("Authorization"))
+		_, _ = w.Write([]byte(`{"task_id":"424010985738629","action":"cancel","status":"cancelled"}`))
+	}))
+	defer server.Close()
+
+	resp, err := (&TaskAdaptor{}).CancelTask(server.URL, "secret", "424010985738629", "")
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+}
+
 func TestTaskAdaptorKeepsTaskPendingOnQueryError(t *testing.T) {
 	_, err := (&TaskAdaptor{}).ParseTaskResult([]byte(`{"type":"error","error":{"type":"rate_limit_error","message":"rate limit","http_code":"429"}}`))
 
@@ -82,7 +97,7 @@ func TestTaskAdaptorReservesWorstCaseReferenceInputCost(t *testing.T) {
 	for i := 0; i < 6; i++ {
 		content = append(content, relaycommon.VideoContentItem{Type: "image_url", ImageURL: &relaycommon.VideoMediaURL{URL: "https://example.com/ref.png"}, Role: "reference_image"})
 	}
-	c.Set("task_request", relaycommon.TaskSubmitReq{Model: ModelName, Content: content, Resolution: "2K", Duration: 5, Ratio: "adaptive"})
+	c.Set("task_request", relaycommon.TaskSubmitReq{Model: ModelName, Content: content, Resolution: "384P", Duration: 5, Ratio: "adaptive"})
 	info.PriceData.ModelPrice = 0.13
 
 	ratios := (&TaskAdaptor{}).EstimateBilling(c, info)
@@ -93,7 +108,7 @@ func TestTaskAdaptorReservesWorstCaseReferenceInputCost(t *testing.T) {
 func TestTaskAdaptorAcceptsDocumentedH3ReferenceLimits(t *testing.T) {
 	req := VideoRequest{
 		Model:      ModelName,
-		Resolution: "2K",
+		Resolution: "384P",
 		Duration:   5,
 		Ratio:      common.GetPointer("adaptive"),
 		Content: []ContentItem{{
@@ -178,10 +193,12 @@ func TestTaskAdaptorBuildsMiniMaxH3CreateRequest(t *testing.T) {
 			{"type":"text","text":"一个男孩在海边打篮球"},
 			{"type":"image_url","image_url":{"url":"https://example.com/first.png"},"role":"first_frame"}
 		],
-		"resolution":"2K",
+		"resolution":"480P",
 		"duration":5,
 		"ratio":"adaptive",
-		"watermark":false
+		"watermark":false,
+		"num_inference_steps":6,
+		"turbo":true
 	}`
 	c, info := newVideoContext(body)
 
@@ -200,13 +217,53 @@ func TestTaskAdaptorBuildsMiniMaxH3CreateRequest(t *testing.T) {
 	var got VideoRequest
 	require.NoError(t, common.Unmarshal(data, &got))
 	require.Equal(t, ModelName, got.Model)
-	require.Equal(t, "2K", got.Resolution)
+	require.Equal(t, "480P", got.Resolution)
 	require.Equal(t, 5, got.Duration)
 	require.NotNil(t, got.Ratio)
 	require.Equal(t, "adaptive", *got.Ratio)
 	require.NotNil(t, got.AIGCWatermark)
 	require.False(t, *got.AIGCWatermark)
+	require.NotNil(t, got.NumInferenceSteps)
+	require.Equal(t, 6, *got.NumInferenceSteps)
+	require.NotNil(t, got.Turbo)
+	require.True(t, *got.Turbo)
 	require.Len(t, got.Content, 2)
+}
+
+func TestTaskAdaptorDefaultsH3ResolutionAndTurboSteps(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	c, info := newVideoContext(`{
+		"model":"MiniMax-H3",
+		"content":[{"type":"text","text":"雨夜中的未来城市"}],
+		"duration":5,
+		"ratio":"16:9",
+		"turbo":true
+	}`)
+	defer common.CleanupBodyStorage(c)
+
+	adaptor := &TaskAdaptor{}
+	adaptor.Init(info)
+	require.Nil(t, adaptor.ValidateRequestAndSetAction(c, info))
+
+	requestBody, err := adaptor.BuildRequestBody(c, info)
+	require.NoError(t, err)
+	var got VideoRequest
+	require.NoError(t, common.DecodeJson(requestBody, &got))
+	require.Equal(t, "384P", got.Resolution)
+	require.NotNil(t, got.NumInferenceSteps)
+	require.Equal(t, 8, *got.NumInferenceSteps)
+	require.NotNil(t, got.Turbo)
+	require.True(t, *got.Turbo)
+}
+
+func TestTaskAdaptorParsesH3ProcessingProgress(t *testing.T) {
+	result, err := (&TaskAdaptor{}).ParseTaskResult([]byte(`{
+		"task":{"id":"upstream-task","status":"processing","progress":{"stage":"sampling","percent":57}}
+	}`))
+
+	require.NoError(t, err)
+	require.Equal(t, string(model.TaskStatusInProgress), result.Status)
+	require.Equal(t, "57%", result.Progress)
 }
 
 func TestTaskAdaptorRejectsInvalidMiniMaxH3Content(t *testing.T) {
@@ -217,32 +274,32 @@ func TestTaskAdaptorRejectsInvalidMiniMaxH3Content(t *testing.T) {
 	}{
 		{
 			name: "duration is bounded before billing",
-			body: `{"model":"MiniMax-H3","content":[{"type":"text","text":"prompt"}],"resolution":"2K","duration":16,"ratio":"16:9"}`,
+			body: `{"model":"MiniMax-H3","content":[{"type":"text","text":"prompt"}],"resolution":"384P","duration":16,"ratio":"16:9"}`,
 			code: "invalid_duration",
 		},
 		{
 			name: "text generation requires explicit ratio",
-			body: `{"model":"MiniMax-H3","content":[{"type":"text","text":"prompt"}],"resolution":"2K","duration":5,"ratio":"adaptive"}`,
+			body: `{"model":"MiniMax-H3","content":[{"type":"text","text":"prompt"}],"resolution":"384P","duration":5,"ratio":"adaptive"}`,
 			code: "invalid_ratio",
 		},
 		{
 			name: "reference audio cannot be used alone",
-			body: `{"model":"MiniMax-H3","content":[{"type":"text","text":"prompt"},{"type":"audio_url","audio_url":{"url":"https://example.com/ref.mp3"},"role":"reference_audio"}],"resolution":"2K","duration":5,"ratio":"adaptive"}`,
+			body: `{"model":"MiniMax-H3","content":[{"type":"text","text":"prompt"},{"type":"audio_url","audio_url":{"url":"https://example.com/ref.mp3"},"role":"reference_audio"}],"resolution":"384P","duration":5,"ratio":"adaptive"}`,
 			code: "invalid_content",
 		},
 		{
 			name: "callback is not part of the public format",
-			body: `{"model":"MiniMax-H3","content":[{"type":"text","text":"prompt"}],"resolution":"2K","duration":5,"ratio":"16:9","callback_url":"https://example.com/callback"}`,
+			body: `{"model":"MiniMax-H3","content":[{"type":"text","text":"prompt"}],"resolution":"384P","duration":5,"ratio":"16:9","callback_url":"https://example.com/callback"}`,
 			code: "unsupported_parameter",
 		},
 		{
 			name: "seed is not supported",
-			body: `{"model":"MiniMax-H3","content":[{"type":"text","text":"prompt"}],"resolution":"2K","duration":5,"ratio":"16:9","seed":42}`,
+			body: `{"model":"MiniMax-H3","content":[{"type":"text","text":"prompt"}],"resolution":"384P","duration":5,"ratio":"16:9","seed":42}`,
 			code: "unsupported_parameter",
 		},
 		{
 			name: "frame and reference inputs are mutually exclusive",
-			body: `{"model":"MiniMax-H3","content":[{"type":"text","text":"prompt"},{"type":"image_url","image_url":{"url":"https://example.com/first.png"},"role":"first_frame"},{"type":"image_url","image_url":{"url":"https://example.com/ref.png"},"role":"reference_image"}],"resolution":"2K","duration":5,"ratio":"adaptive"}`,
+			body: `{"model":"MiniMax-H3","content":[{"type":"text","text":"prompt"},{"type":"image_url","image_url":{"url":"https://example.com/first.png"},"role":"first_frame"},{"type":"image_url","image_url":{"url":"https://example.com/ref.png"},"role":"reference_image"}],"resolution":"384P","duration":5,"ratio":"adaptive"}`,
 			code: "invalid_content",
 		},
 	}
@@ -250,6 +307,59 @@ func TestTaskAdaptorRejectsInvalidMiniMaxH3Content(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			c, info := newVideoContext(test.body)
+			adaptor := &TaskAdaptor{}
+			adaptor.Init(info)
+
+			taskErr := adaptor.ValidateRequestAndSetAction(c, info)
+
+			require.NotNil(t, taskErr)
+			require.Equal(t, test.code, taskErr.Code)
+		})
+	}
+}
+
+func TestTaskAdaptorRejectsInvalidH3LocalExtensions(t *testing.T) {
+	tests := []struct {
+		name string
+		body string
+		code string
+	}{
+		{
+			name: "unsupported resolution",
+			body: `{"model":"MiniMax-H3","content":[{"type":"text","text":"prompt"}],"resolution":"2K","duration":5,"ratio":"16:9"}`,
+			code: "invalid_resolution",
+		},
+		{
+			name: "watermark must be false",
+			body: `{"model":"MiniMax-H3","content":[{"type":"text","text":"prompt"}],"resolution":"384P","duration":5,"ratio":"16:9","watermark":true}`,
+			code: "unsupported_parameter",
+		},
+		{
+			name: "frame requires adaptive ratio",
+			body: `{"model":"MiniMax-H3","content":[{"type":"text","text":"prompt"},{"type":"image_url","role":"first_frame","image_url":{"url":"https://example.com/first.png"}}],"resolution":"384P","duration":5,"ratio":"16:9"}`,
+			code: "invalid_ratio",
+		},
+		{
+			name: "turbo does not support reference generation",
+			body: `{"model":"MiniMax-H3","content":[{"type":"text","text":"prompt"},{"type":"image_url","role":"reference_image","image_url":{"url":"https://example.com/reference.png"}}],"resolution":"384P","duration":5,"ratio":"adaptive","num_inference_steps":6,"turbo":true}`,
+			code: "invalid_turbo",
+		},
+		{
+			name: "turbo needs four to eight steps",
+			body: `{"model":"MiniMax-H3","content":[{"type":"text","text":"prompt"}],"resolution":"384P","duration":5,"ratio":"16:9","num_inference_steps":9,"turbo":true}`,
+			code: "invalid_turbo",
+		},
+		{
+			name: "steps are capped",
+			body: `{"model":"MiniMax-H3","content":[{"type":"text","text":"prompt"}],"resolution":"384P","duration":5,"ratio":"16:9","num_inference_steps":101}`,
+			code: "invalid_num_inference_steps",
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			c, info := newVideoContext(test.body)
+			defer common.CleanupBodyStorage(c)
 			adaptor := &TaskAdaptor{}
 			adaptor.Init(info)
 

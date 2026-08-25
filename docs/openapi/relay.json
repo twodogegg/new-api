@@ -6,7 +6,8 @@
     "version": "1.0.0"
   },
   "x-apifox-doc-import-sources": [
-    "http://127.0.0.1:4523/export/openapi/3?version=3.0"
+    "http://127.0.0.1:4523/export/openapi/3?version=3.0",
+    "http://127.0.0.1:4523/export/openapi/7?version=3.0"
   ],
   "tags": [
     {
@@ -484,7 +485,7 @@
       "post": {
         "summary": "创建视频 ",
         "deprecated": false,
-        "description": "统一视频生成接口。只接受火山式 application/json content 多模态格式，不支持 multipart 或其他顶层字段。不同上游的字段、状态和结果地址由渠道适配器转换。\n",
+        "description": "统一视频生成接口。只接受火山式 application/json content 多模态格式，不支持 multipart 或其他顶层字段。不同上游的字段、状态和结果地址由渠道适配器转换。MiniMax H3 可省略 resolution（默认 384P），并支持 num_inference_steps 与 turbo；具体约束见 MiniMax H3 独立文档。\n",
         "operationId": "createVideo",
         "tags": [
           "视频生成/统一格式"
@@ -591,6 +592,133 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "headers": {}
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      },
+      "delete": {
+        "summary": "取消或删除 MiniMax H3 视频任务",
+        "deprecated": false,
+        "description": "仅 MiniMax H3 支持。上游 queued 或运行中的任务会取消；上游 succeeded、failed 或 expired 任务会删除上游记录。本地任务及用量记录会保留。",
+        "operationId": "cancelOrDeleteVideo",
+        "tags": [
+          "视频生成/统一格式"
+        ],
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "description": "New API 公开视频任务 ID",
+            "required": true,
+            "example": "task_xxxxxxxxx",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "任务已取消或上游记录已删除",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoTaskCancellationResponse"
+                }
+              }
+            },
+            "headers": {}
+          },
+          "400": {
+            "description": "任务当前状态不可操作",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoTaskCancellationErrorResponse"
+                }
+              }
+            },
+            "headers": {}
+          },
+          "401": {
+            "description": "上游鉴权失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoTaskCancellationErrorResponse"
+                }
+              }
+            },
+            "headers": {}
+          },
+          "404": {
+            "description": "任务不存在或不属于当前 API Token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoTaskCancellationErrorResponse"
+                }
+              }
+            },
+            "headers": {}
+          },
+          "409": {
+            "description": "本地任务状态在请求期间已变化",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoTaskCancellationErrorResponse"
+                }
+              }
+            },
+            "headers": {}
+          },
+          "429": {
+            "description": "上游限流",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoTaskCancellationErrorResponse"
+                }
+              }
+            },
+            "headers": {}
+          },
+          "500": {
+            "description": "服务端错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoTaskCancellationErrorResponse"
+                }
+              }
+            },
+            "headers": {}
+          },
+          "501": {
+            "description": "该视频渠道不支持取消任务",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoTaskCancellationErrorResponse"
+                }
+              }
+            },
+            "headers": {}
+          },
+          "502": {
+            "description": "无法请求上游或上游返回无效响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoTaskCancellationErrorResponse"
                 }
               }
             },
@@ -4180,8 +4308,7 @@
           "model",
           "content",
           "duration",
-          "ratio",
-          "resolution"
+          "ratio"
         ],
         "properties": {
           "model": {
@@ -4203,7 +4330,7 @@
           "resolution": {
             "type": "string",
             "minLength": 1,
-            "description": "输出分辨率",
+            "description": "输出分辨率。除 MiniMax H3 外必填；MiniMax H3 允许省略，默认 384P，且仅支持 384P、480P、768P",
             "example": "720p"
           },
           "generate_audio": {
@@ -4214,13 +4341,19 @@
             "type": "boolean",
             "description": "是否添加水印；不支持该参数的渠道会返回 400，不会静默忽略"
           },
-          "seed": {
-            "type": "integer",
-            "description": "随机种子"
-          },
           "guidance_scale": {
             "type": "number",
             "description": "提示词引导强度；当前仅 NoToken 渠道支持"
+          },
+          "num_inference_steps": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "仅 MiniMax H3 支持。turbo=true 时必须为 4–8；未传时由 H3 使用默认步数"
+          },
+          "turbo": {
+            "type": "boolean",
+            "description": "仅 MiniMax H3 支持。仅纯文生或首尾帧模式可为 true，参考生视频不支持"
           },
           "content": {
             "type": "array",
@@ -4308,6 +4441,45 @@
           },
           "error": {
             "$ref": "#/components/schemas/UnifiedVideoError"
+          }
+        }
+      },
+      "VideoTaskCancellationResponse": {
+        "type": "object",
+        "required": ["id", "action", "status"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "New API 公开任务 ID"
+          },
+          "action": {
+            "type": "string",
+            "enum": ["cancel", "delete"],
+            "description": "cancel 表示取消排队任务；delete 表示删除上游终态任务记录"
+          },
+          "status": {
+            "type": "string",
+            "enum": ["cancelled", "succeeded", "failed", "expired"],
+            "description": "上游执行操作后的任务状态"
+          }
+        }
+      },
+      "VideoTaskCancellationErrorResponse": {
+        "type": "object",
+        "required": ["code", "message", "data"],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "错误码，例如 cancel_task_failed"
+          },
+          "message": {
+            "type": "string",
+            "description": "可用于排查的错误信息"
+          },
+          "data": {
+            "type": "object",
+            "nullable": true,
+            "additionalProperties": true
           }
         }
       },

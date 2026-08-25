@@ -39,7 +39,6 @@ func TestTaskAdaptorBuildsNoTokenRequest(t *testing.T) {
 			{"type":"text","text":"让人物自然转身"},
 			{"type":"image_url","role":"reference_image","image_url":{"url":"https://example.com/person.png"}}
 		],
-		"seed":123,
 		"guidance_scale":7.5,
 		"watermark":false
 	}`)
@@ -57,8 +56,6 @@ func TestTaskAdaptorBuildsNoTokenRequest(t *testing.T) {
 	assert.Equal(t, 5, request.Duration)
 	assert.Equal(t, "16:9", request.Ratio)
 	assert.Equal(t, "720p", request.Resolution)
-	require.NotNil(t, request.Seed)
-	assert.Equal(t, 123, *request.Seed)
 	require.NotNil(t, request.GuidanceScale)
 	assert.Equal(t, 7.5, *request.GuidanceScale)
 	require.NotNil(t, request.Watermark)

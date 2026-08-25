@@ -40,8 +40,7 @@ func TestTaskAdaptorBuildsMAITokenRequestFromVolcengineVideoFields(t *testing.T)
 			{"type":"video_url","role":"reference_video","video_url":{"url":"https://example.com/action.mp4"}},
 			{"type":"audio_url","role":"reference_audio","audio_url":{"url":"https://example.com/music.mp3"}}
 		],
-		"generate_audio":false,
-		"seed":-1
+		"generate_audio":false
 	}`)
 	defer common.CleanupBodyStorage(c)
 	adaptor := &TaskAdaptor{}
@@ -59,8 +58,6 @@ func TestTaskAdaptorBuildsMAITokenRequestFromVolcengineVideoFields(t *testing.T)
 	assert.Equal(t, "720p", request.Resolution)
 	require.NotNil(t, request.GenerateAudio)
 	assert.False(t, *request.GenerateAudio)
-	require.NotNil(t, request.Seed)
-	assert.Equal(t, -1, *request.Seed)
 	require.Len(t, request.Content, 4)
 	assert.Equal(t, "text", request.Content[0].Type)
 	assert.Equal(t, "reference_image", request.Content[1].Role)
