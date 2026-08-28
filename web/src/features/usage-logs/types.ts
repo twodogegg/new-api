@@ -449,7 +449,8 @@ export interface ImageLog {
   quota: number
   use_time: number
   created_at: number
-  images: string
+  image_count: number
+  reference_image_count: number
 }
 
 // ============================================================================

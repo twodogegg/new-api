@@ -281,6 +281,7 @@ func SetApiRouter(router *gin.Engine) {
 		imageLogRoute.GET("/", middleware.AdminAuth(), controller.GetAllImageLogs)
 		imageLogRoute.GET("/self", middleware.UserAuth(), controller.GetUserImageLogs)
 		imageLogRoute.GET("/:id", middleware.UserAuth(), controller.GetImageLogDetail)
+		imageLogRoute.GET("/:id/images/:kind/:index", middleware.UserAuth(), controller.GetImageLogImage)
 
 		systemTaskRoute := apiRouter.Group("/system-task")
 		systemTaskRoute.Use(middleware.RootAuth())

@@ -35,8 +35,8 @@ interface ImageLog {
   quota: number
   use_time: number
   created_at: number
-  images: string
-  reference_images?: string
+  image_count: number
+  reference_image_count: number
 }
 
 interface ImageLogDetail extends ImageLog {
@@ -65,15 +65,11 @@ function getDefaultTimeRange(): { start: Date; end: Date } {
   return { start, end: new Date(now.getTime() + 3600 * 1000) }
 }
 
-function parseImages(value: string): string[] {
-  try {
-    const images: unknown = JSON.parse(value)
-    return Array.isArray(images)
-      ? images.filter((image): image is string => typeof image === 'string')
-      : []
-  } catch {
-    return []
-  }
+// Images are never shipped inside the log JSON (it may carry megabytes of
+// base64); they are fetched per-image from the backend, which decodes stored
+// data URLs or redirects to stored http(s) URLs.
+function getImageLogImageUrl(id: number, kind: 'output' | 'reference', index: number): string {
+  return `/api/image-logs/${id}/images/${kind}/${index}`
 }
 
 function JsonPanel(props: { value: string }) {
@@ -177,11 +173,11 @@ export function ImageLogs() {
     <LogsFilterToolbar primaryFilters={basicFilters} advancedFilters={advancedFilters} mobilePinnedFilters={dateRangeFilter} mobileFilters={<>{basicFilters}{advancedFilters}</>} mobileFilterCount={additionalCount} hasActiveFilters={additionalCount > 0} hasAdvancedActiveFilters={additionalCount > 0} advancedFilterCount={additionalCount} onSearch={handleSearch} searchLoading={fetchingLogs > 0} onReset={handleReset} />
     <div className='min-h-0 flex-1 overflow-auto rounded-md border'>
       <table className='w-full text-left text-sm'><thead className='bg-muted/50 text-muted-foreground sticky top-0 text-xs'><tr><th className='p-3'>{t('Time')}</th>{isAdminView && <th className='p-3'>{t('User')}</th>}<th className='p-3'>{t('Model')}</th><th className='p-3'>{t('Operation')}</th><th className='p-3'>{t('Prompt')}</th><th className='p-3'>{t('Images')}</th><th className='p-3'>{t('Quota')}</th><th className='p-3'>{t('Details')}</th></tr></thead><tbody>
-        {logs.map((log) => { const images = parseImages(log.images); return <tr key={log.id} className='border-t'><td className='p-3 font-mono text-xs'>{formatTimestampToDate(log.created_at, 'seconds')}</td>{isAdminView && <td className='p-3'>{log.username || '-'}</td>}<td className='p-3 font-mono text-xs'>{log.model_name}</td><td className='p-3'>{t(log.operation === 'edit' ? 'Edit' : 'Generation')}</td><td className='max-w-xs truncate p-3' title={log.prompt}>{log.prompt}</td><td className='p-3'>{images[0] ? <img src={images[0]} alt={t('Generated image')} className='size-10 rounded object-cover' loading='lazy' /> : '-'}</td><td className='p-3'>{formatLogQuota(log.quota)}</td><td className='p-3'><Button variant='ghost' size='icon-sm' aria-label={t('View details')} onClick={() => setSelected(log as ImageLogDetail)}><Eye /></Button></td></tr> })}
+        {logs.map((log) => <tr key={log.id} className='border-t'><td className='p-3 font-mono text-xs'>{formatTimestampToDate(log.created_at, 'seconds')}</td>{isAdminView && <td className='p-3'>{log.username || '-'}</td>}<td className='p-3 font-mono text-xs'>{log.model_name}</td><td className='p-3'>{t(log.operation === 'edit' ? 'Edit' : 'Generation')}</td><td className='max-w-xs truncate p-3' title={log.prompt}>{log.prompt}</td><td className='p-3'>{log.image_count > 0 ? <img src={getImageLogImageUrl(log.id, 'output', 0)} alt={t('Generated image')} className='size-10 rounded object-cover' loading='lazy' decoding='async' /> : '-'}</td><td className='p-3'>{formatLogQuota(log.quota)}</td><td className='p-3'><Button variant='ghost' size='icon-sm' aria-label={t('View details')} onClick={() => setSelected(log as ImageLogDetail)}><Eye /></Button></td></tr>)}
         {!query.isLoading && logs.length === 0 && <tr><td colSpan={isAdminView ? 8 : 7} className='text-muted-foreground p-8 text-center'>{t('No image logs found')}</td></tr>}
       </tbody></table>
     </div>
     <div className='flex items-center justify-end gap-2 text-sm'><span className='text-muted-foreground'>{page} / {totalPages}</span><Button variant='outline' size='icon-sm' disabled={page <= 1} aria-label={t('Previous page')} onClick={() => setPage((current) => current - 1)}><ChevronLeft /></Button><Button variant='outline' size='icon-sm' disabled={page >= totalPages} aria-label={t('Next page')} onClick={() => setPage((current) => current + 1)}><ChevronRight /></Button></div>
-    <Dialog open={selected !== null} onOpenChange={(open) => !open && setSelected(null)} title={t('Image log details')} contentClassName='sm:max-w-4xl' bodyClassName='min-h-0 flex-1'><ScrollArea className='max-h-[70vh] pr-3'>{detail && <div className='space-y-5'><div className='grid gap-2 text-sm sm:grid-cols-2'><div><b>{t('Request ID')}:</b> {detail.request_id || '-'}</div><div><b>{t('Upstream request ID')}:</b> {detail.upstream_request_id || '-'}</div></div>{parseImages(detail.reference_images || '').length > 0 && <section><h3 className='mb-2 font-medium'>{t('Reference images')}</h3><div className='grid grid-cols-2 gap-3 sm:grid-cols-3'>{parseImages(detail.reference_images || '').map((url) => <a key={url} href={url} target='_blank' rel='noreferrer'><img src={url} alt={t('Reference image')} className='aspect-square w-full rounded border object-cover' loading='lazy' /></a>)}</div></section>}<section><h3 className='mb-2 font-medium'>{t('Generated images')}</h3><div className='grid grid-cols-2 gap-3 sm:grid-cols-3'>{parseImages(detail.images).map((url) => <a key={url} href={url} target='_blank' rel='noreferrer'><img src={url} alt={t('Generated image')} className='aspect-square w-full rounded border object-cover' loading='lazy' /></a>)}</div></section><section><h3 className='mb-2 font-medium'>{t('Request parameters')}</h3><div className='bg-muted rounded-md p-3'><JsonPanel value={detail.request_body} /></div></section><section><h3 className='mb-2 font-medium'>{t('Upstream response')}</h3><div className='bg-muted rounded-md p-3'><JsonPanel value={detail.response_body} /></div></section></div>}</ScrollArea></Dialog>
+    <Dialog open={selected !== null} onOpenChange={(open) => !open && setSelected(null)} title={t('Image log details')} contentClassName='sm:max-w-4xl' bodyClassName='min-h-0 flex-1'><ScrollArea className='max-h-[70vh] pr-3'>{detail && <div className='space-y-5'><div className='grid gap-2 text-sm sm:grid-cols-2'><div><b>{t('Request ID')}:</b> {detail.request_id || '-'}</div><div><b>{t('Upstream request ID')}:</b> {detail.upstream_request_id || '-'}</div></div>{detail.reference_image_count > 0 && <section><h3 className='mb-2 font-medium'>{t('Reference images')}</h3><div className='grid grid-cols-2 gap-3 sm:grid-cols-3'>{Array.from({ length: detail.reference_image_count }, (_, index) => <a key={index} href={getImageLogImageUrl(detail.id, 'reference', index)} target='_blank' rel='noreferrer'><img src={getImageLogImageUrl(detail.id, 'reference', index)} alt={t('Reference image')} className='aspect-square w-full rounded border object-cover' loading='lazy' decoding='async' /></a>)}</div></section>}{detail.image_count > 0 && <section><h3 className='mb-2 font-medium'>{t('Generated images')}</h3><div className='grid grid-cols-2 gap-3 sm:grid-cols-3'>{Array.from({ length: detail.image_count }, (_, index) => <a key={index} href={getImageLogImageUrl(detail.id, 'output', index)} target='_blank' rel='noreferrer'><img src={getImageLogImageUrl(detail.id, 'output', index)} alt={t('Generated image')} className='aspect-square w-full rounded border object-cover' loading='lazy' decoding='async' /></a>)}</div></section>}<section><h3 className='mb-2 font-medium'>{t('Request parameters')}</h3><div className='bg-muted rounded-md p-3'><JsonPanel value={detail.request_body} /></div></section><section><h3 className='mb-2 font-medium'>{t('Upstream response')}</h3><div className='bg-muted rounded-md p-3'><JsonPanel value={detail.response_body} /></div></section></div>}</ScrollArea></Dialog>
   </div>
 }

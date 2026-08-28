@@ -1,6 +1,7 @@
 package model
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
@@ -26,11 +27,40 @@ type ImageLog struct {
 	ResponseBody      string `json:"response_body" gorm:"type:text"`
 	Images            string `json:"images" gorm:"type:text"`
 	ReferenceImages   string `json:"reference_images" gorm:"type:text"`
-	Status            string `json:"status" gorm:"type:varchar(16);index"`
-	ErrorMessage      string `json:"error_message" gorm:"type:text"`
-	Quota             int    `json:"quota"`
-	UseTime           int    `json:"use_time"`
-	CreatedAt         int64  `json:"created_at" gorm:"bigint;index:idx_image_logs_user_created,priority:2;index"`
+	// Denormalized entry counts of Images / ReferenceImages, written at record
+	// time so list queries never need to read the base64 payload columns.
+	ImageCount          int    `json:"image_count"`
+	ReferenceImageCount int    `json:"reference_image_count"`
+	Status              string `json:"status" gorm:"type:varchar(16);index"`
+	ErrorMessage        string `json:"error_message" gorm:"type:text"`
+	Quota               int    `json:"quota"`
+	UseTime             int    `json:"use_time"`
+	CreatedAt           int64  `json:"created_at" gorm:"bigint;index:idx_image_logs_user_created,priority:2;index"`
+}
+
+// ImageLogListItem is the lightweight projection returned by the image log
+// list endpoint. Payload columns (request/response bodies, base64 image
+// lists) are excluded so listing a page never transfers image data; images
+// are rendered through the per-image endpoint using ImageCount.
+type ImageLogListItem struct {
+	ID                  int    `json:"id"`
+	UserId              int    `json:"user_id"`
+	TokenId             int    `json:"token_id"`
+	ChannelId           int    `json:"channel_id"`
+	Username            string `json:"username"`
+	TokenName           string `json:"token_name"`
+	ModelName           string `json:"model_name"`
+	Operation           string `json:"operation"`
+	Prompt              string `json:"prompt"`
+	RequestId           string `json:"request_id"`
+	UpstreamRequestId   string `json:"upstream_request_id"`
+	Status              string `json:"status"`
+	ErrorMessage        string `json:"error_message"`
+	Quota               int    `json:"quota"`
+	UseTime             int    `json:"use_time"`
+	ImageCount          int    `json:"image_count"`
+	ReferenceImageCount int    `json:"reference_image_count"`
+	CreatedAt           int64  `json:"created_at"`
 }
 
 type ImageLogQueryParams struct {
@@ -45,7 +75,7 @@ type ImageLogQueryParams struct {
 	EndTimestamp      int64
 }
 
-func GetImageLogs(userID *int, startIdx, num int, params ImageLogQueryParams) ([]*ImageLog, int64, error) {
+func GetImageLogs(userID *int, startIdx, num int, params ImageLogQueryParams) ([]*ImageLogListItem, int64, error) {
 	query := DB.Model(&ImageLog{})
 	if userID != nil {
 		query = query.Where("user_id = ?", *userID)
@@ -82,7 +112,7 @@ func GetImageLogs(userID *int, startIdx, num int, params ImageLogQueryParams) ([
 	if err := query.Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
-	var logs []*ImageLog
+	var logs []*ImageLogListItem
 	if err := query.Order("created_at desc, id desc").Limit(num).Offset(startIdx).Find(&logs).Error; err != nil {
 		return nil, 0, err
 	}
@@ -102,6 +132,30 @@ func GetImageLog(userID *int, id int) (*ImageLog, bool, error) {
 	return log, true, nil
 }
 
+// GetImageLogImage returns the index-th entry of the stored image list for a
+// log. kind is either "output" (Images column) or "reference"
+// (ReferenceImages column); the entry is a data URL or an http(s) URL. Only
+// the requested payload column is read so serving one image never loads the
+// whole row.
+func GetImageLogImage(userID *int, id int, kind string, index int) (string, bool, error) {
+	column := "images"
+	if kind == "reference" {
+		column = "reference_images"
+	}
+	query := DB.Model(&ImageLog{}).Where("id = ?", id)
+	if userID != nil {
+		query = query.Where("user_id = ?", *userID)
+	}
+	var values []string
+	if err := query.Limit(1).Pluck(column, &values).Error; err != nil {
+		return "", false, err
+	}
+	if len(values) == 0 || index < 0 || index >= len(values) {
+		return "", false, nil
+	}
+	return values[0], true, nil
+}
+
 func RecordImageLog(log *ImageLog) error {
 	if log == nil {
 		return nil
@@ -111,4 +165,40 @@ func RecordImageLog(log *ImageLog) error {
 		log.CreatedAt = common.GetTimestamp()
 	}
 	return DB.Create(log).Error
+}
+
+// BackfillImageLogImageCounts computes the denormalized image entry counts for
+// rows written before those columns existed. Rows recorded by current code
+// always carry counts >= 0, so the scan only matches legacy rows whose payload
+// columns still hold data.
+func BackfillImageLogImageCounts() error {
+	var ids []int
+	if err := DB.Model(&ImageLog{}).
+		Where("(image_count IS NULL OR image_count < 1) AND (reference_image_count IS NULL OR reference_image_count < 1)").
+		Where("(images IS NOT NULL AND images <> '' AND images <> '[]') OR (reference_images IS NOT NULL AND reference_images <> '' AND reference_images <> '[]')").
+		Pluck("id", &ids).Error; err != nil {
+		return err
+	}
+	for _, id := range ids {
+		var row ImageLog
+		if err := DB.Select("id", "images", "reference_images").Where("id = ?", id).First(&row).Error; err != nil {
+			continue
+		}
+		var outputs, references []string
+		_ = common.Unmarshal([]byte(row.Images), &outputs)
+		_ = common.Unmarshal([]byte(row.ReferenceImages), &references)
+		if len(outputs) == 0 && len(references) == 0 {
+			continue
+		}
+		if err := DB.Model(&ImageLog{}).Where("id = ?", id).Updates(map[string]any{
+			"image_count":           len(outputs),
+			"reference_image_count": len(references),
+		}).Error; err != nil {
+			return err
+		}
+	}
+	if len(ids) > 0 {
+		common.SysLog(fmt.Sprintf("backfilled image counts for %d image log rows", len(ids)))
+	}
+	return nil
 }

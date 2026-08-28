@@ -298,6 +298,9 @@ func migrateDB() error {
 	if err != nil {
 		return err
 	}
+	if err := BackfillImageLogImageCounts(); err != nil {
+		common.SysError("failed to backfill image log image counts: " + err.Error())
+	}
 	if err := InitializeUserAuthVersions(); err != nil {
 		return err
 	}
