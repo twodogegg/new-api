@@ -146,14 +146,22 @@ func GetImageLogImage(userID *int, id int, kind string, index int) (string, bool
 	if userID != nil {
 		query = query.Where("user_id = ?", *userID)
 	}
-	var values []string
-	if err := query.Limit(1).Pluck(column, &values).Error; err != nil {
+	var stored []string
+	if err := query.Limit(1).Pluck(column, &stored).Error; err != nil {
 		return "", false, err
 	}
-	if len(values) == 0 || index < 0 || index >= len(values) {
+	if len(stored) == 0 {
 		return "", false, nil
 	}
-	return values[0], true, nil
+	// The column holds a JSON array of image URLs; pluck returned it raw.
+	var entries []string
+	if err := common.Unmarshal([]byte(stored[0]), &entries); err != nil {
+		return "", false, nil
+	}
+	if index < 0 || index >= len(entries) {
+		return "", false, nil
+	}
+	return entries[index], true, nil
 }
 
 func RecordImageLog(log *ImageLog) error {
