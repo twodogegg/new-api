@@ -34,7 +34,7 @@ GET  /api/v3/files/{file_id}     # NoToken 路径兼容
 标准上传示例：
 
 ```bash
-curl -X POST "https://api.darl.cn/v1/files" \
+curl -X POST "http://192.168.0.8:3000/v1/files" \
   -H "Authorization: Bearer $DARL_API_KEY" \
   -F "file=@./person.png" \
   -F "purpose=vision"
@@ -149,7 +149,7 @@ queued -> processing -> succeeded
   "id": "task_xxxxxxxxx",
   "status": "succeeded",
   "content": {
-    "video_url": "https://api.darl.cn/v1/videos/task_xxxxxxxxx/content"
+    "video_url": "http://192.168.0.8:3000/v1/videos/task_xxxxxxxxx/content"
   }
 }
 ```

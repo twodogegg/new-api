@@ -84,6 +84,6 @@ bash .grok/skills/deploy-darl/scripts/deploy.sh --skip-health
 | `docker save` digest 报错 | 确认构建带了 `--provenance=false --sbom=false` |
 | postgres/redis 镜像丢失 | 见 `references/deploy-doc.md` 第 6 节平台 digest 导入方式 |
 
-## 与线上 api.darl.cn 的关系
+## 与线上 192.168.0.8:3000 的关系
 
-这是 NUC 上的**另一套**实例，数据不互通。不要把本次部署说成更新了 `api.darl.cn`。
+这是 NUC 上的**另一套**实例，数据不互通。不要把本次部署说成更新了 `192.168.0.8:3000`。

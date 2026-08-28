@@ -5,7 +5,7 @@
 ## 接口与鉴权
 
 ```text
-POST https://api.darl.cn/v1/images/generations
+POST http://192.168.0.8:3000/v1/images/generations
 Authorization: Bearer <DARL_API_KEY>
 Content-Type: application/json
 ```

@@ -96,7 +96,7 @@ curl -sS http://192.168.0.8:3000/api/status
 2. 走安装向导，创建 root 管理员
 3. 登录后台后按需加渠道、分组、模型倍率
 
-当前是全新库，没有从 `api.darl.cn` 或本机 `one-api.db` 迁移数据。
+当前是全新库，没有从 `192.168.0.8:3000` 或本机 `one-api.db` 迁移数据。
 
 ## 6. 更新到新的 darl 分支代码
 
@@ -191,7 +191,7 @@ ssh darl 'cd /home/darl/services/new-api && docker compose down -v'
 
 ## 9. 和现有线上 NewAPI 的关系
 
-`api.darl.cn` 仍是原来的后台，这次是 **NUC 上的一套新实例**，数据不互通。
+`192.168.0.8:3000` 仍是原来的后台，这次是 **NUC 上的一套新实例**，数据不互通。
 
 如果以后要把局域网实例接到域名 / HTTPS，需要至少：
 

@@ -113,7 +113,7 @@ New API 在 H3 渠道内会转换为本地服务的原生接口：
   "id": "task_xxxxxxxxx",
   "status": "succeeded",
   "content": {
-    "video_url": "https://api.darl.cn/v1/videos/task_xxxxxxxxx/content"
+    "video_url": "http://192.168.0.8:3000/v1/videos/task_xxxxxxxxx/content"
   }
 }
 ```

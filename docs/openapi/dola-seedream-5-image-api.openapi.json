@@ -16,7 +16,7 @@
   ],
   "servers": [
     {
-      "url": "https://api.darl.cn",
+      "url": "http://192.168.0.8:3000",
       "description": "Darl 正式环境"
     }
   ],
