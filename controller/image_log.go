@@ -1,14 +1,19 @@
 package controller
 
 import (
+	"context"
 	"encoding/base64"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/service"
 
 	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
@@ -76,9 +81,12 @@ func GetImageLogImage(c *gin.Context) {
 		return
 	}
 	// Log payloads are immutable, so the browser can cache the resolved image.
+	// Every response is raw image bytes: stored data URLs are decoded locally
+	// and http(s) URLs are proxied server-side, because the dashboard session
+	// travels in an Authorization header that <img> tags cannot carry.
 	c.Header("Cache-Control", "private, max-age=86400")
 	if mediaType, payload, ok := parseImageDataUrl(source); ok {
-		data, err := base64.StdEncoding.DecodeString(payload)
+		data, err := decodeBase64ImagePayload(payload)
 		if err != nil {
 			c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "image data is corrupted"})
 			return
@@ -87,10 +95,57 @@ func GetImageLogImage(c *gin.Context) {
 		return
 	}
 	if strings.HasPrefix(source, "http://") || strings.HasPrefix(source, "https://") {
-		c.Redirect(http.StatusFound, source)
+		proxyStoredImageUrl(c, source)
 		return
 	}
 	c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "image not found"})
+}
+
+// imageProxyMaxBytes bounds how much of a proxied upstream image is forwarded;
+// log images are generation outputs, so anything beyond this is pathological.
+const imageProxyMaxBytes = 64 << 20
+
+// proxyStoredImageUrl streams an image from a stored upstream URL. The bytes
+// are fetched server-side so the browser only ever talks to this origin.
+func proxyStoredImageUrl(c *gin.Context, rawURL string) {
+	if err := service.ValidateSSRFProtectedFetchURL(rawURL); err != nil {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": fmt.Sprintf("image url blocked: %v", err)})
+		return
+	}
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 60*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"success": false, "message": "failed to build image request"})
+		return
+	}
+	resp, err := service.GetSSRFProtectedHTTPClient().Do(req)
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"success": false, "message": "failed to fetch image"})
+		return
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		c.JSON(http.StatusBadGateway, gin.H{"success": false, "message": fmt.Sprintf("upstream returned status %d", resp.StatusCode)})
+		return
+	}
+	if contentType := resp.Header.Get("Content-Type"); contentType != "" {
+		c.Header("Content-Type", contentType)
+	}
+	c.Status(http.StatusOK)
+	if _, err := io.Copy(c.Writer, io.LimitReader(resp.Body, imageProxyMaxBytes)); err != nil {
+		logger.LogError(c.Request.Context(), "failed to stream image log content: "+err.Error())
+	}
+}
+
+// decodeBase64ImagePayload decodes standard base64, tolerating the unpadded
+// variant some upstreams return inside b64_json fields.
+func decodeBase64ImagePayload(payload string) ([]byte, error) {
+	data, err := base64.StdEncoding.DecodeString(payload)
+	if err != nil {
+		return base64.RawStdEncoding.DecodeString(payload)
+	}
+	return data, nil
 }
 
 // parseImageDataUrl splits a stored "data:<media type>;base64,<payload>" URL.
