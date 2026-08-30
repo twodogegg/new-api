@@ -115,6 +115,8 @@
           "resolution": {"type": "string", "enum": ["384P", "480P", "768P"], "default": "384P", "description": "省略时 New API 按 H3 本地服务默认值 384P 提交"},
           "num_inference_steps": {"type": "integer", "minimum": 1, "maximum": 100, "description": "H3 本地扩展字段。turbo=true 时必须为 4–8；turbo=true 而未传本字段时 New API 会传 8"},
           "turbo": {"type": "boolean", "description": "H3 本地实验字段。仅纯文生或首尾帧模式可为 true；参考生视频不支持"},
+          "lora_preset": {"type": "string", "enum": ["none", "momo_face", "aftermidnight", "hearmeman_hmcumshot"], "default": "none", "description": "H3 LoRA 预设；momo_face 使用 momo_h3_face.safetensors"},
+          "lora_strength": {"type": "number", "minimum": 0, "maximum": 2, "description": "H3 LoRA 强度；省略时使用预设默认值，momo_face 默认 0.8"},
           "watermark": {"type": "boolean", "enum": [false], "default": false, "description": "只接受 false，并映射为 H3 上游 aigc_watermark=false"}
         }
       },

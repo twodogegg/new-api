@@ -21,6 +21,8 @@ type VideoRequest struct {
 	Ratio             *string       `json:"ratio,omitempty"`
 	NumInferenceSteps *int          `json:"num_inference_steps,omitempty"`
 	Turbo             *bool         `json:"turbo,omitempty"`
+	LoraPreset        string        `json:"lora_preset,omitempty"`
+	LoraStrength      *float64      `json:"lora_strength,omitempty"`
 	CallbackURL       *string       `json:"callback_url,omitempty"`
 	AIGCWatermark     *bool         `json:"aigc_watermark,omitempty"`
 }

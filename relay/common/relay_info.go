@@ -891,6 +891,8 @@ type TaskSubmitReq struct {
 	Watermark         *bool                  `json:"watermark,omitempty"`
 	NumInferenceSteps *int                   `json:"num_inference_steps,omitempty"`
 	Turbo             *bool                  `json:"turbo,omitempty"`
+	LoraPreset        string                 `json:"lora_preset,omitempty"`
+	LoraStrength      *float64               `json:"lora_strength,omitempty"`
 	Seed              *int                   `json:"seed,omitempty"`
 	GuidanceScale     *float64               `json:"guidance_scale,omitempty"`
 	Metadata          map[string]interface{} `json:"metadata,omitempty"`

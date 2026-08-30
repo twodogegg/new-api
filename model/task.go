@@ -126,6 +126,8 @@ type VideoRequestSnapshot struct {
 	Resolution    string                    `json:"resolution,omitempty"`
 	GenerateAudio *bool                     `json:"generate_audio,omitempty"`
 	Watermark     *bool                     `json:"watermark,omitempty"`
+	LoraPreset    string                    `json:"lora_preset,omitempty"`
+	LoraStrength  *float64                  `json:"lora_strength,omitempty"`
 	Seed          *int                      `json:"seed,omitempty"`
 	GuidanceScale *float64                  `json:"guidance_scale,omitempty"`
 	Content       []VideoRequestContentItem `json:"content,omitempty"`
@@ -155,6 +157,8 @@ func NewVideoRequestSnapshot(modelName string, request commonRelay.TaskSubmitReq
 		Resolution:    request.Resolution,
 		GenerateAudio: copyBool(request.GenerateAudio),
 		Watermark:     copyBool(request.Watermark),
+		LoraPreset:    request.LoraPreset,
+		LoraStrength:  copyFloat64(request.LoraStrength),
 		Seed:          copyInt(request.Seed),
 		GuidanceScale: copyFloat64(request.GuidanceScale),
 	}

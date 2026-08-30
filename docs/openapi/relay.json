@@ -485,7 +485,7 @@
       "post": {
         "summary": "创建视频 ",
         "deprecated": false,
-        "description": "统一视频生成接口。只接受火山式 application/json content 多模态格式，不支持 multipart 或其他顶层字段。不同上游的字段、状态和结果地址由渠道适配器转换。MiniMax H3 可省略 resolution（默认 384P），并支持 num_inference_steps 与 turbo；具体约束见 MiniMax H3 独立文档。\n",
+        "description": "统一视频生成接口。只接受火山式 application/json content 多模态格式，不支持 multipart 或其他顶层字段。不同上游的字段、状态和结果地址由渠道适配器转换。MiniMax H3 可省略 resolution（默认 384P），并支持 num_inference_steps、turbo、lora_preset 与 lora_strength；具体约束见 MiniMax H3 独立文档。\n",
         "operationId": "createVideo",
         "tags": [
           "视频生成/统一格式"
@@ -4354,6 +4354,18 @@
           "turbo": {
             "type": "boolean",
             "description": "仅 MiniMax H3 支持。仅纯文生或首尾帧模式可为 true，参考生视频不支持"
+          },
+          "lora_preset": {
+            "type": "string",
+            "enum": ["none", "momo_face", "aftermidnight", "hearmeman_hmcumshot"],
+            "default": "none",
+            "description": "仅 MiniMax H3 支持的 LoRA 预设；momo_face 使用 momo_h3_face.safetensors"
+          },
+          "lora_strength": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 2,
+            "description": "仅 MiniMax H3 支持的 LoRA 强度；省略时使用预设默认值，momo_face 默认 0.8"
           },
           "content": {
             "type": "array",

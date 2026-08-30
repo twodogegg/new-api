@@ -326,12 +326,14 @@ func ValidateVolcengineVideoRequest(c *gin.Context, info *RelayInfo) *dto.TaskEr
 		"guidance_scale":      true,
 		"num_inference_steps": true,
 		"turbo":               true,
+		"lora_preset":         true,
+		"lora_strength":       true,
 	}
 	for field := range fields {
 		if !allowedFields[field] {
 			return createTaskError(fmt.Errorf("field %q is not supported by the unified video format", field), "unsupported_parameter", http.StatusBadRequest, true)
 		}
-		if (field == "num_inference_steps" || field == "turbo") && info.UpstreamModelName != constant.MiniMaxH3ModelName {
+		if (field == "num_inference_steps" || field == "turbo" || field == "lora_preset" || field == "lora_strength") && info.UpstreamModelName != constant.MiniMaxH3ModelName {
 			return createTaskError(fmt.Errorf("field %q is only supported by MiniMax-H3", field), "unsupported_parameter", http.StatusBadRequest, true)
 		}
 	}

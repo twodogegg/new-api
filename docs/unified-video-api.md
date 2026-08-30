@@ -109,7 +109,7 @@ NoToken 兼容上传只需传递 `file`，上传和查询响应均不包含 `pur
 | `num_inference_steps` | integer | 否 | 仅 MiniMax H3 支持，范围 `1`–`100` |
 | `turbo` | boolean | 否 | 仅 MiniMax H3 支持，需同时遵守 H3 的模式与步数限制 |
 
-除上表外，`POST /v1/videos` 不接受其他顶层字段，会返回 `400 unsupported_parameter`。例如：`prompt`、`seconds`、`size`、`aspect_ratio`、`input_reference`、`seed`、`reference_images`、`reference_videos`、`reference_audios`、`first_frame_url` 和 `last_frame_url`。
+除上表外，`POST /v1/videos` 不接受其他顶层字段，会返回 `400 unsupported_parameter`。MiniMax H3 另支持其专用字段 `num_inference_steps`、`turbo`、`lora_preset` 和 `lora_strength`；这些字段发送到其他渠道仍会被拒绝。例如：`prompt`、`seconds`、`size`、`aspect_ratio`、`input_reference`、`seed`、`reference_images`、`reference_videos`、`reference_audios`、`first_frame_url` 和 `last_frame_url`。
 
 ### content 元素
 

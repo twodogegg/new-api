@@ -53,9 +53,11 @@ New API 在 H3 渠道内会转换为本地服务的原生接口：
   "duration": 5,
   "ratio": "adaptive",
   "resolution": "480P",
-  "num_inference_steps": 6,
-  "turbo": true,
-  "watermark": false
+    "num_inference_steps": 6,
+    "turbo": true,
+    "lora_preset": "momo_face",
+    "lora_strength": 0.8,
+    "watermark": false
 }
 ```
 
@@ -68,9 +70,15 @@ New API 在 H3 渠道内会转换为本地服务的原生接口：
 | `resolution` | 否 | `384P`、`480P` 或 `768P`；省略时为 `384P` |
 | `num_inference_steps` | 否 | 仅 H3 支持，整数 `1`–`100`，会原样转为本地 H3 参数 |
 | `turbo` | 否 | 仅 H3 支持。仅文本或首尾帧模式可设为 `true`；此时步数必须为 `4`–`8`，未传步数时 New API 会传 `8` |
+| `lora_preset` | 否 | 仅 H3 支持。可选 `none`、`momo_face`、`aftermidnight`、`hearmeman_hmcumshot`；省略或 `none` 表示不加载 LoRA |
+| `lora_strength` | 否 | 仅 H3 支持，范围 `0`–`2`。省略时使用对应 LoRA 的默认强度；当前 `momo_face` 默认值为 `0.8` |
 | `watermark` | 否 | 仅接受 `false`，会转换为 H3 上游 `aigc_watermark: false`；传 `true` 返回 `400 unsupported_parameter` |
 
 不支持 `generate_audio`、`seed`、`guidance_scale`、`negative_prompt`、`cfg_scale`，显式传入会返回 `400 unsupported_parameter`。`callback_url` 也不属于 New API 的公开视频格式，不能传入。
+
+### 人物 LoRA
+
+使用 `momo_face` 时，LoRA 文件必须已经放在 H3 服务的 ComfyUI LoRA 目录中，并且文件名为 `momo_h3_face.safetensors`。建议先从 `0.5`、`0.7`、`0.8`、`1.0` 逐级测试；提示词中同时加入触发词 `sylvface01`。LoRA 参数只对 MiniMax-H3 渠道生效，其他统一视频渠道会返回 `unsupported_parameter`。
 
 ## 素材组合
 

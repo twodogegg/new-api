@@ -143,6 +143,32 @@ func TestValidateVolcengineVideoRequestAcceptsCanonicalContent(t *testing.T) {
 	assert.Equal(t, constant.TaskActionGenerate, info.Action)
 }
 
+func TestValidateVolcengineVideoRequestAcceptsH3LoraFields(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	request := httptest.NewRequest(http.MethodPost, "/v1/videos", strings.NewReader(`{
+		"model":"MiniMax-H3",
+		"content":[{"type":"text","text":"a realistic portrait"}],
+		"duration":5,
+		"ratio":"16:9",
+		"lora_preset":"momo_face",
+		"lora_strength":0.8
+	}`))
+	request.Header.Set("Content-Type", "application/json")
+	context, _ := gin.CreateTestContext(httptest.NewRecorder())
+	context.Request = request
+	defer rootcommon.CleanupBodyStorage(context)
+
+	info := &RelayInfo{TaskRelayInfo: &TaskRelayInfo{}, ChannelMeta: &ChannelMeta{UpstreamModelName: constant.MiniMaxH3ModelName}}
+	taskErr := ValidateVolcengineVideoRequest(context, info)
+
+	require.Nil(t, taskErr)
+	storedReq, err := GetTaskRequest(context)
+	require.NoError(t, err)
+	assert.Equal(t, "momo_face", storedReq.LoraPreset)
+	require.NotNil(t, storedReq.LoraStrength)
+	assert.InDelta(t, 0.8, *storedReq.LoraStrength, 0.000001)
+}
+
 func TestValidateVolcengineVideoRequestRejectsNonCanonicalFields(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	request := httptest.NewRequest(http.MethodPost, "/v1/videos", strings.NewReader(`{

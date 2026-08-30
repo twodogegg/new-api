@@ -198,7 +198,9 @@ func TestTaskAdaptorBuildsMiniMaxH3CreateRequest(t *testing.T) {
 		"ratio":"adaptive",
 		"watermark":false,
 		"num_inference_steps":6,
-		"turbo":true
+		"turbo":true,
+		"lora_preset":"momo_face",
+		"lora_strength":0.8
 	}`
 	c, info := newVideoContext(body)
 
@@ -218,6 +220,9 @@ func TestTaskAdaptorBuildsMiniMaxH3CreateRequest(t *testing.T) {
 	require.NoError(t, common.Unmarshal(data, &got))
 	require.Equal(t, ModelName, got.Model)
 	require.Equal(t, "480P", got.Resolution)
+	require.Equal(t, "momo_face", got.LoraPreset)
+	require.NotNil(t, got.LoraStrength)
+	require.InDelta(t, 0.8, *got.LoraStrength, 0.000001)
 	require.Equal(t, 5, got.Duration)
 	require.NotNil(t, got.Ratio)
 	require.Equal(t, "adaptive", *got.Ratio)

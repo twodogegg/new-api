@@ -64,6 +64,12 @@ func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycom
 	if req.GenerateAudio != nil || req.Seed != nil || req.GuidanceScale != nil {
 		return service.TaskErrorWrapperLocal(fmt.Errorf("MiniMax H3 does not support generate_audio, seed, or guidance_scale"), "unsupported_parameter", http.StatusBadRequest)
 	}
+	if req.LoraStrength != nil && (*req.LoraStrength < 0 || *req.LoraStrength > 2) {
+		return service.TaskErrorWrapperLocal(fmt.Errorf("lora_strength must be between 0 and 2"), "invalid_lora_strength", http.StatusBadRequest)
+	}
+	if req.LoraPreset != "" && req.LoraPreset != "none" && req.LoraPreset != "momo_face" && req.LoraPreset != "aftermidnight" && req.LoraPreset != "hearmeman_hmcumshot" {
+		return service.TaskErrorWrapperLocal(fmt.Errorf("unsupported lora_preset %q", req.LoraPreset), "invalid_lora_preset", http.StatusBadRequest)
+	}
 	if req.Resolution == "" {
 		req.Resolution = defaultResolution
 	}
@@ -126,6 +132,8 @@ func buildVideoRequest(req relaycommon.TaskSubmitReq, modelName string) VideoReq
 		Ratio:             &ratio,
 		NumInferenceSteps: steps,
 		Turbo:             req.Turbo,
+		LoraPreset:        req.LoraPreset,
+		LoraStrength:      req.LoraStrength,
 		AIGCWatermark:     &watermark,
 	}
 }
