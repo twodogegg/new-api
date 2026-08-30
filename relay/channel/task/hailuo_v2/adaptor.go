@@ -354,11 +354,14 @@ func (a *TaskAdaptor) ParseTaskResult(respBody []byte) (*relaycommon.TaskInfo, e
 	case "queued":
 		result.Status = model.TaskStatusQueued
 		result.Progress = taskcommon.ProgressQueued
+		if response.Task.Progress != nil && response.Task.Progress.Percent != nil && *response.Task.Progress.Percent >= 0 && *response.Task.Progress.Percent < 100 {
+			result.Progress = fmt.Sprintf("%d%%", *response.Task.Progress.Percent)
+		}
 	case "processing", "running", "initializing", "sampling", "decoding":
 		result.Status = model.TaskStatusInProgress
 		result.Progress = taskcommon.ProgressInProgress
-		if response.Task.Progress != nil && response.Task.Progress.Percent > 0 && response.Task.Progress.Percent < 100 {
-			result.Progress = fmt.Sprintf("%d%%", response.Task.Progress.Percent)
+		if response.Task.Progress != nil && response.Task.Progress.Percent != nil && *response.Task.Progress.Percent >= 0 && *response.Task.Progress.Percent < 100 {
+			result.Progress = fmt.Sprintf("%d%%", *response.Task.Progress.Percent)
 		}
 	case "succeeded":
 		result.Status = model.TaskStatusSuccess

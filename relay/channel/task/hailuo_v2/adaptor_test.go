@@ -257,13 +257,35 @@ func TestTaskAdaptorDefaultsH3ResolutionAndTurboSteps(t *testing.T) {
 }
 
 func TestTaskAdaptorParsesH3ProcessingProgress(t *testing.T) {
+	tests := []struct {
+		name     string
+		progress string
+		expected string
+	}{
+		{name: "zero percent", progress: `"progress":{"stage":"initializing","percent":0},`, expected: "0%"},
+		{name: "positive percent", progress: `"progress":{"stage":"sampling","percent":57},`, expected: "57%"},
+		{name: "missing percent", progress: `"progress":{"stage":"initializing"},`, expected: "30%"},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			result, err := (&TaskAdaptor{}).ParseTaskResult([]byte(`{"task":{"id":"upstream-task","status":"processing",` + test.progress + `"duration":10}}`))
+
+			require.NoError(t, err)
+			require.Equal(t, string(model.TaskStatusInProgress), result.Status)
+			require.Equal(t, test.expected, result.Progress)
+		})
+	}
+}
+
+func TestTaskAdaptorParsesH3QueuedProgress(t *testing.T) {
 	result, err := (&TaskAdaptor{}).ParseTaskResult([]byte(`{
-		"task":{"id":"upstream-task","status":"processing","progress":{"stage":"sampling","percent":57}}
+		"task":{"id":"upstream-task","status":"queued","progress":{"stage":"queued","percent":0,"current_step":0,"total_steps":50}}
 	}`))
 
 	require.NoError(t, err)
-	require.Equal(t, string(model.TaskStatusInProgress), result.Status)
-	require.Equal(t, "57%", result.Progress)
+	require.Equal(t, string(model.TaskStatusQueued), result.Status)
+	require.Equal(t, "0%", result.Progress)
 }
 
 func TestTaskAdaptorRejectsInvalidMiniMaxH3Content(t *testing.T) {

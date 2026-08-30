@@ -54,7 +54,7 @@ type VideoTask struct {
 
 type VideoTaskProgress struct {
 	Stage   string `json:"stage,omitempty"`
-	Percent int    `json:"percent,omitempty"`
+	Percent *int   `json:"percent,omitempty"`
 }
 
 type VideoTaskContent struct {
