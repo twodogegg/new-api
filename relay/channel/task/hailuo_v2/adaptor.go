@@ -36,7 +36,7 @@ const (
 	defaultResolution        = "384P"
 	minInferenceSteps        = 1
 	maxInferenceSteps        = 100
-	turboDefaultSteps        = 8
+	turboDefaultSteps        = 4
 )
 
 type TaskAdaptor struct {
@@ -246,11 +246,8 @@ func validateVideoRequest(req *VideoRequest) (string, error) {
 		return "invalid_ratio", fmt.Errorf("first_frame and last_frame generation requires ratio adaptive")
 	}
 	if req.Turbo != nil && *req.Turbo {
-		if hasReference {
-			return "invalid_turbo", fmt.Errorf("turbo is only supported for text or first_frame/last_frame generation")
-		}
-		if req.NumInferenceSteps == nil || *req.NumInferenceSteps < 4 || *req.NumInferenceSteps > 8 {
-			return "invalid_turbo", fmt.Errorf("turbo requires num_inference_steps between 4 and 8")
+		if req.NumInferenceSteps == nil || *req.NumInferenceSteps != turboDefaultSteps {
+			return "invalid_turbo", fmt.Errorf("turbo requires num_inference_steps to be %d", turboDefaultSteps)
 		}
 	}
 	return "", nil

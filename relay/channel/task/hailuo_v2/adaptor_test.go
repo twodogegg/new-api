@@ -107,10 +107,12 @@ func TestTaskAdaptorReservesWorstCaseReferenceInputCost(t *testing.T) {
 
 func TestTaskAdaptorAcceptsDocumentedH3ReferenceLimits(t *testing.T) {
 	req := VideoRequest{
-		Model:      ModelName,
-		Resolution: "384P",
-		Duration:   5,
-		Ratio:      common.GetPointer("adaptive"),
+		Model:             ModelName,
+		Resolution:        "384P",
+		Duration:          5,
+		Ratio:             common.GetPointer("adaptive"),
+		NumInferenceSteps: common.GetPointer(4),
+		Turbo:             common.GetPointer(true),
 		Content: []ContentItem{{
 			Type: "text",
 			Text: common.GetPointer("prompt"),
@@ -197,7 +199,7 @@ func TestTaskAdaptorBuildsMiniMaxH3CreateRequest(t *testing.T) {
 		"duration":5,
 		"ratio":"adaptive",
 		"watermark":false,
-		"num_inference_steps":6,
+		"num_inference_steps":4,
 		"turbo":true,
 		"lora_preset":"momo_face",
 		"lora_strength":0.8
@@ -229,7 +231,7 @@ func TestTaskAdaptorBuildsMiniMaxH3CreateRequest(t *testing.T) {
 	require.NotNil(t, got.AIGCWatermark)
 	require.False(t, *got.AIGCWatermark)
 	require.NotNil(t, got.NumInferenceSteps)
-	require.Equal(t, 6, *got.NumInferenceSteps)
+	require.Equal(t, 4, *got.NumInferenceSteps)
 	require.NotNil(t, got.Turbo)
 	require.True(t, *got.Turbo)
 	require.Len(t, got.Content, 2)
@@ -256,7 +258,7 @@ func TestTaskAdaptorDefaultsH3ResolutionAndTurboSteps(t *testing.T) {
 	require.NoError(t, common.DecodeJson(requestBody, &got))
 	require.Equal(t, "384P", got.Resolution)
 	require.NotNil(t, got.NumInferenceSteps)
-	require.Equal(t, 8, *got.NumInferenceSteps)
+	require.Equal(t, 4, *got.NumInferenceSteps)
 	require.NotNil(t, got.Turbo)
 	require.True(t, *got.Turbo)
 }
@@ -367,12 +369,7 @@ func TestTaskAdaptorRejectsInvalidH3LocalExtensions(t *testing.T) {
 			code: "invalid_ratio",
 		},
 		{
-			name: "turbo does not support reference generation",
-			body: `{"model":"MiniMax-H3","content":[{"type":"text","text":"prompt"},{"type":"image_url","role":"reference_image","image_url":{"url":"https://example.com/reference.png"}}],"resolution":"384P","duration":5,"ratio":"adaptive","num_inference_steps":6,"turbo":true}`,
-			code: "invalid_turbo",
-		},
-		{
-			name: "turbo needs four to eight steps",
+			name: "turbo requires four steps",
 			body: `{"model":"MiniMax-H3","content":[{"type":"text","text":"prompt"}],"resolution":"384P","duration":5,"ratio":"16:9","num_inference_steps":9,"turbo":true}`,
 			code: "invalid_turbo",
 		},
