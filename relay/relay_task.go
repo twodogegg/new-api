@@ -95,6 +95,10 @@ func ResolveOriginTask(c *gin.Context, info *relaycommon.RelayInfo) *dto.TaskErr
 	if strings.Contains(path, "/v1/videos/") && strings.HasSuffix(path, "/remix") {
 		info.Action = constant.TaskActionRemix
 	}
+	if strings.Contains(path, "/v1/videos/") && strings.HasSuffix(path, "/second-sampling") {
+		info.Action = constant.TaskActionSecondSampling
+		info.OriginTaskID = c.Param("task_id")
+	}
 
 	// 提取 remix 任务的 video_id
 	if info.Action == constant.TaskActionRemix {
@@ -103,6 +107,47 @@ func ResolveOriginTask(c *gin.Context, info *relaycommon.RelayInfo) *dto.TaskErr
 			return service.TaskErrorWrapperLocal(fmt.Errorf("video_id is required"), "invalid_request", http.StatusBadRequest)
 		}
 		info.OriginTaskID = videoID
+	}
+	if info.Action == constant.TaskActionSecondSampling {
+		var req struct {
+			TargetResolution string  `json:"target_resolution"`
+			DITSteps         int     `json:"dit_steps"`
+			Scale            float64 `json:"scale"`
+			Redraw           string  `json:"redraw"`
+		}
+		body, err := io.ReadAll(c.Request.Body)
+		if err != nil {
+			return service.TaskErrorWrapperLocal(err, "invalid_request", http.StatusBadRequest)
+		}
+		c.Request.Body = io.NopCloser(bytes.NewReader(body))
+		if err := common.Unmarshal(body, &req); err != nil {
+			return service.TaskErrorWrapperLocal(err, "invalid_request", http.StatusBadRequest)
+		}
+		if req.TargetResolution == "" {
+			req.TargetResolution = "768P"
+		}
+		if req.DITSteps == 0 {
+			req.DITSteps = 4
+		}
+		if req.Scale == 0 {
+			req.Scale = 2
+		}
+		if req.Redraw == "" {
+			req.Redraw = "保真"
+		}
+		if req.TargetResolution != "480P" && req.TargetResolution != "768P" {
+			return service.TaskErrorWrapperLocal(errors.New("target_resolution must be 480P or 768P"), "invalid_target_resolution", http.StatusBadRequest)
+		}
+		if req.DITSteps < 1 || req.DITSteps > 8 || req.Scale < 1 || req.Scale > 4 {
+			return service.TaskErrorWrapperLocal(errors.New("dit_steps must be 1~8 and scale must be 1~4"), "invalid_second_sampling_parameters", http.StatusBadRequest)
+		}
+		c.Set("second_sampling_request", req)
+		// 供统一计费/任务快照读取；H3 适配器会使用上面的专用参数构建请求体。
+		c.Set("task_request", relaycommon.TaskSubmitReq{
+			Model: info.OriginModelName, Resolution: req.TargetResolution,
+			Duration: 4, Ratio: "adaptive",
+			Content: []relaycommon.VideoContentItem{{Type: "text", Text: "second sampling"}},
+		})
 	}
 
 	if info.OriginTaskID == "" {

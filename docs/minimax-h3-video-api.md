@@ -9,6 +9,7 @@ POST /v1/videos
 GET  /v1/videos/{id}
 DELETE /v1/videos/{id}
 GET  /v1/videos/{id}/content
+POST /v1/videos/{id}/second-sampling
 ```
 
 所有请求使用 `Authorization: Bearer <token>` 鉴权。创建任务仅接受 `application/json`。任务状态统一为 `queued`、`processing`、`succeeded` 和 `failed`；成功后从查询响应的 `content.video_url` 获取中转站下载地址。
@@ -21,6 +22,7 @@ New API 在 H3 渠道内会转换为本地服务的原生接口：
 | `GET /v1/videos/{id}` | `GET /v2/query/video_generation/{task_id}` |
 | `DELETE /v1/videos/{id}` | `DELETE /v2/video_generation/{task_id}` |
 | `GET /v1/videos/{id}/content` | `GET /v1/videos/{task_id}/content`，携带 H3 Bearer 鉴权 |
+| `POST /v1/videos/{id}/second-sampling` | `POST /v2/video_generation/{task_id}/second-sampling`，复用首遍 latent |
 
 `{id}` 始终是 New API 公开任务 ID；`{task_id}` 是内部保存的 H3 上游任务 ID，不会返回给调用方。
 

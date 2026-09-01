@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/gin-gonic/gin"
@@ -43,6 +44,15 @@ func TestTaskAdaptorCreatesUnifiedPublicTaskAndKeepsUpstreamIDPrivate(t *testing
 	require.Contains(t, recorder.Body.String(), `"id":"task_public"`)
 	require.Contains(t, recorder.Body.String(), `"status":"queued"`)
 	require.NotContains(t, recorder.Body.String(), upstreamID)
+}
+
+func TestTaskAdaptorBuildsSecondSamplingRequest(t *testing.T) {
+	adaptor := &TaskAdaptor{baseURL: "http://h3.example"}
+	info := &relaycommon.RelayInfo{TaskRelayInfo: &relaycommon.TaskRelayInfo{OriginTaskID: "first-task"}}
+	info.Action = constant.TaskActionSecondSampling
+	url, err := adaptor.BuildRequestURL(info)
+	require.NoError(t, err)
+	require.Equal(t, "http://h3.example/v2/video_generation/first-task/second-sampling", url)
 }
 
 func TestTaskAdaptorFetchesAndParsesSucceededTask(t *testing.T) {

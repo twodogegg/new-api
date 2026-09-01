@@ -51,6 +51,12 @@ func (a *TaskAdaptor) Init(info *relaycommon.RelayInfo) {
 }
 
 func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycommon.RelayInfo) *taskdto.TaskError {
+	if info.Action == constant.TaskActionSecondSampling {
+		if info.OriginTaskID == "" {
+			return service.TaskErrorWrapperLocal(fmt.Errorf("origin task is required"), "task_not_exist", http.StatusBadRequest)
+		}
+		return nil
+	}
 	if taskErr := relaycommon.ValidateVolcengineVideoRequest(c, info); taskErr != nil {
 		return taskErr
 	}
@@ -253,7 +259,12 @@ func validateVideoRequest(req *VideoRequest) (string, error) {
 	return "", nil
 }
 
-func (a *TaskAdaptor) BuildRequestURL(_ *relaycommon.RelayInfo) (string, error) {
+func (a *TaskAdaptor) BuildRequestURL(info *relaycommon.RelayInfo) (string, error) {
+	// 二采沿用首遍任务的 latent，必须调用同一任务的专用 endpoint。
+	// 由 relay info 注入 origin task id，普通生成仍走 /v2/video_generation。
+	if info.Action == constant.TaskActionSecondSampling && info.OriginTaskID != "" {
+		return a.baseURL + "/v2/video_generation/" + url.PathEscape(info.OriginTaskID) + "/second-sampling", nil
+	}
 	return a.baseURL + "/v2/video_generation", nil
 }
 
@@ -265,6 +276,17 @@ func (a *TaskAdaptor) BuildRequestHeader(_ *gin.Context, req *http.Request, _ *r
 }
 
 func (a *TaskAdaptor) BuildRequestBody(c *gin.Context, info *relaycommon.RelayInfo) (io.Reader, error) {
+	if info.Action == constant.TaskActionSecondSampling {
+		value, exists := c.Get("second_sampling_request")
+		if !exists {
+			return nil, fmt.Errorf("second sampling parameters are missing")
+		}
+		data, err := common.Marshal(value)
+		if err != nil {
+			return nil, err
+		}
+		return bytes.NewReader(data), nil
+	}
 	req, err := relaycommon.GetTaskRequest(c)
 	if err != nil {
 		return nil, err
