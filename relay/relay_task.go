@@ -162,6 +162,12 @@ func ResolveOriginTask(c *gin.Context, info *relaycommon.RelayInfo) *dto.TaskErr
 	if !exist || originTask == nil {
 		return service.TaskErrorWrapperLocal(errors.New("task_origin_not_exist"), "task_not_exist", http.StatusBadRequest)
 	}
+	// ResolveOriginTask runs before RelayTaskSubmit initializes channel metadata.
+	// The second-sampling path may need to bind the origin channel here, so make
+	// the embedded metadata safe before reading or assigning its fields.
+	if info.ChannelMeta == nil {
+		info.ChannelMeta = &relaycommon.ChannelMeta{}
+	}
 
 	// 从原始任务推导模型名称
 	if info.OriginModelName == "" {
