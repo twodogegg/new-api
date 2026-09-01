@@ -448,15 +448,17 @@ func GetByTaskId(userId int, taskId string) (*Task, bool, error) {
 	if taskId == "" {
 		return nil, false, nil
 	}
-	var task *Task
-	var err error
-	err = DB.Where("user_id = ? and task_id = ?", userId, taskId).
+	var task Task
+	err := DB.Where("user_id = ? and task_id = ?", userId, taskId).
 		First(&task).Error
 	exist, err := RecordExist(err)
 	if err != nil {
 		return nil, false, err
 	}
-	return task, exist, err
+	if !exist {
+		return nil, false, nil
+	}
+	return &task, true, nil
 }
 
 func GetTaskByPublicTaskID(taskID string) (*Task, bool, error) {
