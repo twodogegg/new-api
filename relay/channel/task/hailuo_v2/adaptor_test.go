@@ -55,6 +55,27 @@ func TestTaskAdaptorBuildsSecondSamplingRequest(t *testing.T) {
 	require.Equal(t, "http://h3.example/v2/video_generation/first-task/second-sampling", url)
 }
 
+func TestTaskAdaptorKeepsModelInSecondSamplingRequest(t *testing.T) {
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Set("second_sampling_request", map[string]any{
+		"target_resolution": "768P",
+		"dit_steps":         4,
+		"scale":             2.0,
+		"redraw":            "保真",
+	})
+	info := &relaycommon.RelayInfo{
+		ChannelMeta:     &relaycommon.ChannelMeta{UpstreamModelName: ModelName},
+		TaskRelayInfo:   &relaycommon.TaskRelayInfo{},
+		OriginModelName: ModelName,
+	}
+	info.Action = constant.TaskActionSecondSampling
+	body, err := (&TaskAdaptor{}).BuildRequestBody(c, info)
+	require.NoError(t, err)
+	data, err := io.ReadAll(body)
+	require.NoError(t, err)
+	require.JSONEq(t, `{"model":"MiniMax-H3","target_resolution":"768P","dit_steps":4,"scale":2,"redraw":"保真"}`, string(data))
+}
+
 func TestTaskAdaptorFetchesAndParsesSucceededTask(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		require.Equal(t, "/v2/query/video_generation/424010985738629", r.URL.Path)

@@ -12,6 +12,18 @@ GET  /v1/videos/{id}/content
 POST /v1/videos/{id}/second-sampling
 ```
 
+二采请求体仍需携带 `model`（通常为 `MiniMax-H3`），以便网关选择 H3 渠道；同时提交 `target_resolution`、`dit_steps`、`scale` 和 `redraw`。
+
+```json
+{
+  "model": "MiniMax-H3",
+  "target_resolution": "768P",
+  "dit_steps": 4,
+  "scale": 2.0,
+  "redraw": "保真"
+}
+```
+
 所有请求使用 `Authorization: Bearer <token>` 鉴权。创建任务仅接受 `application/json`。任务状态统一为 `queued`、`processing`、`succeeded` 和 `failed`；成功后从查询响应的 `content.video_url` 获取中转站下载地址。
 
 New API 在 H3 渠道内会转换为本地服务的原生接口：

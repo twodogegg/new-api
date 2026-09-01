@@ -281,7 +281,24 @@ func (a *TaskAdaptor) BuildRequestBody(c *gin.Context, info *relaycommon.RelayIn
 		if !exists {
 			return nil, fmt.Errorf("second sampling parameters are missing")
 		}
-		data, err := common.Marshal(value)
+		request := struct {
+			Model            string  `json:"model"`
+			TargetResolution string  `json:"target_resolution"`
+			DITSteps         int     `json:"dit_steps"`
+			Scale            float64 `json:"scale"`
+			Redraw           string  `json:"redraw"`
+		}{Model: info.GetUpstreamModelName()}
+		valueData, err := common.Marshal(value)
+		if err != nil {
+			return nil, err
+		}
+		if err := common.Unmarshal(valueData, &request); err != nil {
+			return nil, err
+		}
+		if request.Model == "" {
+			request.Model = info.GetOriginModelName()
+		}
+		data, err := common.Marshal(request)
 		if err != nil {
 			return nil, err
 		}
