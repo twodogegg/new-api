@@ -893,11 +893,21 @@ type TaskSubmitReq struct {
 	Turbo             *bool                  `json:"turbo,omitempty"`
 	LoraPreset        string                 `json:"lora_preset,omitempty"`
 	LoraStrength      *float64               `json:"lora_strength,omitempty"`
+	Sampling          *VideoSampling         `json:"sampling,omitempty"`
 	Seed              *int                   `json:"seed,omitempty"`
 	GuidanceScale     *float64               `json:"guidance_scale,omitempty"`
 	Metadata          map[string]interface{} `json:"metadata,omitempty"`
 	durationSet       bool
 	secondsSet        bool
+}
+
+// VideoSampling is the MiniMax H3 native sampling object. New API maps the
+// fields supported by the H3 V2 endpoint to its existing unified parameters.
+type VideoSampling struct {
+	NumInferenceSteps *int     `json:"num_inference_steps,omitempty"`
+	Turbo             *bool    `json:"turbo,omitempty"`
+	MomoFace          *bool    `json:"momo_face,omitempty"`
+	MomoFaceStrength  *float64 `json:"momo_face_strength,omitempty"`
 }
 
 type VideoContentItem struct {

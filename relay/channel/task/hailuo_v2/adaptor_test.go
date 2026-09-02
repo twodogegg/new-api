@@ -294,6 +294,34 @@ func TestTaskAdaptorDefaultsH3ResolutionAndTurboSteps(t *testing.T) {
 	require.True(t, *got.Turbo)
 }
 
+func TestTaskAdaptorMapsNativeH3Sampling(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	c, info := newVideoContext(`{
+		"model":"MiniMax-H3",
+		"content":[{"type":"text","text":"雨夜中的未来城市"}],
+		"duration":5,
+		"ratio":"16:9",
+		"sampling":{"num_inference_steps":4,"turbo":true,"momo_face":true,"momo_face_strength":0.8}
+	}`)
+	defer common.CleanupBodyStorage(c)
+
+	adaptor := &TaskAdaptor{}
+	adaptor.Init(info)
+	require.Nil(t, adaptor.ValidateRequestAndSetAction(c, info))
+
+	requestBody, err := adaptor.BuildRequestBody(c, info)
+	require.NoError(t, err)
+	var got VideoRequest
+	require.NoError(t, common.DecodeJson(requestBody, &got))
+	require.NotNil(t, got.NumInferenceSteps)
+	require.Equal(t, 4, *got.NumInferenceSteps)
+	require.NotNil(t, got.Turbo)
+	require.True(t, *got.Turbo)
+	require.Equal(t, "momo_face", got.LoraPreset)
+	require.NotNil(t, got.LoraStrength)
+	require.InDelta(t, 0.8, *got.LoraStrength, 0.000001)
+}
+
 func TestTaskAdaptorParsesH3ProcessingProgress(t *testing.T) {
 	tests := []struct {
 		name     string

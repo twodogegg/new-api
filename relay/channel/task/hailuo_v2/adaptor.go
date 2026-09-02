@@ -70,6 +70,32 @@ func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycom
 	if req.GenerateAudio != nil || req.Seed != nil || req.GuidanceScale != nil {
 		return service.TaskErrorWrapperLocal(fmt.Errorf("MiniMax H3 does not support generate_audio, seed, or guidance_scale"), "unsupported_parameter", http.StatusBadRequest)
 	}
+	if req.Sampling != nil {
+		if req.Sampling.NumInferenceSteps != nil {
+			if req.NumInferenceSteps != nil && *req.NumInferenceSteps != *req.Sampling.NumInferenceSteps {
+				return service.TaskErrorWrapperLocal(fmt.Errorf("num_inference_steps conflicts with sampling.num_inference_steps"), "invalid_sampling", http.StatusBadRequest)
+			}
+			req.NumInferenceSteps = req.Sampling.NumInferenceSteps
+		}
+		if req.Sampling.Turbo != nil {
+			if req.Turbo != nil && *req.Turbo != *req.Sampling.Turbo {
+				return service.TaskErrorWrapperLocal(fmt.Errorf("turbo conflicts with sampling.turbo"), "invalid_sampling", http.StatusBadRequest)
+			}
+			req.Turbo = req.Sampling.Turbo
+		}
+		if req.Sampling.MomoFace != nil && *req.Sampling.MomoFace {
+			if req.LoraPreset != "" && req.LoraPreset != "momo_face" {
+				return service.TaskErrorWrapperLocal(fmt.Errorf("lora_preset conflicts with sampling.momo_face"), "invalid_sampling", http.StatusBadRequest)
+			}
+			req.LoraPreset = "momo_face"
+		}
+		if req.Sampling.MomoFaceStrength != nil {
+			if req.LoraStrength != nil && *req.LoraStrength != *req.Sampling.MomoFaceStrength {
+				return service.TaskErrorWrapperLocal(fmt.Errorf("lora_strength conflicts with sampling.momo_face_strength"), "invalid_sampling", http.StatusBadRequest)
+			}
+			req.LoraStrength = req.Sampling.MomoFaceStrength
+		}
+	}
 	if req.LoraStrength != nil && (*req.LoraStrength < 0 || *req.LoraStrength > 2) {
 		return service.TaskErrorWrapperLocal(fmt.Errorf("lora_strength must be between 0 and 2"), "invalid_lora_strength", http.StatusBadRequest)
 	}

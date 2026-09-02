@@ -169,6 +169,51 @@ func TestValidateVolcengineVideoRequestAcceptsH3LoraFields(t *testing.T) {
 	assert.InDelta(t, 0.8, *storedReq.LoraStrength, 0.000001)
 }
 
+func TestValidateVolcengineVideoRequestAcceptsH3Sampling(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	request := httptest.NewRequest(http.MethodPost, "/v1/videos", strings.NewReader(`{
+		"model":"MiniMax-H3",
+		"content":[{"type":"text","text":"animate"}],
+		"duration":5,
+		"ratio":"16:9",
+		"sampling":{"num_inference_steps":6,"turbo":true,"momo_face":true,"momo_face_strength":0.8}
+	}`))
+	request.Header.Set("Content-Type", "application/json")
+	context, _ := gin.CreateTestContext(httptest.NewRecorder())
+	context.Request = request
+	defer rootcommon.CleanupBodyStorage(context)
+
+	info := &RelayInfo{TaskRelayInfo: &TaskRelayInfo{}, ChannelMeta: &ChannelMeta{UpstreamModelName: constant.MiniMaxH3ModelName}}
+	require.Nil(t, ValidateVolcengineVideoRequest(context, info))
+	storedReq, err := GetTaskRequest(context)
+	require.NoError(t, err)
+	require.NotNil(t, storedReq.Sampling)
+	require.NotNil(t, storedReq.Sampling.NumInferenceSteps)
+	assert.Equal(t, 6, *storedReq.Sampling.NumInferenceSteps)
+	require.NotNil(t, storedReq.Sampling.MomoFace)
+	assert.True(t, *storedReq.Sampling.MomoFace)
+}
+
+func TestValidateVolcengineVideoRequestRejectsUnsupportedH3SamplingField(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	request := httptest.NewRequest(http.MethodPost, "/v1/videos", strings.NewReader(`{
+		"model":"MiniMax-H3",
+		"content":[{"type":"text","text":"animate"}],
+		"duration":5,
+		"ratio":"16:9",
+		"sampling":{"flow_shift":12}
+	}`))
+	request.Header.Set("Content-Type", "application/json")
+	context, _ := gin.CreateTestContext(httptest.NewRecorder())
+	context.Request = request
+	defer rootcommon.CleanupBodyStorage(context)
+
+	info := &RelayInfo{TaskRelayInfo: &TaskRelayInfo{}, ChannelMeta: &ChannelMeta{UpstreamModelName: constant.MiniMaxH3ModelName}}
+	taskErr := ValidateVolcengineVideoRequest(context, info)
+	require.NotNil(t, taskErr)
+	assert.Equal(t, "unsupported_parameter", taskErr.Code)
+}
+
 func TestValidateVolcengineVideoRequestRejectsNonCanonicalFields(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	request := httptest.NewRequest(http.MethodPost, "/v1/videos", strings.NewReader(`{

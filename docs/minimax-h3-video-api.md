@@ -88,6 +88,8 @@ New API 在 H3 渠道内会转换为本地服务的原生接口：
 | `lora_strength` | 否 | 仅 H3 支持，范围 `0`–`2`。省略时使用对应 LoRA 的默认强度；当前 `momo_face` 默认值为 `0.8` |
 | `watermark` | 否 | 仅接受 `false`，会转换为 H3 上游 `aigc_watermark: false`；传 `true` 返回 `400 unsupported_parameter` |
 
+兼容 H3 原生客户端的 `sampling` 对象：`num_inference_steps`、`turbo`、`momo_face` 和 `momo_face_strength` 分别等价于顶层的 `num_inference_steps`、`turbo`、`lora_preset: "momo_face"` 和 `lora_strength`。同一参数同时在顶层和 `sampling` 中提供且值不同会返回 `400 invalid_sampling`。
+
 不支持 `generate_audio`、`seed`、`guidance_scale`、`negative_prompt`、`cfg_scale`，显式传入会返回 `400 unsupported_parameter`。`callback_url` 也不属于 New API 的公开视频格式，不能传入。
 
 ### 人物 LoRA

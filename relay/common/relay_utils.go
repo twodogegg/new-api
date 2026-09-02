@@ -328,13 +328,25 @@ func ValidateVolcengineVideoRequest(c *gin.Context, info *RelayInfo) *dto.TaskEr
 		"turbo":               true,
 		"lora_preset":         true,
 		"lora_strength":       true,
+		"sampling":            true,
 	}
 	for field := range fields {
 		if !allowedFields[field] {
 			return createTaskError(fmt.Errorf("field %q is not supported by the unified video format", field), "unsupported_parameter", http.StatusBadRequest, true)
 		}
-		if (field == "num_inference_steps" || field == "turbo" || field == "lora_preset" || field == "lora_strength") && info.UpstreamModelName != constant.MiniMaxH3ModelName {
+		if (field == "num_inference_steps" || field == "turbo" || field == "lora_preset" || field == "lora_strength" || field == "sampling") && info.UpstreamModelName != constant.MiniMaxH3ModelName {
 			return createTaskError(fmt.Errorf("field %q is only supported by MiniMax-H3", field), "unsupported_parameter", http.StatusBadRequest, true)
+		}
+	}
+	if sampling, exists := fields["sampling"]; exists {
+		samplingFields, ok := sampling.(map[string]interface{})
+		if !ok {
+			return createTaskError(fmt.Errorf("sampling must be an object"), "invalid_sampling", http.StatusBadRequest, true)
+		}
+		for field := range samplingFields {
+			if field != "num_inference_steps" && field != "turbo" && field != "momo_face" && field != "momo_face_strength" {
+				return createTaskError(fmt.Errorf("sampling.%s is not supported by MiniMax-H3 V2", field), "unsupported_parameter", http.StatusBadRequest, true)
+			}
 		}
 	}
 
