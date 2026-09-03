@@ -1,6 +1,6 @@
 # MiniMax H3 视频生成接口
 
-MiniMax H3 通过 New API 的统一视频入口调用；调用方不直接请求 H3 本地服务的原生 V2 接口。本文只说明 MiniMax H3 的模型配置、参数范围和素材组合约束；Seedance 的规则见 [Seedance 统一视频生成接口](./unified-video-api.md)。
+MiniMax H3 通过 New API 的统一视频入口调用；调用方不直接请求 H3 本地服务的原生 V2 接口。Darl 正式环境基础地址为 `https://api.darl.cn`。本文只说明 MiniMax H3 的模型配置、参数范围和素材组合约束；Seedance 的规则见 [Seedance 统一视频生成接口](./unified-video-api.md)。
 
 ## 接口与鉴权
 
@@ -12,11 +12,10 @@ GET  /v1/videos/{id}/content
 POST /v1/videos/{id}/second-sampling
 ```
 
-二采请求体仍需携带 `model`（通常为 `MiniMax-H3`），以便网关选择 H3 渠道；同时提交 `target_resolution`、`dit_steps`、`scale` 和 `redraw`。
+二采会沿用原任务的模型、渠道和首遍 latent，请求体不需要 `model`。`target_resolution`、`dit_steps`、`scale` 和 `redraw` 都可以省略，省略时使用下表默认值。
 
 ```json
 {
-  "model": "MiniMax-H3",
   "target_resolution": "768P",
   "dit_steps": 4,
   "scale": 2.0,
@@ -67,11 +66,11 @@ New API 在 H3 渠道内会转换为本地服务的原生接口：
   "duration": 5,
   "ratio": "adaptive",
   "resolution": "480P",
-    "num_inference_steps": 6,
-    "turbo": true,
-    "lora_preset": "momo_face",
-    "lora_strength": 0.8,
-    "watermark": false
+  "num_inference_steps": 4,
+  "turbo": true,
+  "lora_preset": "momo_face",
+  "lora_strength": 0.8,
+  "watermark": false
 }
 ```
 
@@ -83,7 +82,7 @@ New API 在 H3 渠道内会转换为本地服务的原生接口：
 | `ratio` | 是 | 可为 `adaptive`、`21:9`、`16:9`、`4:3`、`1:1`、`3:4`、`9:16`；纯文生不能为 `adaptive`；首帧/尾帧模式必须为 `adaptive` |
 | `resolution` | 否 | `384P`、`480P` 或 `768P`；省略时为 `384P` |
 | `num_inference_steps` | 否 | 仅 H3 支持，整数 `1`–`100`，会原样转为本地 H3 参数 |
-| `turbo` | 否 | 仅 H3 支持。仅文本或首尾帧模式可设为 `true`；此时步数必须为 `4`–`8`，未传步数时 New API 会传 `8` |
+| `turbo` | 否 | 仅 H3 支持，文生、首尾帧和参考生视频均可使用；设为 `true` 时步数必须为 `4`，未传步数时 New API 会自动传 `4` |
 | `lora_preset` | 否 | 仅 H3 支持。可选 `none`、`momo_face`、`aftermidnight`、`hearmeman_hmcumshot`；省略或 `none` 表示不加载 LoRA |
 | `lora_strength` | 否 | 仅 H3 支持，范围 `0`–`2`。省略时使用对应 LoRA 的默认强度；当前 `momo_face` 默认值为 `0.8` |
 | `watermark` | 否 | 仅接受 `false`，会转换为 H3 上游 `aigc_watermark: false`；传 `true` 返回 `400 unsupported_parameter` |
@@ -117,7 +116,31 @@ New API 在 H3 渠道内会转换为本地服务的原生接口：
 
 ## H3 本地服务差异
 
-本渠道按 H3 本地 V2 规则执行：输出固定为 MP4、24 FPS、32 kHz 立体声音频；不支持 `callback_url` 或 `aigc_watermark: true`。`turbo: true` 只支持文生和首尾帧，不支持参考生视频。H3 原生的最近 7 天任务列表接口不通过 New API 公开；请使用 New API 的公开任务 ID 查询自己的任务。
+本渠道按 H3 本地 V2 规则执行：输出固定为 MP4、24 FPS、32 kHz 立体声音频；不支持 `callback_url` 或 `aigc_watermark: true`。Turbo 固定使用 4 步，并支持文生、首尾帧和参考生视频。H3 原生的最近 7 天任务列表接口不通过 New API 公开；请使用 New API 的公开任务 ID 查询自己的任务。
+
+## 二次采样
+
+```text
+POST /v1/videos/{id}/second-sampling
+```
+
+`id` 是首遍生成返回的 New API 公开任务 ID。二采固定复用原任务的模型、渠道和 latent，创建一个新的公开任务 ID。请求体使用下列四个字段；`model` 不是必需字段，也不会转发给 H3 上游。
+
+| 字段 | 必填 | 规则 |
+|---|---:|---|
+| `target_resolution` | 否 | `480P` 或 `768P`，默认 `768P` |
+| `dit_steps` | 否 | 整数 `1`–`8`，默认 `4` |
+| `scale` | 否 | 数值 `1`–`4`，默认 `2` |
+| `redraw` | 否 | 重绘策略字符串，默认 `保真` |
+
+成功响应与首次创建任务一致：
+
+```json
+{
+  "id": "task_xxxxxxxxx",
+  "status": "queued"
+}
+```
 
 ## 响应示例
 
@@ -137,7 +160,7 @@ New API 在 H3 渠道内会转换为本地服务的原生接口：
   "id": "task_xxxxxxxxx",
   "status": "succeeded",
   "content": {
-    "video_url": "http://192.168.0.8:3000/v1/videos/task_xxxxxxxxx/content"
+    "video_url": "https://api.darl.cn/v1/videos/task_xxxxxxxxx/content"
   }
 }
 ```
@@ -179,6 +202,5 @@ DELETE /v1/videos/{id}
 
 ## 来源
 
-- New API MiniMax H3 适配器：`relay/channel/task/hailuo_v2`
-- MiniMax H3 上游 OpenAPI：`http://127.0.0.1:4523/export/openapi/3?version=3.0`
-- MiniMax H3 上游删除 OpenAPI：`http://127.0.0.1:4523/export/openapi/7?version=3.0`
+- Darl 网关当前 MiniMax H3 适配实现与回归测试（2026-09-02）
+- MiniMax H3 本地服务 V2 创建、查询、下载、删除与二次采样协议

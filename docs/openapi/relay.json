@@ -4349,11 +4349,11 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 100,
-            "description": "仅 MiniMax H3 支持。turbo=true 时必须为 4–8；未传时由 H3 使用默认步数"
+            "description": "仅 MiniMax H3 支持。turbo=true 时必须为 4；启用 turbo 且省略时由 New API 自动传 4"
           },
           "turbo": {
             "type": "boolean",
-            "description": "仅 MiniMax H3 支持。仅纯文生或首尾帧模式可为 true，参考生视频不支持"
+            "description": "仅 MiniMax H3 支持。文生、首尾帧和参考生视频均可使用；启用时固定为 4 步"
           },
           "lora_preset": {
             "type": "string",
@@ -4366,6 +4366,17 @@
             "minimum": 0,
             "maximum": 2,
             "description": "仅 MiniMax H3 支持的 LoRA 强度；省略时使用预设默认值，momo_face 默认 0.8"
+          },
+          "sampling": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "仅 MiniMax H3 支持。兼容 H3 原生采样参数；与对应顶层参数同时提供且值冲突时返回 400 invalid_sampling",
+            "properties": {
+              "num_inference_steps": {"type": "integer", "minimum": 1, "maximum": 100},
+              "turbo": {"type": "boolean"},
+              "momo_face": {"type": "boolean"},
+              "momo_face_strength": {"type": "number", "minimum": 0, "maximum": 2}
+            }
           },
           "content": {
             "type": "array",
