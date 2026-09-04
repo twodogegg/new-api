@@ -34,7 +34,7 @@
 2. 本机交叉编译 `linux/amd64` 静态二进制
 3. 本机做成 `linux/amd64` 镜像，文档静态文件放入镜像 `/docs`，由应用的 `/docs/` 路由提供
 4. 连同 `postgres:15-alpine`、`redis:7-alpine` 一起 `docker save` 传到 NUC
-5. 在 NUC 上 `docker load` + `docker compose up -d`
+5. 在 NUC 上 `docker load` + 强制重建 `new-api` 容器（保留数据卷）
 
 NUC 上原有 `capcut-mate`（`192.168.0.8:30000`）和 `capcut-files`（`192.168.0.8:30001`）未改动。
 
@@ -117,17 +117,23 @@ cd "$SRC/web"
 bun install --frozen-lockfile
 DISABLE_ESLINT_PLUGIN=true VITE_REACT_APP_VERSION="darl-$COMMIT" bun run build
 
-# 3) 后端 linux/amd64
+# 3) 文档站
+cd "$SRC/docs-new-api"
+bun install --frozen-lockfile
+bun run build
+
+# 4) 后端 linux/amd64
 cd "$SRC"
 GO111MODULE=on CGO_ENABLED=0 GOWORK=off GOOS=linux GOARCH=amd64 GOEXPERIMENT=greenteagc \
   go build -ldflags "-s -w -X 'github.com/QuantumNous/new-api/common.Version=darl-$COMMIT'" \
   -o /tmp/new-api-linux-amd64 .
 
-# 4) 运行时镜像（必须关 provenance，否则 docker save 可能失败）
+# 5) 运行时镜像（必须关 provenance，否则 docker save 可能失败）
 WORKDIR=/tmp/new-api-image
 rm -rf "$WORKDIR"
 mkdir -p "$WORKDIR"
 cp /tmp/new-api-linux-amd64 "$WORKDIR/new-api"
+cp -R "$SRC/docs-new-api/.vitepress/dist" "$WORKDIR/docs"
 cat > "$WORKDIR/Dockerfile" <<'EOF'
 FROM debian:bookworm-slim
 RUN apt-get update \
@@ -135,6 +141,8 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && update-ca-certificates
 COPY new-api /new-api
+COPY docs /docs
+ENV DOCS_DIR=/docs
 EXPOSE 3000
 WORKDIR /data
 ENTRYPOINT ["/new-api"]
@@ -142,12 +150,12 @@ EOF
 docker build --platform linux/amd64 --provenance=false --sbom=false \
   -t new-api:darl -t "new-api:darl-$COMMIT" "$WORKDIR"
 
-# 5) 导出并传到 NUC
+# 6) 导出并传到 NUC
 docker save new-api:darl | gzip -1 > /tmp/new-api-darl.tar.gz
 scp /tmp/new-api-darl.tar.gz darl:/home/darl/services/new-api/
 
-# 6) 在 NUC 加载并滚动重启（数据卷保留）
-ssh darl 'cd /home/darl/services/new-api && gzip -dc new-api-darl.tar.gz | docker load && docker compose up -d'
+# 7) 在 NUC 加载并重建应用容器（数据卷保留）
+ssh darl 'cd /home/darl/services/new-api && gzip -dc new-api-darl.tar.gz | docker load && printf "services:\n  new-api:\n    image: new-api:darl\n" > /tmp/new-api-darl-compose.override.yml && docker compose -f docker-compose.yml -f /tmp/new-api-darl-compose.override.yml up -d --force-recreate --no-deps new-api && rm -f /tmp/new-api-darl-compose.override.yml'
 ```
 
 依赖镜像 `postgres:15-alpine`、`redis:7-alpine` 已经在 NUC 上。如果被 `docker image prune` 删掉，需要重新从本机导出这两个 `linux/amd64` 清单后再导入。注意不要直接 `docker pull xxx:tag` 再 `docker save` 多架构 index，应使用平台 digest：

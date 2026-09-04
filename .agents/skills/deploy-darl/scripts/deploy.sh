@@ -167,8 +167,8 @@ docker save "$FULL_IMAGE" | gzip -1 > "$TAR_PATH"
 REMOTE_TAR="$REMOTE_DIR/new-api-darl.tar.gz"
 scp "$TAR_PATH" "${SSH_HOST}:${REMOTE_TAR}"
 
-log "7/7 load image and restart compose on $SSH_HOST"
-ssh "$SSH_HOST" "cd '$REMOTE_DIR' && gzip -dc new-api-darl.tar.gz | docker load && docker compose up -d"
+log "7/7 load image and recreate new-api on $SSH_HOST"
+ssh "$SSH_HOST" "cd '$REMOTE_DIR' && gzip -dc new-api-darl.tar.gz | docker load && printf 'services:\\n  new-api:\\n    image: %s\\n' '$FULL_IMAGE' > /tmp/new-api-darl-compose.override.yml && docker compose -f docker-compose.yml -f /tmp/new-api-darl-compose.override.yml up -d --force-recreate --no-deps new-api && rm -f /tmp/new-api-darl-compose.override.yml"
 
 if [[ "$SKIP_HEALTH" -eq 0 ]]; then
   log "waiting for health: $HEALTH_URL"

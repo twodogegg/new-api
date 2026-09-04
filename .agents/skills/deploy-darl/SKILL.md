@@ -56,7 +56,7 @@ ssh darl 'docker compose -f /home/darl/services/new-api/docker-compose.yml ps'
 3. `CGO_ENABLED=0 GOOS=linux GOARCH=amd64` 交叉编译静态二进制
 4. 本机构建 `linux/amd64` 镜像，将文档静态文件放入 `/docs`，并设置 `DOCS_DIR=/docs`
 5. `docker save | gzip` → `scp` 到远端
-6. 远端 `docker load` + `docker compose up -d`（保留数据卷）
+6. 远端 `docker load` + 强制重建 `new-api` 容器（保留数据卷）
 7. 轮询 `/api/status` 直到成功；文档通过 `/docs/` 提供
 
 常用选项：
