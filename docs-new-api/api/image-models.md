@@ -57,7 +57,7 @@ GPT Image 2 始终返回 Base64 图像数据：`data[].b64_json`。不要发送 
 
 ## Gemini 图像模型（Nano Banana）
 
-Darl 的 Gemini 原生兼容路由支持以下模型 ID：
+本服务的 Gemini 原生兼容路由支持以下模型 ID：
 
 | 模型 ID | 定位 | 输出尺寸 | 参考图能力（官方模型指南） |
 |---|---|---|---|
@@ -66,7 +66,7 @@ Darl 的 Gemini 原生兼容路由支持以下模型 ID：
 | `gemini-3.1-flash-image` | 官方当前稳定 ID，对应 Flash Image | `0.5K`、`1K`、`2K`、`4K` | 与 Flash Image 的官方限制一致 |
 | `gemini-3-pro-image` | 官方当前稳定 ID，对应 Pro Image | `1K`、`2K`、`4K` | 与 Pro Image 的官方限制一致 |
 
-前两个 `-preview` ID 是 Darl 当前 Gemini 通道暴露的预览模型 ID；上游渠道是否开通、模型是否可用以及具体参数限制以实际渠道为准。Google 当前公开模型页使用不带 `-preview` 的稳定 ID，不能把稳定 ID 或预览 ID 当作所有渠道都可互换。
+前两个 `-preview` ID 是当前 Gemini 通道暴露的预览模型 ID；上游渠道是否开通、模型是否可用以及具体参数限制以实际渠道为准。Google 当前公开模型页使用不带 `-preview` 的稳定 ID，不能把稳定 ID 或预览 ID 当作所有渠道都可互换。
 
 ### 请求路径
 
@@ -74,7 +74,7 @@ Darl 的 Gemini 原生兼容路由支持以下模型 ID：
 POST /v1beta/models/{model}:generateContent
 ```
 
-`{model}` 填写上表中的模型 ID。Darl 使用 Bearer Token 鉴权；Google 直连 API 的 `x-goog-api-key` 不适用于 Darl：
+`{model}` 填写上表中的模型 ID。本服务使用 Bearer Token 鉴权；Google 直连 API 的 `x-goog-api-key` 不适用于本服务：
 
 ```http
 Authorization: Bearer {{api_key}}
@@ -131,7 +131,7 @@ Content-Type: application/json
 - `inlineData.mimeType` 应填写真实 MIME 类型，例如 `image/png`、`image/jpeg` 或 `image/webp`。
 - 也可以使用 `fileData.fileUri` 引用已上传的文件；文件 URI 必须对上游 Gemini 服务可访问。
 - 多张参考图继续追加 `inlineData` 或 `fileData` part，并在提示词中说明每张图的用途；总参考图数不要超过 14 张。
-- Darl 原生 Gemini 路由使用 `contents` / `parts` 格式。GEEKAI 等其他兼容服务的 `messages` / `image_url` / `background` 字段不能直接套用到本接口。
+- 原生 Gemini 路由使用 `contents` / `parts` 格式。GEEKAI 等其他兼容服务的 `messages` / `image_url` / `background` 字段不能直接套用到本接口。
 
 ### 输出配置
 
@@ -167,7 +167,7 @@ Content-Type: application/json
 }
 ```
 
-启用后响应可能包含 `groundingMetadata`、搜索查询和引用信息。展示带搜索依据的内容时应保留来源。Flash 的 Image Search 是上游官方能力，但 Darl 原生 `generateContent` 路由是否映射该能力取决于渠道；未实测前不要额外填写其他服务的 `search_types` 字段。
+启用后响应可能包含 `groundingMetadata`、搜索查询和引用信息。展示带搜索依据的内容时应保留来源。Flash 的 Image Search 是上游官方能力，但原生 `generateContent` 路由是否映射该能力取决于渠道；未实测前不要额外填写其他服务的 `search_types` 字段。
 
 ### Thinking、多轮编辑与安全
 
