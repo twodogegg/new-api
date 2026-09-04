@@ -45,19 +45,19 @@ ssh darl 'docker compose -f /home/darl/services/new-api/docker-compose.yml ps'
 
 期望：`"success":true`，`version` 形如 `darl-<shortsha>`。
 
-4. 向用户回报：部署的 commit/version、健康检查结果、访问地址 `http://192.168.0.8:3000`。
+4. 向用户回报：部署的 commit/version、健康检查结果、访问地址 `http://192.168.0.8:3000` 和文档地址 `http://192.168.0.8:3000/docs/`。
 
 ## 脚本行为摘要
 
 `scripts/deploy.sh` 固定顺序：
 
 1. `git archive <branch>` 到 `/tmp/new-api-darl-src`，写入 `VERSION=darl-<sha>`
-2. `bun install --frozen-lockfile` + 前端 `bun run build`
+2. 构建管理前端和 `docs-new-api` 文档站
 3. `CGO_ENABLED=0 GOOS=linux GOARCH=amd64` 交叉编译静态二进制
-4. 本机构建 `linux/amd64` 镜像，`--provenance=false --sbom=false`，打标签 `new-api:darl` 与 `new-api:darl-<sha>`
+4. 本机构建 `linux/amd64` 镜像，将文档静态文件放入 `/docs`，并设置 `DOCS_DIR=/docs`
 5. `docker save | gzip` → `scp` 到远端
 6. 远端 `docker load` + `docker compose up -d`（保留数据卷）
-7. 轮询 `/api/status` 直到成功
+7. 轮询 `/api/status` 直到成功；文档通过 `/docs/` 提供
 
 常用选项：
 

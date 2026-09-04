@@ -110,13 +110,13 @@ log "checking ssh connectivity"
 ssh -o BatchMode=yes -o ConnectTimeout=10 "$SSH_HOST" "test -f '$REMOTE_DIR/docker-compose.yml'" \
   || die "cannot reach $SSH_HOST or missing $REMOTE_DIR/docker-compose.yml"
 
-log "1/6 export source via git archive"
+log "1/7 export source via git archive"
 rm -rf "$SRC_DIR"
 mkdir -p "$SRC_DIR"
 git -C "$REPO_ROOT" archive "$BRANCH" | tar -x -C "$SRC_DIR"
 printf '%s\n' "$VERSION" > "$SRC_DIR/VERSION"
 
-log "2/6 build frontend (bun)"
+log "2/7 build frontend (bun)"
 (
   cd "$SRC_DIR/web"
   bun install --frozen-lockfile
@@ -124,7 +124,15 @@ log "2/6 build frontend (bun)"
 )
 [[ -f "$SRC_DIR/web/dist/index.html" ]] || die "frontend build missing web/dist/index.html"
 
-log "3/6 cross-compile linux/amd64 binary"
+log "3/7 build docs (bun)"
+(
+  cd "$SRC_DIR/docs-new-api"
+  bun install --frozen-lockfile
+  bun run build
+)
+[[ -f "$SRC_DIR/docs-new-api/.vitepress/dist/index.html" ]] || die "docs build missing docs-new-api/.vitepress/dist/index.html"
+
+log "4/7 cross-compile linux/amd64 binary"
 (
   cd "$SRC_DIR"
   GO111MODULE=on CGO_ENABLED=0 GOWORK=off GOOS=linux GOARCH=amd64 GOEXPERIMENT=greenteagc \
@@ -133,10 +141,11 @@ log "3/6 cross-compile linux/amd64 binary"
 )
 [[ -f "$BINARY_PATH" ]] || die "binary not produced: $BINARY_PATH"
 
-log "4/6 build docker image (linux/amd64, provenance/sbom off)"
+log "5/7 build docker image (linux/amd64, provenance/sbom off)"
 rm -rf "$IMAGE_WORKDIR"
 mkdir -p "$IMAGE_WORKDIR"
 cp "$BINARY_PATH" "$IMAGE_WORKDIR/new-api"
+cp -R "$SRC_DIR/docs-new-api/.vitepress/dist" "$IMAGE_WORKDIR/docs"
 cat > "$IMAGE_WORKDIR/Dockerfile" <<'EOF'
 FROM debian:bookworm-slim
 RUN apt-get update \
@@ -144,6 +153,8 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && update-ca-certificates
 COPY new-api /new-api
+COPY docs /docs
+ENV DOCS_DIR=/docs
 EXPOSE 3000
 WORKDIR /data
 ENTRYPOINT ["/new-api"]
@@ -151,12 +162,12 @@ EOF
 docker build --platform linux/amd64 --provenance=false --sbom=false \
   -t "$FULL_IMAGE" -t "$VERSIONED_IMAGE" "$IMAGE_WORKDIR"
 
-log "5/6 export image and scp to $SSH_HOST"
+log "6/7 export image and scp to $SSH_HOST"
 docker save "$FULL_IMAGE" | gzip -1 > "$TAR_PATH"
 REMOTE_TAR="$REMOTE_DIR/new-api-darl.tar.gz"
 scp "$TAR_PATH" "${SSH_HOST}:${REMOTE_TAR}"
 
-log "6/6 load image and restart compose on $SSH_HOST"
+log "7/7 load image and restart compose on $SSH_HOST"
 ssh "$SSH_HOST" "cd '$REMOTE_DIR' && gzip -dc new-api-darl.tar.gz | docker load && docker compose up -d"
 
 if [[ "$SKIP_HEALTH" -eq 0 ]]; then

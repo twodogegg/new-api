@@ -1,6 +1,7 @@
 import { defineConfig } from 'vitepress'
 
 export default defineConfig({
+  base: '/docs/',
   lang: 'zh-CN',
   title: 'AI API 文档',
   titleTemplate: ':title | API 文档',

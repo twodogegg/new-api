@@ -30,9 +30,9 @@
 
 因此采用：
 
-1. 本机从 `darl` 分支打前端（Bun + Rsbuild）
+1. 本机从 `darl` 分支构建管理前端（Bun + Rsbuild）和 `docs-new-api` 文档站
 2. 本机交叉编译 `linux/amd64` 静态二进制
-3. 本机做成 `linux/amd64` 镜像
+3. 本机做成 `linux/amd64` 镜像，文档静态文件放入镜像 `/docs`，由应用的 `/docs/` 路由提供
 4. 连同 `postgres:15-alpine`、`redis:7-alpine` 一起 `docker save` 传到 NUC
 5. 在 NUC 上 `docker load` + `docker compose up -d`
 
