@@ -18,8 +18,7 @@ Content-Type: application/json
 | 能力 | 文档 | 主要接口 |
 | --- | --- | --- |
 | 模型 | 本页 | `GET /v1/models` |
-| 图像 | [图像模型接口手册](./image-models) | `POST /v1/images/generations/`、`POST /v1/images/edits/` |
-| Gemini 图像 | [图像模型接口手册](./image-models) | `POST /v1beta/models/{model}:generateContent` |
+| GPT / Google 图像 | [GPT 与 Google 图像 API](./image-models) | `POST /v1/images/generations`、`POST /v1/images/edits`、`POST /v1beta/models/{model}:generateContent` |
 | Dola 图像 | [Dola Seedream 5.0 Pro](./dola-seedream-5) | `POST /v1/images/generations` |
 | Seedance 视频 | [Seedance 视频 API](./seedance/) | `POST /v1/videos`、`GET /v1/videos/{id}` |
 | Seedance 素材 | [素材文件 API](./seedance/files) | `POST /v1/files`、`GET /v1/files/{file_id}` |

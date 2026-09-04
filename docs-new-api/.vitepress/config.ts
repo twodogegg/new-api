@@ -76,7 +76,7 @@ export default defineConfig({
           text: '图像',
           collapsed: false,
           items: [
-            { text: '图像模型接口手册', link: '/api/image-models' },
+            { text: 'GPT 与 Google 图像 API', link: '/api/image-models' },
             { text: 'Dola Seedream 5.0 Pro', link: '/api/dola-seedream-5' }
           ]
         },

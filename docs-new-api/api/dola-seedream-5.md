@@ -1,15 +1,23 @@
 # Dola Seedream 5.0 Pro 图像 API
 
-`dola-seedream-5-0-pro-260628-ep` 通过 OpenAI 兼容图片生成入口调用。它与 Seedance 视频接口独立：不使用 `/v1/videos`、`content` 或视频素材角色。
+## 服务地址
 
-## 接口与鉴权
+基础地址：`https://<API_BASE_URL>`
 
-```text
-POST https://<API_BASE_URL>/v1/images/generations
-Authorization: Bearer <YOUR_API_KEY>
+## 鉴权
+
+所有接口使用 Bearer Token：
+
+```yaml
+Authorization: Bearer {{api_key}}
 Content-Type: application/json
 ```
 
+不要把真实 API Key 写入接口示例或文档。
+
+## 接口
+
+`POST /v1/images/generations`
 
 ## 请求示例
 
