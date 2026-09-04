@@ -30,9 +30,7 @@ func SetWebRouter(router *gin.Engine, assets WebAssets) {
 		docsFS := http.FileServer(http.Dir(assets.DocsDir))
 		serveDocs := func(c *gin.Context) {
 			filePath := c.Param("filepath")
-			if filePath == "" || strings.HasSuffix(filePath, "/") {
-				filePath += "index.html"
-			} else if path.Ext(filePath) == "" {
+			if !strings.HasSuffix(filePath, "/") && path.Ext(filePath) == "" {
 				filePath += ".html"
 			}
 			c.Request.URL.Path = filePath
