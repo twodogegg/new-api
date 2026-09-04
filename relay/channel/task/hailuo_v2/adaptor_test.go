@@ -406,6 +406,16 @@ func TestTaskAdaptorRejectsInvalidMiniMaxH3Content(t *testing.T) {
 	}
 }
 
+func TestTaskAdaptorAcceptsLongMiniMaxH3Prompt(t *testing.T) {
+	c, info := newVideoContext(`{"model":"MiniMax-H3","content":[{"type":"text","text":"` + strings.Repeat("x", 7001) + `"}],"resolution":"384P","duration":5,"ratio":"16:9"}`)
+	defer common.CleanupBodyStorage(c)
+
+	adaptor := &TaskAdaptor{}
+	adaptor.Init(info)
+
+	require.Nil(t, adaptor.ValidateRequestAndSetAction(c, info))
+}
+
 func TestTaskAdaptorRejectsInvalidH3LocalExtensions(t *testing.T) {
 	tests := []struct {
 		name string

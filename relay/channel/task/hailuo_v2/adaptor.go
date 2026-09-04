@@ -9,7 +9,6 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -219,9 +218,6 @@ func validateVideoRequest(req *VideoRequest) (string, error) {
 		case "text":
 			if item.Text == nil || strings.TrimSpace(*item.Text) == "" {
 				continue
-			}
-			if utf8.RuneCountInString(*item.Text) > 7000 {
-				return "invalid_content", fmt.Errorf("text content exceeds 7000 characters")
 			}
 			hasPrompt = true
 		case "image_url":
