@@ -6,6 +6,10 @@ DO NOT send optional commentary
 
 This is an AI API gateway/proxy built with Go. It aggregates 40+ upstream AI providers (OpenAI, Claude, Gemini, Azure, AWS Bedrock, etc.) behind a unified API, with user management, billing, rate limiting, and an admin dashboard.
 
+## 文档
+./docs-new-api 目录是对外的文档目录。对接口的格式进行调整的时候需要同步更新
+- 对外文档正文禁止出现 `Darl`（大小写不敏感）；实际服务域名 `https://api.darl.cn` 作为必要接口地址可保留。
+
 ## Tech Stack
 
 - **Backend**: Go 1.22+, Gin web framework, GORM v2 ORM
