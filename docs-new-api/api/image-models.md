@@ -2,7 +2,7 @@
 
 ## 用途
 
-本目录提供图像生成与编辑接口，包含 GPT Image 2 和 Gemini 3 Pro Image（Nano Banana Pro）。
+本目录提供图像生成与编辑接口，包含 GPT Image 2、Gemini 3 Pro Image（Nano Banana Pro）和 Gemini 3.1 Flash Image（Nano Banana 2）。
 
 ## 服务地址
 
@@ -25,7 +25,7 @@ Content-Type: application/json
 |---|---|---|
 | POST | `/v1/images/generations/` | GPT Image 2 文生图 |
 | POST | `/v1/images/edits/` | GPT Image 2 图像编辑、参考图生成和遮罩编辑 |
-| POST | `/v1beta/models/{model}:generateContent` | Gemini Nano Banana Pro 文生图和图生图 |
+| POST | `/v1beta/models/{model}:generateContent` | Gemini 图像模型文生图和图像编辑 |
 
 ## GPT Image 2
 
@@ -55,25 +55,26 @@ GPT Image 2 始终返回 Base64 图像数据：`data[].b64_json`。不要发送 
 
 成功响应主要字段：`created`、`data[].b64_json`、`data[].revised_prompt` 和 `usage`。流式响应的事件类型包括 `image_generation.partial_image`、`image_generation.completed`、`image_edit.partial_image`、`image_edit.completed`。
 
-## Nano Banana Pro（Gemini 3 Pro Image）
+## Gemini 图像模型（Nano Banana）
 
-模型 ID：`gemini-3-pro-image`。Nano Banana Pro 是面向复杂视觉任务的推理型图像模型，支持：
+Darl 的 Gemini 原生兼容路由支持以下模型 ID：
 
-- 文本和图像输入；文本和图像输出。
-- 复杂图像编辑、产品广告图、专业资产、信息图和准确文字渲染。
-- 最高 4K 输出、Google Search grounding 和 Thinking。
-- 参考图组合：官方指南按对象、人物和风格给出类别上限，总参考图数量可达到 14 张；实际限制以模型版本和网关为准。
-- 所有生成图像包含 SynthID 水印。
+| 模型 ID | 定位 | 输出尺寸 | 参考图能力（官方模型指南） |
+|---|---|---|---|
+| `gemini-3.1-flash-image-preview` | 速度、并发和成本优先；适合批量草稿与高并发任务 | `0.5K`、`1K`、`2K`、`4K` | 最多 10 张物体图、4 张人物图；总数不超过 14 张 |
+| `gemini-3-pro-image-preview` | 复杂推理、精细编辑和专业资产质量优先 | `1K`、`2K`、`4K` | 最多 6 张物体图、5 张人物图、3 张风格图；总数不超过 14 张 |
+| `gemini-3.1-flash-image` | 官方当前稳定 ID，对应 Flash Image | `0.5K`、`1K`、`2K`、`4K` | 与 Flash Image 的官方限制一致 |
+| `gemini-3-pro-image` | 官方当前稳定 ID，对应 Pro Image | `1K`、`2K`、`4K` | 与 Pro Image 的官方限制一致 |
+
+前两个 `-preview` ID 是 Darl 当前 Gemini 通道暴露的预览模型 ID；上游渠道是否开通、模型是否可用以及具体参数限制以实际渠道为准。Google 当前公开模型页使用不带 `-preview` 的稳定 ID，不能把稳定 ID 或预览 ID 当作所有渠道都可互换。
 
 ### 请求路径
-
-使用以下 Gemini 兼容路径：
 
 ```http
 POST /v1beta/models/{model}:generateContent
 ```
 
-路径参数 `{model}` 必须填写 `gemini-3-pro-image`。接口使用 Bearer Token 鉴权：
+`{model}` 填写上表中的模型 ID。Darl 使用 Bearer Token 鉴权；Google 直连 API 的 `x-goog-api-key` 不适用于 Darl：
 
 ```http
 Authorization: Bearer {{api_key}}
@@ -88,25 +89,20 @@ Content-Type: application/json
     {
       "role": "user",
       "parts": [
-        {
-          "text": "生成一张高端产品广告图，主体是白色香水瓶，棚拍光线，画面中包含清晰的品牌标题。"
-        }
+        {"text": "生成一张高端产品广告图，主体是白色香水瓶，棚拍光线，画面中包含清晰的品牌标题。"}
       ]
     }
   ],
   "generationConfig": {
     "responseModalities": ["IMAGE"],
-    "imageConfig": {
-      "aspectRatio": "16:9",
-      "imageSize": "2K"
-    }
+    "imageConfig": {"aspectRatio": "16:9", "imageSize": "2K"}
   }
 }
 ```
 
 ### 图像编辑与参考图
 
-在同一个 `contents[].parts[]` 中放入文本和图像：
+在同一个 `contents[].parts[]` 中按“文本说明 → 图像”的顺序放入编辑指令和参考图：
 
 ```json
 {
@@ -133,25 +129,25 @@ Content-Type: application/json
 
 - `inlineData.data` 是纯 Base64，不要带 `data:image/png;base64,` 前缀。
 - `inlineData.mimeType` 应填写真实 MIME 类型，例如 `image/png`、`image/jpeg` 或 `image/webp`。
-- 也可以使用 `fileData.fileUri` 引用已上传的文件。
-- 多张参考图应按“文本说明 → 参考图”的顺序放入同一 `parts`，并在提示词中说明每张图的用途。
-- 官方指南对 Pro 的类别限制包括对象、人物和风格参考图；不要把 14 张总上限理解为每一类别都能传 14 张。
+- 也可以使用 `fileData.fileUri` 引用已上传的文件；文件 URI 必须对上游 Gemini 服务可访问。
+- 多张参考图继续追加 `inlineData` 或 `fileData` part，并在提示词中说明每张图的用途；总参考图数不要超过 14 张。
+- Darl 原生 Gemini 路由使用 `contents` / `parts` 格式。GEEKAI 等其他兼容服务的 `messages` / `image_url` / `background` 字段不能直接套用到本接口。
 
 ### 输出配置
 
-`generationConfig.responseModalities` 是输出模态的精确声明：
+`generationConfig.responseModalities`：
 
-- `["IMAGE"]`：只要图像。
-- `["TEXT", "IMAGE"]`：需要文字和图像交错输出时使用，Nano Banana Pro 支持该模式。
+- `["IMAGE"]`：只返回图像。
+- `["TEXT", "IMAGE"]`：需要文字和图像交错输出时使用。
 
 `generationConfig.imageConfig`：
 
-- `aspectRatio`：`1:1`、`2:3`、`3:2`、`3:4`、`4:3`、`4:5`、`5:4`、`9:16`、`16:9`、`21:9`。
-- `imageSize`：`1K`、`2K`、`4K`，必须使用大写 `K`，默认 `1K`。
+- `aspectRatio`：通用比例为 `1:1`、`2:3`、`3:2`、`3:4`、`4:3`、`4:5`、`5:4`、`9:16`、`16:9`、`21:9`；Flash 还支持 `1:4`、`4:1`、`1:8`、`8:1`。非标准比例是否被当前渠道接受，以实际请求为准。
+- `imageSize`：Flash 可用 `0.5K`、`1K`、`2K`、`4K`；Pro 可用 `1K`、`2K`、`4K`。必须使用大写 `K`，未设置时通常为 `1K`。
 
 ### Google Search grounding
 
-使用 `tools` 启用实时网页搜索：
+可通过 `tools` 请求实时网页搜索：
 
 ```json
 {
@@ -163,9 +159,7 @@ Content-Type: application/json
       ]
     }
   ],
-  "tools": [
-    {"googleSearch": {}}
-  ],
+  "tools": [{"googleSearch": {}}],
   "generationConfig": {
     "responseModalities": ["TEXT", "IMAGE"],
     "imageConfig": {"aspectRatio": "16:9", "imageSize": "2K"}
@@ -173,13 +167,13 @@ Content-Type: application/json
 }
 ```
 
-搜索结果会影响模型生成，并可能在响应中返回 `groundingMetadata`、搜索查询、引用 URL、搜索建议和文本引用。展示带搜索依据的文本或信息图时，应保留这些引用信息。Nano Banana Pro 使用网页搜索，不要在 Pro 接口中默认填写 `imageSearch`。
+启用后响应可能包含 `groundingMetadata`、搜索查询和引用信息。展示带搜索依据的内容时应保留来源。Flash 的 Image Search 是上游官方能力，但 Darl 原生 `generateContent` 路由是否映射该能力取决于渠道；未实测前不要额外填写其他服务的 `search_types` 字段。
 
-### 安全设置与 Thinking
+### Thinking、多轮编辑与安全
 
-可选 `safetySettings` 为每个安全类别设置阈值：`HARM_CATEGORY_HARASSMENT`、`HARM_CATEGORY_HATE_SPEECH`、`HARM_CATEGORY_SEXUALLY_EXPLICIT`、`HARM_CATEGORY_DANGEROUS_CONTENT`、`HARM_CATEGORY_CIVIC_INTEGRITY`、`HARM_CATEGORY_JAILBREAK`。同一类别最多出现一次；未设置的类别使用模型默认值。
-
-Nano Banana Pro 的 Thinking 默认开启，官方图像指南说明不能在 API 中关闭。响应中的思考片段可能带 `thought` 和 `thoughtSignature`；多轮请求如需继续对话，应按官方要求原样回传签名。`thinkingConfig` 属于通用 Gemini 配置，不能把 `includeThoughts: false` 当作关闭模型内部 Thinking。
+- 两个 Gemini 3 图像模型均可能使用 Thinking；Thinking 的内部过程不能通过 `includeThoughts: false` 关闭。需要继续多轮对话时，按上游要求原样回传响应中的 `thoughtSignature`。
+- 可在 `generationConfig.thinkingConfig` 中传递 `thinkingLevel` 或 `thinkingBudget`，但具体取值和是否生效取决于模型版本与渠道。
+- 可选 `safetySettings` 为安全类别设置阈值；同一类别最多传一个设置，未设置的类别使用模型默认阈值。
 
 ### 响应结构
 
@@ -196,10 +190,21 @@ usageMetadata                                     token 用量
 promptFeedback                                    提示词级别拦截反馈
 ```
 
-图像生成失败或被安全策略拦截时，重点检查 `promptFeedback.blockReason`、`candidates[].finishReason` 和 `safetyRatings`。图像相关停止原因包括 `IMAGE_SAFETY`、`IMAGE_PROHIBITED_CONTENT`、`IMAGE_OTHER`、`NO_IMAGE`；Google Search grounding 还应检查 `groundingMetadata` 和引用信息。
+图像生成失败或被安全策略拦截时，重点检查 `promptFeedback.blockReason`、`candidates[].finishReason` 和 `safetyRatings`。常见图像相关停止原因包括 `IMAGE_SAFETY`、`IMAGE_PROHIBITED_CONTENT`、`IMAGE_OTHER`、`NO_IMAGE`。生成图像包含 SynthID 水印。
 
 ## 主要错误
 
-- `400`：请求参数、图像尺寸、输入图像、mask、模型或生成配置无效。
+- `400`：请求参数、图像尺寸、输入图像、模型或生成配置无效。
 - `401`：Bearer Token 缺失或无效。
 - Gemini 安全策略拦截时，检查响应中的 `promptFeedback`、`finishReason` 和 `safetyRatings`。
+
+## 官方来源
+
+- [OpenAI 图像生成指南](https://developers.openai.com/api/docs/guides/image-generation)
+- [OpenAI GPT Image 2 模型页](https://developers.openai.com/api/docs/models/gpt-image-2)
+- [Google 图像生成指南](https://ai.google.dev/gemini-api/docs/image-generation)
+- [Google Gemini 3.1 Flash Image 模型页](https://ai.google.dev/gemini-api/docs/models/gemini-3.1-flash-image)
+- [Google Gemini 3 Pro Image 模型页](https://ai.google.dev/gemini-api/docs/models/gemini-3-pro-image)
+- [Google generateContent API 参考](https://ai.google.dev/api/generate-content)
+- [GEEKAI Gemini 3.1 Flash Image 文档](https://docs.geekai.co/cn/docs/image/google/gemini-3.1-flash-image)
+- [GEEKAI Gemini 3 Pro Image 文档](https://docs.geekai.co/cn/docs/image/google/gemini-3-pro-image)
