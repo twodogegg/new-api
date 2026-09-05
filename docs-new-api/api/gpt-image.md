@@ -40,11 +40,24 @@ curl 'https://api.darl.cn/v1/images/generations' \
 | `size` | string | 否 | `auto` 或 `WIDTHxHEIGHT`；宽高均为 16 的倍数，最长边不超过 3840px，宽高比不超过 3:1。 |
 | `quality` | string | 否 | `low`、`medium`、`high` 或 `auto`；生成接口省略时使用 `auto`。 |
 | `n` | integer | 否 | 生成数量，`1`–`10`，默认 `1`。 |
-| `output_format` | string | 否 | `png`、`jpeg` 或 `webp`。 |
+| `output_format` | string | 否 | `png`（默认）、`jpeg` 或 `webp`；透明背景仅支持 `png` 和 `webp`。 |
 | `output_compression` | integer | 否 | JPEG/WebP 压缩级别，`0`–`100`。 |
-| `background` | string | 否 | `opaque` 或 `auto`；不支持 `transparent`。 |
+| `background` | string | 否 | `transparent`、`opaque` 或 `auto`；透明背景目前为预览功能。 |
 
 GPT Image 2 始终返回 Base64 图像数据，不要传入 `response_format`。成功响应中的图像位于 `data[].b64_json`。
+
+如需透明 PNG，将 `background` 设为 `transparent`，并将 `output_format` 设为 `png`：
+
+```json
+{
+  "model": "gpt-image-2",
+  "prompt": "一只橘猫的写实全身照，主体边缘清晰，无阴影",
+  "background": "transparent",
+  "output_format": "png"
+}
+```
+
+透明背景也支持 `webp`，但不支持 `jpeg`。
 
 ## 编辑图像
 
@@ -66,6 +79,7 @@ curl 'https://api.darl.cn/v1/images/edits' \
 
 - `image` 支持一张或多张 PNG、JPEG、WEBP 或非动画 GIF；多张图片可重复传入 `image[]`。
 - 可选 `mask` 用于局部编辑，必须与第一张输入图像的格式和尺寸相同，并且包含 alpha 通道。
+- 编辑结果同样可以通过 `background=transparent` 与 `output_format=png` 输出透明 PNG。
 - 每张输入图像和 mask 均应小于 50MB。
 
 ## 成功响应
