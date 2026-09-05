@@ -10,19 +10,13 @@ New API 使用统一的 `content` 多模态格式提供 Seedance 视频生成能
 | `GET` | `/v1/videos/{id}` | 查询任务状态与结果 |
 | `GET` | `/v1/videos/{id}/content` | 下载生成完成的视频 |
 
-基础地址使用服务提供方给出的 `https://<API_BASE_URL>`。所有接口均使用 Bearer Token：
-
-```http
-Authorization: Bearer <YOUR_API_KEY>
-```
-
 ## 快速开始
 
 创建一个文生视频任务：
 
 ```bash
-curl -X POST "https://<API_BASE_URL>/v1/videos" \
-  -H "Authorization: Bearer <YOUR_API_KEY>" \
+curl -X POST "https://api.darl.cn/v1/videos" \
+  -H "Authorization: Bearer YOUR_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
     "model": "seedance-2.0-mini",
@@ -64,7 +58,7 @@ Content-Type: application/json
 | --- | --- | ---: | --- |
 | `model` | string | 是 | 模型名称。可通过 `GET /v1/models` 查询当前可用模型 |
 | `content` | array | 是 | 文本与媒体素材序列，不能为空，并且至少包含一个非空文本项 |
-| `duration` | integer | 是 | 视频时长，单位为秒，必须为正整数；具体范围由模型决定 |
+| `duration` | integer | 是 | 视频时长，单位为秒，必须为正整数；模型范围见下表 |
 | `ratio` | string | 是 | 画面比例，例如 `16:9`、`9:16`、`1:1`、`4:3`、`3:4`、`21:9` |
 | `resolution` | string | 是 | 输出分辨率，例如 `480p`、`720p`、`1080p` |
 | `generate_audio` | boolean | 否 | 是否生成同步音频，取决于模型是否支持 |
@@ -76,6 +70,17 @@ Content-Type: application/json
 ::: tip 模型能力
 不同模型支持的时长、分辨率、素材类型和可选参数可能不同。如果请求包含模型不支持的显式参数，接口会返回 `400`，不会静默忽略。
 :::
+
+### 模型与素材支持
+
+以下列出当前接入方式已明确的限制。模型是否开放以[模型查询](../models)为准；若服务为模型配置了别名，请使用返回的实际 ID。
+
+| 模型 ID | 素材支持 | 已明确的限制 |
+| --- | --- | --- |
+| `seedance-2.0-mini`、`seedance-2.0-fast` | 文本、参考图片 | 不支持首尾帧、参考视频、参考音频和 `generate_audio`（包括 `false`） |
+| `dreamina-seedance-2-0-mini-hc`、`dreamina-seedance-2-0-fast-hc`、`dreamina-seedance-2-0-hc` | 文本、参考图片、参考视频、参考音频 | 时长 `4`–`15` 秒；最多 9 张图片、3 段视频、3 段音频；不支持首尾帧和 `guidance_scale` |
+
+其他 Seedance 模型的能力不能由上述名称推断。未列出精确时长或分辨率枚举的模型，本文不承诺所有正整数时长或所有分辨率都可用。
 
 ### content 元素
 
@@ -121,7 +126,7 @@ Content-Type: application/json
 - `image_url`、`video_url`、`audio_url` 必须携带与类型一致的 URL 字段。
 - 媒体 URL 对象中只能包含 `url`。
 - `role` 必须与媒体类型匹配。
-- 支持多素材的模型最多接受 9 张图片、3 段视频和 3 段音频。
+- 素材数量限制按模型区分，见上方模型表。
 - 视频或音频参考可能要求同时提供至少一张参考图片。
 - 首帧、尾帧以及多素材组合是否可用，由具体模型决定。
 
@@ -171,7 +176,7 @@ Content-Type: application/json
 
 ### 首尾帧生成视频
 
-首尾帧能力取决于模型。尾帧不能脱离首帧单独使用。
+以下为支持首尾帧模型的请求结构，`<SEEDANCE_MODEL>` 需要替换为已确认支持此能力的模型 ID。上方模型表中的模型均不支持此模式。尾帧不能脱离首帧单独使用。
 
 ```json
 {
@@ -204,11 +209,11 @@ Content-Type: application/json
 
 ### 多素材参考
 
-多图片、视频和音频参考能力取决于模型。
+以下使用支持多素材的模型，请先确认当前密钥可访问该模型，并替换所有素材 URL：
 
 ```json
 {
-  "model": "<SEEDANCE_MODEL>",
+  "model": "dreamina-seedance-2-0-hc",
   "content": [
     {
       "type": "text",
@@ -249,8 +254,8 @@ GET /v1/videos/{id}
 ```
 
 ```bash
-curl "https://<API_BASE_URL>/v1/videos/task_xxxxxxxxx" \
-  -H "Authorization: Bearer <YOUR_API_KEY>"
+curl "https://api.darl.cn/v1/videos/task_xxxxxxxxx" \
+  -H "Authorization: Bearer YOUR_API_KEY"
 ```
 
 任务状态只有以下四种：
@@ -278,7 +283,7 @@ curl "https://<API_BASE_URL>/v1/videos/task_xxxxxxxxx" \
   "id": "task_xxxxxxxxx",
   "status": "succeeded",
   "content": {
-    "video_url": "https://<API_BASE_URL>/v1/videos/task_xxxxxxxxx/content"
+    "video_url": "https://api.darl.cn/v1/videos/task_xxxxxxxxx/content"
   }
 }
 ```
@@ -296,7 +301,7 @@ curl "https://<API_BASE_URL>/v1/videos/task_xxxxxxxxx" \
 }
 ```
 
-建议使用逐步延长的轮询间隔，并在状态变为 `succeeded` 或 `failed` 后停止轮询。
+状态变为 `succeeded` 或 `failed` 表示任务已结束。
 
 ## 下载视频
 
@@ -307,8 +312,8 @@ GET /v1/videos/{id}/content
 只有任务状态为 `succeeded` 时才能下载。使用 `content.video_url`，或直接请求下载接口：
 
 ```bash
-curl -L "https://<API_BASE_URL>/v1/videos/task_xxxxxxxxx/content" \
-  -H "Authorization: Bearer <YOUR_API_KEY>" \
+curl -L "https://api.darl.cn/v1/videos/task_xxxxxxxxx/content" \
+  -H "Authorization: Bearer YOUR_API_KEY" \
   --output result.mp4
 ```
 
@@ -316,7 +321,7 @@ curl -L "https://<API_BASE_URL>/v1/videos/task_xxxxxxxxx/content" \
 
 ## 错误处理
 
-创建和查询任务失败时，响应通常为：
+创建和查询任务失败时，响应通常为以下格式；鉴权阶段的错误结构另见[错误说明](../errors)：
 
 ```json
 {

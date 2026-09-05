@@ -13,7 +13,7 @@ export default defineConfig({
       'link',
       {
         rel: 'icon',
-        href: '/favicon.svg'
+        href: '/docs/favicon.svg'
       }
     ]
   ],
@@ -25,37 +25,6 @@ export default defineConfig({
       { text: 'API 文档', link: '/api/' }
     ],
     sidebar: {
-      '/api/seedance/': [
-        {
-          text: 'Seedance',
-          items: [
-            { text: '视频 API', link: '/api/seedance/' },
-            { text: '素材文件 API', link: '/api/seedance/files' }
-          ]
-        },
-        {
-          text: '其他文档',
-          items: [
-            { text: 'API 文档概览', link: '/api/' },
-            { text: 'MiniMax H3', link: '/api/minimax/' }
-          ]
-        }
-      ],
-      '/api/minimax/': [
-        {
-          text: 'MiniMax',
-          items: [
-            { text: 'MiniMax H3 视频 API', link: '/api/minimax/' }
-          ]
-        },
-        {
-          text: '其他文档',
-          items: [
-            { text: 'API 文档概览', link: '/api/' },
-            { text: 'Seedance 视频 API', link: '/api/seedance/' }
-          ]
-        }
-      ],
       '/guide/': [
         {
           text: '开始使用',
@@ -69,14 +38,24 @@ export default defineConfig({
         {
           text: 'API 文档',
           items: [
-            { text: '文档概览', link: '/api/' }
+            { text: '文档概览', link: '/api/' },
+            { text: '模型查询', link: '/api/models' },
+            { text: '错误说明', link: '/api/errors' }
+          ]
+        },
+        {
+          text: '文本',
+          items: [
+            { text: '聊天 API', link: '/api/chat' },
+            { text: 'Responses API', link: '/api/responses' }
           ]
         },
         {
           text: '图像',
           collapsed: false,
           items: [
-            { text: 'GPT 与 Google 图像 API', link: '/api/image-models' },
+            { text: 'GPT Image 2 图片 API', link: '/api/gpt-image' },
+            { text: 'Google Gemini 图片 API', link: '/api/google-image' },
             { text: 'Dola Seedream 5.0 Pro', link: '/api/dola-seedream-5' }
           ]
         },

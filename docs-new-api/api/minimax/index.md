@@ -1,8 +1,8 @@
 # MiniMax H3 视频生成接口
 
-MiniMax H3 通过 New API 的统一视频入口调用。基础地址使用服务提供方给出的 `https://<API_BASE_URL>`。本文说明 MiniMax H3 的模型配置、参数范围和素材组合约束；Seedance 的规则见 [Seedance 视频 API](../seedance/)。
+MiniMax H3 通过 New API 的统一视频入口调用。本文说明 MiniMax H3 的模型配置、参数范围和素材组合约束；Seedance 的规则见 [Seedance 视频 API](../seedance/)。
 
-## 接口与鉴权
+## 接口说明
 
 ```text
 POST /v1/videos
@@ -23,13 +23,32 @@ POST /v1/videos/{id}/second-sampling
 }
 ```
 
-所有请求使用 `Authorization: Bearer <token>` 鉴权。创建任务仅接受 `application/json`。任务状态统一为 `queued`、`processing`、`succeeded` 和 `failed`；成功后从查询响应的 `content.video_url` 获取下载地址。
+所有请求的鉴权方式见 [API 文档概览](../)。创建任务仅接受 `application/json`。任务状态统一为 `queued`、`processing`、`succeeded` 和 `failed`；成功后从查询响应的 `content.video_url` 获取下载地址。
 
 `{id}` 始终是 New API 公开任务 ID。查询、下载、取消和二次采样均使用该 ID。
 
 ## 创建任务
 
 请求中的 `model` 必须填写 `MiniMax-H3`。
+
+### 文生视频
+
+```bash
+curl 'https://api.darl.cn/v1/videos' \
+  -H 'Authorization: Bearer YOUR_API_KEY' \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "model": "MiniMax-H3",
+    "content": [{"type": "text", "text": "一只橘猫在窗台上伸懒腰，午后自然光。"}],
+    "duration": 5,
+    "ratio": "16:9",
+    "resolution": "480P"
+  }'
+```
+
+### 首帧生成视频
+
+以下请求体使用相同的创建接口，将示例 URL 替换为真实图片地址：
 
 ```json
 {
@@ -135,14 +154,27 @@ POST /v1/videos/{id}/second-sampling
 
 生成成功后查询：
 
+```bash
+curl 'https://api.darl.cn/v1/videos/task_xxxxxxxxx' \
+  -H 'Authorization: Bearer YOUR_API_KEY'
+```
+
 ```json
 {
   "id": "task_xxxxxxxxx",
   "status": "succeeded",
   "content": {
-    "video_url": "https://<API_BASE_URL>/v1/videos/task_xxxxxxxxx/content"
+    "video_url": "https://api.darl.cn/v1/videos/task_xxxxxxxxx/content"
   }
 }
+```
+
+将 `task_xxxxxxxxx` 替换为创建响应中的 `id`。状态为 `succeeded` 时下载：
+
+```bash
+curl -L 'https://api.darl.cn/v1/videos/task_xxxxxxxxx/content' \
+  -H 'Authorization: Bearer YOUR_API_KEY' \
+  --output result.mp4
 ```
 
 ## 取消或删除任务
@@ -156,7 +188,7 @@ DELETE /v1/videos/{id}
 - 任务仍为 `queued` 或运行中时，取消生成并返回 `action: "cancel"` 与 `status: "cancelled"`。
 - 任务已经结束时，删除生成记录并返回 `action: "delete"`；New API 保留任务和用量记录，方便继续查询历史。
 - 当前状态不允许操作时，返回对应的错误响应。
-- 任务在请求期间发生状态变化时，返回 `409 task_state_changed`；请重新查询任务后再决定是否重试。
+- 任务在请求期间发生状态变化时，返回 `409 task_state_changed`。
 
 成功取消示例：
 
@@ -170,4 +202,4 @@ DELETE /v1/videos/{id}
 
 随后 `GET /v1/videos/{id}` 会返回本地统一状态 `failed`。任务不属于 MiniMax H3 时，接口返回 `501 task_cancellation_not_supported`。
 
-失败响应遵循任务接口的通用错误格式。
+失败响应见[错误说明](../errors#视频任务接口)。

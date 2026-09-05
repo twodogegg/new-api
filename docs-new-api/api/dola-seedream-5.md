@@ -1,19 +1,6 @@
 # Dola Seedream 5.0 Pro 图像 API
 
-## 服务地址
-
-基础地址：`https://<API_BASE_URL>`
-
-## 鉴权
-
-所有接口使用 Bearer Token：
-
-```yaml
-Authorization: Bearer {{api_key}}
-Content-Type: application/json
-```
-
-不要把真实 API Key 写入接口示例或文档。
+模型 ID 为 `dola-seedream-5-0-pro-260628-ep`，请先通过[模型查询](./models)确认当前密钥可访问此模型。
 
 ## 接口
 
@@ -21,15 +8,16 @@ Content-Type: application/json
 
 ## 请求示例
 
-```json
-{
-  "model": "dola-seedream-5-0-pro-260628-ep",
-  "prompt": "一只橘猫坐在窗边，午后阳光，写实摄影风格",
-  "n": 1,
-  "size": "1024x1024",
-  "aspect_ratio": "1:1",
-  "response_format": "url"
-}
+```bash
+curl 'https://api.darl.cn/v1/images/generations' \
+  -H 'Authorization: Bearer YOUR_API_KEY' \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "model": "dola-seedream-5-0-pro-260628-ep",
+    "prompt": "一只橘猫坐在窗边，午后阳光，写实摄影风格",
+    "n": 1,
+    "response_format": "url"
+  }'
 ```
 
 ## 参数
@@ -38,27 +26,30 @@ Content-Type: application/json
 |---|---|---:|---|
 | `model` | string | 是 | 固定为 `dola-seedream-5-0-pro-260628-ep`。 |
 | `prompt` | string | 是 | 图像描述。 |
-| `n` | integer | 否 | 生成数量，`1`–`128`，默认 `1`。 |
-| `size` | string | 否 | 输出尺寸或分辨率档位。 |
-| `aspect_ratio` | string | 否 | 输出宽高比，例如 `1:1`、`16:9`、`9:16`。 |
-| `quality` | string | 否 | 图像质量档位。 |
-| `response_format` | string | 否 | `url` 或 `b64_json`。 |
-| `image` | string / array | 否 | 单张或多张参考图 URL。 |
-| `mask` | string | 否 | 编辑或局部生成所用的蒙版 URL。 |
-| `input_fidelity` | string | 否 | 参考图保真度。 |
-| `background` | string | 否 | 背景模式。 |
-| `moderation` | string / object | 否 | 内容审核设置。 |
-| `output_format` | string | 否 | 输出图像编码格式。 |
-| `output_compression` | integer | 否 | 兼容输出格式的压缩级别。 |
-| `partial_images` | integer | 否 | 流式响应中的中间图数量。 |
-| `watermark` | boolean | 否 | 水印开关。 |
-| `stream` | boolean | 否 | 启用图片流式响应。 |
+| `n` | integer | 否 | 请求生成数量，默认 `1`。接口入口上限为 `128`，不代表模型单次支持生成 128 张。 |
+| `response_format` | string | 否 | 期望的返回格式，`url` 或 `b64_json`；本文显式使用 `url`，Base64 格式需要模型支持。 |
+| `image` | string / array | 否 | 参考图 URL 字符串或 URL 数组。 |
+| `images` | array | 否 | 另一种参考图输入字段，URL 数组；与 `image` 选择一种使用。 |
 
-除 `model`、`prompt` 和 `n` 的范围外，可选字段是否被模型接受及其具体效果取决于所选模型。`input_reference` 不属于本接口参数；参考图请使用 `image` 或 `images`。
+`size`、`aspect_ratio`、`quality`、`mask`、`input_fidelity`、`background`、`moderation`、`output_format`、`output_compression` 和 `watermark` 属于图像接口可传递的扩展字段，但当前尚无此模型的完整支持范围可供查阅。首次调用可省略这些字段，使用模型默认设置；不要直接套用 GPT 图像模型的参数枚举。
+
+`input_reference` 不属于本接口参数；参考图请使用 `image` 或 `images`。
 
 ## 参考图
 
-参考图使用可公开访问的 URL。可以先通过文件服务上传素材：`POST /v1/files`，再查询 `GET /v1/files/{file_id}`，将响应中的 `url` 填入 `image` 或 `images`。不要传递视频接口使用的 `content`、`asset://` 或 `input_reference`。
+参考图使用可公开访问的 URL。可以先通过[素材文件 API](./seedance/files)上传，再查询文件，将响应中的 `url` 填入 `image` 或 `images`。不要传递视频接口使用的 `content`、`asset://` 或 `input_reference`。
+
+单张参考图请求体示例，将素材地址替换为真实 URL：
+
+```json
+{
+  "model": "dola-seedream-5-0-pro-260628-ep",
+  "prompt": "保留参考图主体，将背景换成浅灰色摄影棚。",
+  "image": "https://media.example.com/product.png",
+  "n": 1,
+  "response_format": "url"
+}
+```
 
 ## 成功响应
 
@@ -75,8 +66,17 @@ Content-Type: application/json
 
 当 `response_format` 为 `b64_json` 且模型支持时，结果位于 `data[].b64_json`。
 
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `created` | integer | Unix 秒级时间戳 |
+| `data` | array | 返回的图像列表 |
+| `data[].url` | string | 图像下载地址，URL 格式返回时使用 |
+| `data[].b64_json` | string | Base64 图像数据，Base64 格式返回时使用 |
+
 ## 错误
 
 - `400`：模型名、请求参数、`n`、提示词或参考图无效。
 - `401`：Bearer Token 缺失或无效。
 - `502`：图片服务暂时不可用或返回了无效响应。
+
+完整错误结构见[错误说明](./errors)。

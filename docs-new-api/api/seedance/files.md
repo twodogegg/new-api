@@ -14,13 +14,7 @@
 | `POST` | `/api/v3/files/uploads` | 兼容格式上传 |
 | `GET` | `/api/v3/files/{file_id}` | 兼容格式查询 |
 
-基础地址使用服务提供方给出的 `https://<API_BASE_URL>`。所有接口均使用 Bearer Token：
-
-```http
-Authorization: Bearer <YOUR_API_KEY>
-```
-
-文件按 API Key 所属用户隔离。其他用户无法查询或下载该文件。
+文件查询和下载接口按 API Key 所属用户校验权限。查询返回的 `url` 可能公开可访问，或携带临时签名；持有该 URL 的人可能直接访问素材，请勿公开分享私有素材地址。
 
 ## 上传素材
 
@@ -39,8 +33,8 @@ Content-Type: multipart/form-data
 服务端会根据文件内容识别类型，不仅依赖扩展名。支持图片、视频、音频和 OGG 媒体内容；空文件、无法识别的文件或超过大小限制的文件会被拒绝。
 
 ```bash
-curl -X POST "https://<API_BASE_URL>/v1/files" \
-  -H "Authorization: Bearer <YOUR_API_KEY>" \
+curl -X POST "https://api.darl.cn/v1/files" \
+  -H "Authorization: Bearer YOUR_API_KEY" \
   -F "file=@./person.png" \
   -F "purpose=vision"
 ```
@@ -65,7 +59,7 @@ curl -X POST "https://<API_BASE_URL>/v1/files" \
 | `filename` | string | 文件名 |
 | `purpose` | string | 文件用途 |
 | `bytes` | integer | 文件字节数 |
-| `created_at` | integer | Unix 时间戳 |
+| `created_at` | integer | Unix 秒级时间戳 |
 
 ## 查询素材
 
@@ -74,8 +68,8 @@ GET /v1/files/{file_id}
 ```
 
 ```bash
-curl "https://<API_BASE_URL>/v1/files/file_a1b2c3d4" \
-  -H "Authorization: Bearer <YOUR_API_KEY>"
+curl "https://api.darl.cn/v1/files/file_a1b2c3d4" \
+  -H "Authorization: Bearer YOUR_API_KEY"
 ```
 
 查询成功：
@@ -92,7 +86,7 @@ curl "https://<API_BASE_URL>/v1/files/file_a1b2c3d4" \
 }
 ```
 
-`url` 可能是公共地址，也可能是有有效期的临时地址。临时地址的有效期必须覆盖视频任务的排队和生成时间。
+`url` 可能是公共地址，也可能是有有效期的临时地址。临时地址失效后，可通过本查询接口重新获取；使用新地址前应确认文件仍然可访问。接口当前不返回统一的到期时间字段。
 
 ::: warning
 不要把 `file_id` 直接写入视频请求的 `image_url.url`、`video_url.url` 或 `audio_url.url`。应先查询文件，再使用响应中的 `url`。
@@ -119,8 +113,8 @@ GET /v1/files/{file_id}/content
 接口验证文件归属后返回 `307 Temporary Redirect`，重定向到文件的可下载地址。客户端需要允许跟随重定向：
 
 ```bash
-curl -L "https://<API_BASE_URL>/v1/files/file_a1b2c3d4/content" \
-  -H "Authorization: Bearer <YOUR_API_KEY>" \
+curl -L "https://api.darl.cn/v1/files/file_a1b2c3d4/content" \
+  -H "Authorization: Bearer YOUR_API_KEY" \
   --output person.png
 ```
 
@@ -129,12 +123,31 @@ curl -L "https://<API_BASE_URL>/v1/files/file_a1b2c3d4/content" \
 兼容上传接口只接受 `file` 字段：
 
 ```bash
-curl -X POST "https://<API_BASE_URL>/api/v3/files/uploads" \
-  -H "Authorization: Bearer <YOUR_API_KEY>" \
+curl -X POST "https://api.darl.cn/api/v3/files/uploads" \
+  -H "Authorization: Bearer YOUR_API_KEY" \
   -F "file=@./person.png"
 ```
 
-兼容格式的上传和查询响应不包含 `purpose`，其他主要字段与标准接口相同：
+兼容上传响应不包含 `purpose` 和 `url`：
+
+```json
+{
+  "id": "file_a1b2c3d4",
+  "object": "file",
+  "filename": "person.png",
+  "bytes": 248102,
+  "created_at": 1781180000
+}
+```
+
+上传完成后查询文件，取得访问地址：
+
+```bash
+curl 'https://api.darl.cn/api/v3/files/file_a1b2c3d4' \
+  -H 'Authorization: Bearer YOUR_API_KEY'
+```
+
+兼容查询响应包含 `url`，不包含 `purpose`：
 
 ```json
 {
