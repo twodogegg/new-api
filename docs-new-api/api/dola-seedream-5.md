@@ -9,7 +9,7 @@
 ## 请求示例
 
 ```bash
-curl 'https://api.darl.cn/v1/images/generations' \
+curl 'https://your-api-domain.example/v1/images/generations' \
   -H 'Authorization: Bearer YOUR_API_KEY' \
   -H 'Content-Type: application/json' \
   -d '{

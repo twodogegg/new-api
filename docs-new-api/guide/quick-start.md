@@ -6,7 +6,7 @@
 
 ## 第一步：获取 API Key
 
-打开[控制台](https://api.darl.cn)，登录后进入 [API Key 管理](https://api.darl.cn/keys)，创建并复制 API Key。将下方命令中的 `YOUR_API_KEY` 替换为你的密钥。
+打开[控制台](https://your-api-domain.example)，登录后进入 [API Key 管理](https://your-api-domain.example/keys)，创建并复制 API Key。将下方命令中的 `YOUR_API_KEY` 替换为你的密钥。
 
 ```bash
 export API_KEY='YOUR_API_KEY'
@@ -17,7 +17,7 @@ export API_KEY='YOUR_API_KEY'
 ## 第二步：查询可用模型
 
 ```bash
-curl 'https://api.darl.cn/v1/models' \
+curl 'https://your-api-domain.example/v1/models' \
   -H "Authorization: Bearer $API_KEY"
 ```
 
@@ -44,7 +44,7 @@ curl 'https://api.darl.cn/v1/models' \
 ## 第三步：发送第一条消息
 
 ```bash
-curl 'https://api.darl.cn/v1/chat/completions' \
+curl 'https://your-api-domain.example/v1/chat/completions' \
   -H "Authorization: Bearer $API_KEY" \
   -H 'Content-Type: application/json' \
   -d '{
@@ -79,6 +79,6 @@ curl 'https://api.darl.cn/v1/chat/completions' \
 
 ## 接入现有应用
 
-使用 OpenAI 兼容 SDK 时，将 `base_url` 设置为 `https://api.darl.cn/v1`，并配置 API Key。手写 HTTP 请求时使用本文的完整接口 URL，避免重复拼接 `/v1`。
+使用 OpenAI 兼容 SDK 时，将 `base_url` 设置为 `https://your-api-domain.example/v1`，并配置 API Key。手写 HTTP 请求时使用本文的完整接口 URL，避免重复拼接 `/v1`。
 
 继续查看[聊天 API](../api/chat)、[Responses API](../api/responses)、[GPT Image 2 图片 API](../api/gpt-image)、[Google Gemini 图片 API](../api/google-image)或 [Seedance 视频 API](../api/seedance/)。请求失败时参阅[错误说明](../api/errors)。

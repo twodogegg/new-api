@@ -14,7 +14,7 @@
 ## 文生图
 
 ```bash
-curl 'https://api.darl.cn/v1beta/models/gemini-3.1-flash-image-preview:generateContent' \
+curl 'https://your-api-domain.example/v1beta/models/gemini-3.1-flash-image-preview:generateContent' \
   -H 'Authorization: Bearer YOUR_API_KEY' \
   -H 'Content-Type: application/json' \
   -d '{

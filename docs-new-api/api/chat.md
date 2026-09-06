@@ -7,7 +7,7 @@
 `POST /v1/chat/completions`，请求体为 `application/json`。将 `YOUR_CHAT_MODEL` 替换为[模型列表](./models)中支持聊天接口的模型 ID。
 
 ```bash
-curl 'https://api.darl.cn/v1/chat/completions' \
+curl 'https://your-api-domain.example/v1/chat/completions' \
   -H 'Authorization: Bearer YOUR_API_KEY' \
   -H 'Content-Type: application/json' \
   -d '{

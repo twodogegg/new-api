@@ -33,7 +33,7 @@ Content-Type: multipart/form-data
 服务端会根据文件内容识别类型，不仅依赖扩展名。支持图片、视频、音频和 OGG 媒体内容；空文件、无法识别的文件或超过大小限制的文件会被拒绝。
 
 ```bash
-curl -X POST "https://api.darl.cn/v1/files" \
+curl -X POST "https://your-api-domain.example/v1/files" \
   -H "Authorization: Bearer YOUR_API_KEY" \
   -F "file=@./person.png" \
   -F "purpose=vision"
@@ -68,7 +68,7 @@ GET /v1/files/{file_id}
 ```
 
 ```bash
-curl "https://api.darl.cn/v1/files/file_a1b2c3d4" \
+curl "https://your-api-domain.example/v1/files/file_a1b2c3d4" \
   -H "Authorization: Bearer YOUR_API_KEY"
 ```
 
@@ -113,7 +113,7 @@ GET /v1/files/{file_id}/content
 接口验证文件归属后返回 `307 Temporary Redirect`，重定向到文件的可下载地址。客户端需要允许跟随重定向：
 
 ```bash
-curl -L "https://api.darl.cn/v1/files/file_a1b2c3d4/content" \
+curl -L "https://your-api-domain.example/v1/files/file_a1b2c3d4/content" \
   -H "Authorization: Bearer YOUR_API_KEY" \
   --output person.png
 ```
@@ -123,7 +123,7 @@ curl -L "https://api.darl.cn/v1/files/file_a1b2c3d4/content" \
 兼容上传接口只接受 `file` 字段：
 
 ```bash
-curl -X POST "https://api.darl.cn/api/v3/files/uploads" \
+curl -X POST "https://your-api-domain.example/api/v3/files/uploads" \
   -H "Authorization: Bearer YOUR_API_KEY" \
   -F "file=@./person.png"
 ```
@@ -143,7 +143,7 @@ curl -X POST "https://api.darl.cn/api/v3/files/uploads" \
 上传完成后查询文件，取得访问地址：
 
 ```bash
-curl 'https://api.darl.cn/api/v3/files/file_a1b2c3d4' \
+curl 'https://your-api-domain.example/api/v3/files/file_a1b2c3d4' \
   -H 'Authorization: Bearer YOUR_API_KEY'
 ```
 

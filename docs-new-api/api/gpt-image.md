@@ -20,7 +20,7 @@
 完整调用命令：
 
 ```bash
-curl 'https://api.darl.cn/v1/images/generations' \
+curl 'https://your-api-domain.example/v1/images/generations' \
   -H 'Authorization: Bearer YOUR_API_KEY' \
   -H 'Content-Type: application/json' \
   -d '{
@@ -66,7 +66,7 @@ GPT Image 2 始终返回 Base64 图像数据，不要传入 `response_format`。
 请求使用 `multipart/form-data`，`model`、`prompt` 和 `image` 必填：
 
 ```bash
-curl 'https://api.darl.cn/v1/images/edits' \
+curl 'https://your-api-domain.example/v1/images/edits' \
   -H 'Authorization: Bearer YOUR_API_KEY' \
   -F 'model=gpt-image-2' \
   -F 'prompt=保留主体不变，将背景替换为浅灰色摄影棚。' \

@@ -7,7 +7,7 @@
 `POST /v1/responses`，请求体为 `application/json`。将 `YOUR_RESPONSES_MODEL` 替换为[模型列表](./models)中支持此接口的模型 ID。
 
 ```bash
-curl 'https://api.darl.cn/v1/responses' \
+curl 'https://your-api-domain.example/v1/responses' \
   -H 'Authorization: Bearer YOUR_API_KEY' \
   -H 'Content-Type: application/json' \
   -d '{

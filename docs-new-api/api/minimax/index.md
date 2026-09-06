@@ -34,7 +34,7 @@ POST /v1/videos/{id}/second-sampling
 ### 文生视频
 
 ```bash
-curl 'https://api.darl.cn/v1/videos' \
+curl 'https://your-api-domain.example/v1/videos' \
   -H 'Authorization: Bearer YOUR_API_KEY' \
   -H 'Content-Type: application/json' \
   -d '{
@@ -155,7 +155,7 @@ POST /v1/videos/{id}/second-sampling
 生成成功后查询：
 
 ```bash
-curl 'https://api.darl.cn/v1/videos/task_xxxxxxxxx' \
+curl 'https://your-api-domain.example/v1/videos/task_xxxxxxxxx' \
   -H 'Authorization: Bearer YOUR_API_KEY'
 ```
 
@@ -163,16 +163,35 @@ curl 'https://api.darl.cn/v1/videos/task_xxxxxxxxx' \
 {
   "id": "task_xxxxxxxxx",
   "status": "succeeded",
+  "progress": {
+    "stage": "completed",
+    "current_step": 20,
+    "total_steps": 20,
+    "percent": 100,
+    "elapsed_seconds": null,
+    "estimated_remaining_seconds": 0
+  },
   "content": {
-    "video_url": "https://api.darl.cn/v1/videos/task_xxxxxxxxx/content"
+    "video_url": "https://your-api-domain.example/v1/videos/task_xxxxxxxxx/content"
   }
 }
 ```
 
+查询任务时，响应中的 `progress` 表示生成进度：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `stage` | string | 当前生成阶段；任务完成时为 `completed` |
+| `current_step` | integer | 当前推理步数 |
+| `total_steps` | integer | 推理总步数 |
+| `percent` | integer | 完成百分比，范围为 `0`–`100` |
+| `elapsed_seconds` | `number \| null` | 已耗时秒数；暂不可用时为 `null` |
+| `estimated_remaining_seconds` | `number \| null` | 预计剩余秒数；任务完成时为 `0` |
+
 将 `task_xxxxxxxxx` 替换为创建响应中的 `id`。状态为 `succeeded` 时下载：
 
 ```bash
-curl -L 'https://api.darl.cn/v1/videos/task_xxxxxxxxx/content' \
+curl -L 'https://your-api-domain.example/v1/videos/task_xxxxxxxxx/content' \
   -H 'Authorization: Bearer YOUR_API_KEY' \
   --output result.mp4
 ```

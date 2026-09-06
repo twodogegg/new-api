@@ -7,7 +7,7 @@
 `GET /v1/models`，无需请求体。
 
 ```bash
-curl 'https://api.darl.cn/v1/models' \
+curl 'https://your-api-domain.example/v1/models' \
   -H 'Authorization: Bearer YOUR_API_KEY'
 ```
 

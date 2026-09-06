@@ -15,7 +15,7 @@ New API 使用统一的 `content` 多模态格式提供 Seedance 视频生成能
 创建一个文生视频任务：
 
 ```bash
-curl -X POST "https://api.darl.cn/v1/videos" \
+curl -X POST "https://your-api-domain.example/v1/videos" \
   -H "Authorization: Bearer YOUR_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
@@ -254,7 +254,7 @@ GET /v1/videos/{id}
 ```
 
 ```bash
-curl "https://api.darl.cn/v1/videos/task_xxxxxxxxx" \
+curl "https://your-api-domain.example/v1/videos/task_xxxxxxxxx" \
   -H "Authorization: Bearer YOUR_API_KEY"
 ```
 
@@ -283,7 +283,7 @@ curl "https://api.darl.cn/v1/videos/task_xxxxxxxxx" \
   "id": "task_xxxxxxxxx",
   "status": "succeeded",
   "content": {
-    "video_url": "https://api.darl.cn/v1/videos/task_xxxxxxxxx/content"
+    "video_url": "https://your-api-domain.example/v1/videos/task_xxxxxxxxx/content"
   }
 }
 ```
@@ -312,7 +312,7 @@ GET /v1/videos/{id}/content
 只有任务状态为 `succeeded` 时才能下载。使用 `content.video_url`，或直接请求下载接口：
 
 ```bash
-curl -L "https://api.darl.cn/v1/videos/task_xxxxxxxxx/content" \
+curl -L "https://your-api-domain.example/v1/videos/task_xxxxxxxxx/content" \
   -H "Authorization: Bearer YOUR_API_KEY" \
   --output result.mp4
 ```
