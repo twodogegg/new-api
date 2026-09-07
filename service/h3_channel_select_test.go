@@ -70,3 +70,14 @@ func TestSelectMiniMaxH3ChannelFallsBackWhenStatusIsUnavailable(t *testing.T) {
 
 	require.Same(t, fallback, selected)
 }
+
+func TestSelectMiniMaxH3ChannelFallsBackWhenAnyStatusIsUnavailable(t *testing.T) {
+	initDefaultHTTPClientFixture(t)
+	fallback, _ := h3StatusChannel(t, 1, `{"status":"ok","healthy":true,"running":0,"queued":0}`)
+	unavailable, server := h3StatusChannel(t, 2, `{"status":"ok","healthy":true,"running":0,"queued":0}`)
+	server.Close()
+
+	selected := selectMiniMaxH3Channel(context.Background(), []*model.Channel{fallback, unavailable}, fallback)
+
+	require.Same(t, fallback, selected)
+}

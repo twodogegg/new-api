@@ -69,6 +69,7 @@ func getSatisfiedChannel(param *RetryParam, group string, retry int) (*model.Cha
 func selectMiniMaxH3Channel(ctx context.Context, channels []*model.Channel, fallback *model.Channel) *model.Channel {
 	results := make(chan miniMaxH3ChannelLoad, len(channels))
 	var waitGroup sync.WaitGroup
+	var statusUnavailable atomic.Bool
 	for _, channel := range channels {
 		if channel.Type != constant.ChannelTypeMiniMax {
 			continue
@@ -79,6 +80,7 @@ func selectMiniMaxH3Channel(ctx context.Context, channels []*model.Channel, fall
 			status, err := fetchMiniMaxH3Status(ctx, channel)
 			if err != nil {
 				logger.LogDebug(nil, "MiniMax H3 channel status unavailable: channel_id=%d error=%s", channel.Id, err.Error())
+				statusUnavailable.Store(true)
 				return
 			}
 			results <- miniMaxH3ChannelLoad{channel: channel, status: status}
@@ -91,7 +93,7 @@ func selectMiniMaxH3Channel(ctx context.Context, channels []*model.Channel, fall
 	for load := range results {
 		loads = append(loads, load)
 	}
-	if len(loads) == 0 {
+	if len(loads) == 0 || statusUnavailable.Load() {
 		return fallback
 	}
 
