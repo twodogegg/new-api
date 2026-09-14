@@ -453,6 +453,7 @@ func (a *TaskAdaptor) ConvertToOpenAIVideo(task *model.Task) ([]byte, error) {
 	video := dto.NewVolcengineVideoTask()
 	video.ID = task.TaskID
 	video.SetStatus(string(task.Status))
+	video.Progress = task.Progress
 	var response QueryResponse
 	if err := common.Unmarshal(task.Data, &response); err != nil {
 		return nil, fmt.Errorf("unmarshal task data failed: %w", err)

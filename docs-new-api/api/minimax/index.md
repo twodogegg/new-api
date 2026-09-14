@@ -152,7 +152,7 @@ POST /v1/videos/{id}/second-sampling
 }
 ```
 
-生成成功后查询：
+查询任务：
 
 ```bash
 curl 'https://your-api-domain.example/v1/videos/task_xxxxxxxxx' \
@@ -162,31 +162,27 @@ curl 'https://your-api-domain.example/v1/videos/task_xxxxxxxxx' \
 ```json
 {
   "id": "task_xxxxxxxxx",
+  "status": "processing",
+  "progress": "50%"
+}
+```
+
+生成成功：
+
+```json
+{
+  "id": "task_xxxxxxxxx",
   "status": "succeeded",
-  "progress": {
-    "stage": "completed",
-    "current_step": 20,
-    "total_steps": 20,
-    "percent": 100,
-    "elapsed_seconds": null,
-    "estimated_remaining_seconds": 0
-  },
+  "progress": "100%",
   "content": {
     "video_url": "https://your-api-domain.example/v1/videos/task_xxxxxxxxx/content"
   }
 }
 ```
 
-查询任务时，响应中的 `progress` 表示生成进度：
+查询任务时，`progress` 是带百分号的字符串，与任务日志中保存的进度一致，例如 `"0%"`、`"50%"`、`"100%"`。历史任务未保存进度时省略该字段。
 
-| 字段 | 类型 | 说明 |
-|---|---|---|
-| `stage` | string | 当前生成阶段；任务完成时为 `completed` |
-| `current_step` | integer | 当前推理步数 |
-| `total_steps` | integer | 推理总步数 |
-| `percent` | integer | 完成百分比，范围为 `0`–`100` |
-| `elapsed_seconds` | `number \| null` | 已耗时秒数；暂不可用时为 `null` |
-| `estimated_remaining_seconds` | `number \| null` | 预计剩余秒数；任务完成时为 `0` |
+有上游有效百分比时使用该进度；上游未提供时使用任务状态对应的默认进度。进度随后台轮询更新，判断任务是否成功应以 `status` 为准：成功和失败的任务进度均为 `"100%"`。
 
 将 `task_xxxxxxxxx` 替换为创建响应中的 `id`。状态为 `succeeded` 时下载：
 

@@ -81,4 +81,4 @@ curl 'https://your-api-domain.example/v1/chat/completions' \
 
 使用 OpenAI 兼容 SDK 时，将 `base_url` 设置为 `https://your-api-domain.example/v1`，并配置 API Key。手写 HTTP 请求时使用本文的完整接口 URL，避免重复拼接 `/v1`。
 
-继续查看[聊天 API](../api/chat)、[Responses API](../api/responses)、[GPT Image 2 图片 API](../api/gpt-image)、[Google Gemini 图片 API](../api/google-image)或 [Seedance 视频 API](../api/seedance/)。请求失败时参阅[错误说明](../api/errors)。
+继续查看[聊天 API](../api/chat)、[Responses API](../api/responses)、[GPT Image 2 图片 API](../api/gpt-image)、[Grok Imagine Image 2.0 图片 API](../api/grok-image)、[Google Gemini 图片 API](../api/google-image)或 [Seedance 视频 API](../api/seedance/)。请求失败时参阅[错误说明](../api/errors)。

@@ -10,10 +10,11 @@ const (
 )
 
 type VolcengineVideoTask struct {
-	ID      string                      `json:"id"`
-	Status  string                      `json:"status"`
-	Content *VolcengineVideoTaskContent `json:"content,omitempty"`
-	Error   *VolcengineVideoError       `json:"error,omitempty"`
+	ID       string                      `json:"id"`
+	Status   string                      `json:"status"`
+	Progress string                      `json:"progress,omitempty"`
+	Content  *VolcengineVideoTaskContent `json:"content,omitempty"`
+	Error    *VolcengineVideoError       `json:"error,omitempty"`
 }
 
 type VolcengineVideoTaskContent struct {

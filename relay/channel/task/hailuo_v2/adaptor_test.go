@@ -12,6 +12,7 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -196,6 +197,46 @@ func TestTaskAdaptorConvertsFailedTaskToUnifiedVideo(t *testing.T) {
 	require.Equal(t, "failed", response["status"])
 	require.Equal(t, "1026", errorBody["code"])
 	require.Equal(t, "sensitive content", errorBody["message"])
+}
+
+func TestTaskAdaptorReturnsStoredProgressInUnifiedVideo(t *testing.T) {
+	tests := []struct {
+		name           string
+		status         model.TaskStatus
+		progress       string
+		expectedStatus string
+	}{
+		{name: "排队进度为零", status: model.TaskStatusQueued, progress: "0%", expectedStatus: "queued"},
+		{name: "生成进度为零", status: model.TaskStatusInProgress, progress: "0%", expectedStatus: "processing"},
+		{name: "生成进度为百分之五十", status: model.TaskStatusInProgress, progress: "50%", expectedStatus: "processing"},
+		{name: "生成成功", status: model.TaskStatusSuccess, progress: "100%", expectedStatus: "succeeded"},
+		{name: "生成失败", status: model.TaskStatusFailure, progress: "100%", expectedStatus: "failed"},
+		{name: "历史任务没有进度", status: model.TaskStatusInProgress, expectedStatus: "processing"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			task := &model.Task{
+				TaskID:   "task_public",
+				Status:   test.status,
+				Progress: test.progress,
+				Data:     []byte(`{"task":{"id":"upstream_private"}}`),
+			}
+
+			data, err := (&TaskAdaptor{}).ConvertToOpenAIVideo(task)
+
+			require.NoError(t, err)
+			var response map[string]any
+			require.NoError(t, common.Unmarshal(data, &response))
+			assert.Equal(t, task.TaskID, response["id"])
+			assert.Equal(t, test.expectedStatus, response["status"])
+			if test.progress == "" {
+				assert.NotContains(t, response, "progress")
+			} else {
+				assert.Equal(t, test.progress, response["progress"])
+			}
+			assert.NotContains(t, string(data), "upstream_private")
+		})
+	}
 }
 
 func TestTaskAdaptorConvertsSucceededTaskToUnifiedVideo(t *testing.T) {

@@ -17,6 +17,7 @@ Content-Type: application/json
 | 聊天 | [聊天 API](./chat) | `POST /v1/chat/completions` |
 | Responses | [Responses API](./responses) | `POST /v1/responses` |
 | GPT 图像 | [GPT Image 2 图片 API](./gpt-image) | `POST /v1/images/generations`、`POST /v1/images/edits` |
+| Grok 图像 | [Grok Imagine Image 2.0 图片 API](./grok-image) | `POST /v1/images/generations` |
 | Google 图像 | [Google Gemini 图片 API](./google-image) | `POST /v1beta/models/{model}:generateContent` |
 | Dola 图像 | [Dola Seedream 5.0 Pro](./dola-seedream-5) | `POST /v1/images/generations` |
 | Seedance 视频 | [Seedance 视频 API](./seedance/) | `POST /v1/videos`、`GET /v1/videos/{id}` |

@@ -55,6 +55,7 @@ export default defineConfig({
           collapsed: false,
           items: [
             { text: 'GPT Image 2 图片 API', link: '/api/gpt-image' },
+            { text: 'Grok Imagine Image 2.0', link: '/api/grok-image' },
             { text: 'Google Gemini 图片 API', link: '/api/google-image' },
             { text: 'Dola Seedream 5.0 Pro', link: '/api/dola-seedream-5' }
           ]
