@@ -5,7 +5,10 @@ type TaskPlatform string
 const (
 	TaskPlatformSuno       TaskPlatform = "suno"
 	TaskPlatformMidjourney              = "mj"
+	TaskPlatformMiniMaxV2               = "minimax-video-v2"
 )
+
+const MiniMaxH3ModelName = "MiniMax-H3"
 
 const (
 	SunoActionMusic  = "MUSIC"
@@ -16,6 +19,7 @@ const (
 	TaskActionFirstTailGenerate = "firstTailGenerate"
 	TaskActionReferenceGenerate = "referenceGenerate"
 	TaskActionRemix             = "remixGenerate"
+	TaskActionSecondSampling    = "secondSampling"
 )
 
 var SunoModel2Action = map[string]string{

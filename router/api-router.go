@@ -277,6 +277,11 @@ func SetApiRouter(router *gin.Engine) {
 		logRoute.GET("/search", middleware.AdminAuth(), controller.SearchAllLogs)
 		logRoute.GET("/self", middleware.UserAuth(), controller.GetUserLogs)
 		logRoute.GET("/self/search", middleware.UserAuth(), middleware.SearchRateLimit(), controller.SearchUserLogs)
+		imageLogRoute := apiRouter.Group("/image-logs")
+		imageLogRoute.GET("/", middleware.AdminAuth(), controller.GetAllImageLogs)
+		imageLogRoute.GET("/self", middleware.UserAuth(), controller.GetUserImageLogs)
+		imageLogRoute.GET("/:id", middleware.UserAuth(), controller.GetImageLogDetail)
+		imageLogRoute.GET("/:id/images/:kind/:index", middleware.UserAuth(), controller.GetImageLogImage)
 
 		systemTaskRoute := apiRouter.Group("/system-task")
 		systemTaskRoute.Use(middleware.RootAuth())
@@ -328,6 +333,7 @@ func SetApiRouter(router *gin.Engine) {
 		{
 			taskRoute.GET("/self", middleware.UserAuth(), controller.GetUserTask)
 			taskRoute.GET("/", middleware.AdminAuth(), controller.GetAllTask)
+			taskRoute.GET("/:id/detail", middleware.AdminAuth(), controller.GetTaskDetail)
 		}
 
 		vendorRoute := apiRouter.Group("/vendors")

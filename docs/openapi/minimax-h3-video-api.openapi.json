@@ -1,0 +1,240 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Darl MiniMax H3 视频 API",
+    "version": "1.2.0",
+    "description": "MiniMax H3 经由 Darl 统一视频接口调用的模型专用约束。New API 内部转换为本地 H3 V2 接口；包含任务创建、查询、下载、取消或删除以及二次采样。"
+  },
+  "externalDocs": {
+    "description": "MiniMax H3 使用说明",
+    "url": "../minimax-h3-video-api.md"
+  },
+  "x-apifox-doc-import-sources": [
+    "/Users/goudan/Github/new-api/docs/minimax-h3-video-api.md",
+    "http://127.0.0.1:4523/export/openapi/3?version=3.0",
+    "http://127.0.0.1:4523/export/openapi/7?version=3.0",
+    "/Users/goudan/Github/new-api/relay/channel/task/hailuo_v2/adaptor.go",
+    "/Users/goudan/Github/new-api/relay/relay_task.go"
+  ],
+  "paths": {
+    "/v1/videos": {
+      "post": {
+        "tags": ["MiniMax H3 视频"],
+        "summary": "创建 MiniMax H3 视频任务",
+        "operationId": "createMiniMaxH3Video",
+        "description": "调用 New API 统一入口。model 解析到上游后必须为 MiniMax-H3；内部请求本地 H3 的 POST /v2/video_generation，不直接暴露上游任务 ID 或路径。",
+        "security": [{"BearerAuth": []}],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref": "#/components/schemas/DarlMiniMaxH3VideoRequest"},
+              "example": {
+                "model": "MiniMax-H3",
+                "content": [
+                  {"type": "text", "text": "一只橘猫从窗台轻快跳下，镜头跟随，午后自然光。"},
+                  {"type": "image_url", "role": "first_frame", "image_url": {"url": "https://media.example.com/cat.png"}}
+                ],
+                "duration": 5,
+                "ratio": "adaptive",
+                "resolution": "480P",
+                "num_inference_steps": 4,
+                "turbo": true,
+                "lora_preset": "momo_face",
+                "lora_strength": 0.8,
+                "watermark": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {"description": "任务创建成功", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DarlMiniMaxH3VideoCreateResponse"}}}},
+          "400": {"description": "模型、参数或素材组合不符合 H3 约束", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DarlMiniMaxH3VideoErrorResponse"}}}},
+          "415": {"description": "仅支持 application/json", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DarlMiniMaxH3VideoErrorResponse"}}}}
+        }
+      }
+    },
+    "/v1/videos/{id}/second-sampling": {
+      "post": {
+        "tags": ["MiniMax H3 视频"],
+        "summary": "对 MiniMax H3 任务执行二次采样",
+        "operationId": "secondSampleMiniMaxH3Video",
+        "description": "使用调用方自己的首遍任务公开 ID，复用该任务的模型、渠道和 latent 创建新的二采任务。请求体不需要 model；即使传入 model，也不会转发给 H3 上游。内部调用 POST /v2/video_generation/{task_id}/second-sampling。",
+        "security": [{"BearerAuth": []}],
+        "parameters": [{"name": "id", "in": "path", "required": true, "description": "首遍生成返回的 New API 公开任务 ID", "schema": {"type": "string", "minLength": 1}, "example": "task_xxxxxxxxx"}],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref": "#/components/schemas/DarlMiniMaxH3SecondSamplingRequest"},
+              "example": {"target_resolution": "768P", "dit_steps": 4, "scale": 2, "redraw": "保真"}
+            }
+          }
+        },
+        "responses": {
+          "200": {"description": "二采任务创建成功，返回新的公开任务 ID", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DarlMiniMaxH3VideoCreateResponse"}}}},
+          "400": {"description": "原任务不存在、渠道不可用或二采参数不符合约束", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DarlMiniMaxH3VideoErrorResponse"}}}}
+        }
+      }
+    },
+    "/v1/videos/{id}": {
+      "get": {
+        "tags": ["MiniMax H3 视频"],
+        "summary": "查询 MiniMax H3 视频任务",
+        "operationId": "getMiniMaxH3Video",
+        "description": "内部查询本地 H3 的 GET /v2/query/video_generation/{task_id}，将 queued、initializing、sampling、decoding、processing、succeeded 和 failed 等上游状态转换为统一任务状态。",
+        "security": [{"BearerAuth": []}],
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1}, "example": "task_xxxxxxxxx"}],
+        "responses": {
+          "200": {"description": "任务状态", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DarlMiniMaxH3VideoTask"}}}},
+          "404": {"description": "任务不存在", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DarlMiniMaxH3VideoErrorResponse"}}}}
+        }
+      },
+      "delete": {
+        "tags": ["MiniMax H3 视频"],
+        "summary": "取消或删除 MiniMax H3 视频任务",
+        "operationId": "cancelOrDeleteMiniMaxH3Video",
+        "description": "内部调用本地 H3 的 DELETE /v2/video_generation/{task_id}。排队中或运行中的任务会被取消；终态任务会删除上游记录。New API 始终保留本地任务与用量记录。此接口只支持 MiniMax H3。",
+        "security": [{"BearerAuth": []}],
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1}, "example": "task_xxxxxxxxx"}],
+        "responses": {
+          "200": {"description": "已取消任务或删除上游任务记录", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DarlMiniMaxH3VideoCancellationResponse"}}}},
+          "400": {"description": "任务当前状态不允许取消或删除", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DarlMiniMaxH3VideoErrorResponse"}}}},
+          "401": {"description": "上游鉴权失败", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DarlMiniMaxH3VideoErrorResponse"}}}},
+          "404": {"description": "任务不存在或不属于当前 API Token", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DarlMiniMaxH3VideoErrorResponse"}}}},
+          "409": {"description": "本地任务状态在请求期间已变化", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DarlMiniMaxH3VideoErrorResponse"}}}},
+          "429": {"description": "上游限流", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DarlMiniMaxH3VideoErrorResponse"}}}},
+          "500": {"description": "服务端错误", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DarlMiniMaxH3VideoErrorResponse"}}}},
+          "501": {"description": "该视频渠道不支持取消任务", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DarlMiniMaxH3VideoErrorResponse"}}}},
+          "502": {"description": "上游取消或删除请求失败", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DarlMiniMaxH3VideoErrorResponse"}}}}
+        }
+      }
+    },
+    "/v1/videos/{id}/content": {
+      "get": {
+        "tags": ["MiniMax H3 视频"],
+        "summary": "下载 MiniMax H3 已完成视频",
+        "operationId": "downloadMiniMaxH3Video",
+        "description": "New API 内部调用本地 H3 的 GET /v1/videos/{task_id}/content，并携带渠道的 H3 Bearer 鉴权后代理返回视频流。",
+        "security": [{"BearerAuth": []}],
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "minLength": 1}, "example": "task_xxxxxxxxx"}],
+        "responses": {
+          "200": {"description": "视频文件", "content": {"video/mp4": {"schema": {"type": "string", "format": "binary"}}}},
+          "404": {"description": "视频不存在或任务尚未完成", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DarlMiniMaxH3VideoErrorResponse"}}}}
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "BearerAuth": {"type": "http", "scheme": "bearer", "bearerFormat": "API Key"}
+    },
+    "schemas": {
+      "DarlMiniMaxH3VideoRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["model", "content", "duration", "ratio"],
+        "properties": {
+          "model": {"type": "string", "minLength": 1, "description": "公开模型名；解析到上游后必须为 MiniMax-H3"},
+          "content": {"type": "array", "minItems": 1, "description": "必须包含一个非空 text 项，单项最多 7,000 字符。首尾帧与参考素材互斥；参考音频必须同时有参考图片或参考视频。首尾帧模式的 ratio 必须为 adaptive。最多 9 张参考图、3 段参考视频和 3 段参考音频；每段视频或音频为 2–15 秒，同类型总时长不超过 15 秒。", "items": {"$ref": "#/components/schemas/DarlMiniMaxH3ContentPart"}},
+          "duration": {"type": "integer", "minimum": 4, "maximum": 15, "description": "视频时长，单位为秒"},
+          "ratio": {"type": "string", "enum": ["adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"], "description": "纯文生必须为非 adaptive 比例；首帧或尾帧模式必须为 adaptive"},
+          "resolution": {"type": "string", "enum": ["384P", "480P", "768P"], "default": "384P", "description": "省略时 New API 按 H3 本地服务默认值 384P 提交"},
+          "num_inference_steps": {"type": "integer", "minimum": 1, "maximum": 100, "description": "H3 本地扩展字段。turbo=true 时必须为 4；turbo=true 而未传本字段时 New API 会自动传 4"},
+          "turbo": {"type": "boolean", "description": "H3 本地实验字段。文生、首尾帧和参考生视频均可使用；设为 true 时 num_inference_steps 必须为 4"},
+          "lora_preset": {"type": "string", "enum": ["none", "momo_face", "aftermidnight", "hearmeman_hmcumshot"], "default": "none", "description": "H3 LoRA 预设；momo_face 使用 momo_h3_face.safetensors"},
+          "lora_strength": {"type": "number", "minimum": 0, "maximum": 2, "description": "H3 LoRA 强度；省略时使用预设默认值，momo_face 默认 0.8"},
+          "sampling": {"$ref": "#/components/schemas/DarlMiniMaxH3Sampling"},
+          "watermark": {"type": "boolean", "enum": [false], "default": false, "description": "只接受 false，并映射为 H3 上游 aigc_watermark=false"}
+        }
+      },
+      "DarlMiniMaxH3Sampling": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "兼容 H3 原生客户端的采样参数。字段分别映射到顶层 num_inference_steps、turbo、lora_preset=momo_face 和 lora_strength；同一参数在顶层与 sampling 中同时提供且值冲突时返回 400 invalid_sampling。",
+        "properties": {
+          "num_inference_steps": {"type": "integer", "minimum": 1, "maximum": 100, "description": "等价于顶层 num_inference_steps；turbo=true 时必须为 4"},
+          "turbo": {"type": "boolean", "description": "等价于顶层 turbo"},
+          "momo_face": {"type": "boolean", "description": "为 true 时等价于顶层 lora_preset=momo_face"},
+          "momo_face_strength": {"type": "number", "minimum": 0, "maximum": 2, "description": "等价于顶层 lora_strength"}
+        }
+      },
+      "DarlMiniMaxH3SecondSamplingRequest": {
+        "type": "object",
+        "description": "四个参数均可省略并使用默认值。model 由原任务确定，不需要提交，也不会转发给 H3 上游。",
+        "properties": {
+          "target_resolution": {"type": "string", "enum": ["480P", "768P"], "default": "768P", "description": "二采目标分辨率"},
+          "dit_steps": {"type": "integer", "minimum": 1, "maximum": 8, "default": 4, "description": "二采 DIT 步数"},
+          "scale": {"type": "number", "minimum": 1, "maximum": 4, "default": 2, "description": "二采缩放参数"},
+          "redraw": {"type": "string", "default": "保真", "description": "二采重绘策略"}
+        }
+      },
+      "DarlMiniMaxH3ContentPart": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["type"],
+        "properties": {
+          "type": {"type": "string", "enum": ["text", "image_url", "video_url", "audio_url"]},
+          "text": {"type": "string", "minLength": 1, "maxLength": 7000, "description": "仅 type=text 时传入"},
+          "role": {"type": "string", "enum": ["first_frame", "last_frame", "reference_image", "reference_video", "reference_audio"]},
+          "image_url": {"$ref": "#/components/schemas/DarlMiniMaxH3MediaUrl"},
+          "video_url": {"$ref": "#/components/schemas/DarlMiniMaxH3MediaUrl"},
+          "audio_url": {"$ref": "#/components/schemas/DarlMiniMaxH3MediaUrl"}
+        }
+      },
+      "DarlMiniMaxH3MediaUrl": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["url"],
+        "properties": {
+          "url": {"type": "string", "minLength": 1, "description": "可公开访问的 http/https 媒体 URL 或 Data URI；不接受 asset:// 或 H3 原生 mm_file://。若使用平台素材上传，请先查询平台 file ID 并使用返回的 url"}
+        }
+      },
+      "DarlMiniMaxH3VideoCreateResponse": {
+        "type": "object",
+        "required": ["id", "status"],
+        "properties": {
+          "id": {"type": "string", "description": "中转站公开任务 ID"},
+          "status": {"type": "string", "enum": ["queued"]}
+        }
+      },
+      "DarlMiniMaxH3VideoTask": {
+        "type": "object",
+        "required": ["id", "status"],
+        "properties": {
+          "id": {"type": "string", "description": "中转站公开任务 ID"},
+          "status": {"type": "string", "enum": ["queued", "processing", "succeeded", "failed"]},
+          "content": {"$ref": "#/components/schemas/DarlMiniMaxH3VideoTaskContent"},
+          "error": {"$ref": "#/components/schemas/DarlMiniMaxH3VideoTaskError"}
+        }
+      },
+      "DarlMiniMaxH3VideoCancellationResponse": {
+        "type": "object",
+        "required": ["id", "action", "status"],
+        "properties": {
+          "id": {"type": "string", "description": "New API 公开任务 ID"},
+          "action": {"type": "string", "enum": ["cancel", "delete"], "description": "cancel 表示取消排队任务；delete 表示删除上游终态任务记录"},
+          "status": {"type": "string", "enum": ["cancelled", "succeeded", "failed", "expired"], "description": "上游执行操作后的任务状态"}
+        }
+      },
+      "DarlMiniMaxH3VideoTaskContent": {
+        "type": "object",
+        "required": ["video_url"],
+        "properties": {"video_url": {"type": "string", "format": "uri", "description": "任务成功后的视频中转下载地址"}}
+      },
+      "DarlMiniMaxH3VideoTaskError": {
+        "type": "object",
+        "properties": {"message": {"type": "string"}, "code": {"type": "string"}}
+      },
+      "DarlMiniMaxH3VideoErrorResponse": {
+        "type": "object",
+        "required": ["code", "message", "data"],
+        "properties": {
+          "code": {"type": "string", "description": "New API 错误码，例如 cancel_task_failed"},
+          "message": {"type": "string", "description": "可用于排查的错误信息"},
+          "data": {"type": "object", "nullable": true, "additionalProperties": true, "description": "预留错误附加数据"}
+        }
+      }
+    }
+  }
+}

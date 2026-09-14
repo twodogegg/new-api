@@ -1,0 +1,4 @@
+node_modules
+.playwright-cli
+.vitepress/cache
+.vitepress/dist

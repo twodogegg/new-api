@@ -9,6 +9,7 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/setting/billing_setting"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
@@ -70,13 +71,75 @@ func HandleGroupRatio(ctx *gin.Context, relayInfo *relaycommon.RelayInfo) hostty
 	return groupRatioInfo
 }
 
+func modelPriceHelperImagePerSize(c *gin.Context, info *relaycommon.RelayInfo, request *dto.ImageRequest, groupRatioInfo hosttypes.GroupRatioInfo) (hosttypes.PriceData, error) {
+	imageCount := uint(1)
+	if request.N != nil {
+		if *request.N > dto.MaxImageN {
+			return hosttypes.PriceData{}, fmt.Errorf("n must be an integer between 1 and %d", dto.MaxImageN)
+		}
+		if *request.N > 0 {
+			imageCount = *request.N
+		}
+	}
+
+	sizeTier, ok := operation_setting.ClassifyImageSizeTier(request.Size)
+	if !ok {
+		sizeTier = operation_setting.ImageSizeTier2K
+	}
+	qualityTier := operation_setting.NormalizeImageQuality(request.Quality)
+	unitPrice, tierKey := operation_setting.GetImageTierPrice(info.OriginModelName, sizeTier, qualityTier)
+	quota := 0
+	if groupRatioInfo.GroupRatio > 0 {
+		var clamp *common.QuotaClamp
+		quota, clamp = common.QuotaFromFloatChecked(
+			unitPrice * float64(imageCount) * common.QuotaPerUnit * groupRatioInfo.GroupRatio,
+		)
+		if clamp != nil && info.QuotaClamp == nil {
+			info.QuotaClamp = clamp
+		}
+	}
+	if unitPrice > 0 && groupRatioInfo.GroupRatio > 0 && quota == 0 {
+		quota = 1
+	}
+
+	freeModel := false
+	if !operation_setting.GetQuotaSetting().EnableFreeModelPreConsume {
+		freeModel = unitPrice == 0 || groupRatioInfo.GroupRatio <= 0
+	}
+	priceData := hosttypes.PriceData{
+		FreeModel:         freeModel,
+		ModelPrice:        unitPrice,
+		UsePrice:          true,
+		GroupRatioInfo:    groupRatioInfo,
+		QuotaToPreConsume: quota,
+	}
+	info.PriceData = priceData
+	c.Set("image_per_size_billing", true)
+	c.Set("image_size_tier", sizeTier)
+	c.Set("image_quality_tier", qualityTier)
+	c.Set("image_price_tier_key", tierKey)
+	c.Set("image_per_size_count", int(imageCount))
+	c.Set("image_per_size_unit_price", unitPrice)
+	return priceData, nil
+}
+
 func ModelPriceHelper(c *gin.Context, info *relaycommon.RelayInfo, promptTokens int, meta *types.TokenCountMeta) (hosttypes.PriceData, error) {
 	modelPrice, usePrice := ratio_setting.GetModelPrice(info.OriginModelName, false)
+	billingMode := info.BillingMode
+	if billingMode == "" {
+		billingMode = billing_setting.GetBillingMode(info.OriginModelName)
+		info.BillingMode = billingMode
+	}
 
 	groupRatioInfo := HandleGroupRatio(c, info)
+	if operation_setting.IsImagePerSizeBilling(info.OriginModelName) {
+		if request, ok := info.Request.(*dto.ImageRequest); ok {
+			return modelPriceHelperImagePerSize(c, info, request, groupRatioInfo)
+		}
+	}
 
 	// Check if this model uses tiered_expr billing
-	if billing_setting.GetBillingMode(info.OriginModelName) == billing_setting.BillingModeTieredExpr {
+	if billingMode == billing_setting.BillingModeTieredExpr {
 		return modelPriceHelperTiered(c, info, promptTokens, meta, groupRatioInfo)
 	}
 
@@ -92,8 +155,11 @@ func ModelPriceHelper(c *gin.Context, info *relaycommon.RelayInfo, promptTokens 
 	var audioCompletionRatio float64
 	var freeModel bool
 	if !usePrice {
-		preConsumedTokens := common.Max(promptTokens, common.PreConsumedQuota)
-		if meta.MaxTokens != 0 {
+		preConsumedTokens := promptTokens
+		if billingMode != billing_setting.BillingModeUTF8Bytes {
+			preConsumedTokens = common.Max(promptTokens, common.PreConsumedQuota)
+		}
+		if billingMode != billing_setting.BillingModeUTF8Bytes && meta.MaxTokens != 0 {
 			preConsumedTokens += meta.MaxTokens
 		}
 		var success bool

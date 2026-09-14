@@ -237,9 +237,7 @@ export type ModelSettings = {
   'monitor_setting.auto_test_channel_minutes': number
   'monitor_setting.channel_test_concurrency': number
   'monitor_setting.channel_test_mode':
-    | 'scheduled_all'
-    | 'auto_ban_only'
-    | 'passive_recovery'
+    'scheduled_all' | 'auto_ban_only' | 'passive_recovery'
   'channel_affinity_setting.enabled': boolean
   'channel_affinity_setting.switch_on_success': boolean
   'channel_affinity_setting.keep_on_channel_disabled': boolean
@@ -277,6 +275,8 @@ export type BillingSettings = {
   'billing_setting.billing_mode': string
   'billing_setting.billing_expr': string
   'tool_price_setting.prices': string
+  'image_model_setting.models': string
+  'video_model_setting.models': string
   TopupGroupRatio: string
   GroupRatio: string
   UserUsableGroups: string
@@ -366,6 +366,14 @@ export type OperationsSettings = {
   'perf_metrics_setting.flush_interval': number
   'perf_metrics_setting.bucket_time': 'hour' | 'minute' | '5min'
   'perf_metrics_setting.retention_days': number
+  'cos_storage.enabled': boolean
+  'cos_storage.secret_id': string
+  'cos_storage.secret_key': string
+  'cos_storage.region': string
+  'cos_storage.bucket': string
+  'cos_storage.prefix': string
+  'cos_storage.public_base_url': string
+  'cos_storage.url_expire_seconds': number
 }
 
 export type SecuritySettings = {

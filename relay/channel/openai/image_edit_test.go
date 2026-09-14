@@ -26,7 +26,7 @@ func TestConvertImageEditRequestMultipart(t *testing.T) {
 	newMultipartContext := func(t *testing.T, prompt string) *gin.Context {
 		var body bytes.Buffer
 		writer := multipart.NewWriter(&body)
-		require.NoError(t, writer.WriteField("model", "gpt-image-1"))
+		require.NoError(t, writer.WriteField("model", "gpt-image-2"))
 		require.NoError(t, writer.WriteField("prompt", prompt))
 		require.NoError(t, writer.WriteField("stream", "true"))
 		require.NoError(t, writer.WriteField("partial_images", "3"))
@@ -47,7 +47,7 @@ func TestConvertImageEditRequestMultipart(t *testing.T) {
 			RelayMode: relayconstant.RelayModeImagesEdits,
 		}
 		request := dto.ImageRequest{
-			Model:  "gpt-image-1",
+			Model:  "gpt-image-2",
 			Prompt: prompt,
 			Stream: common.GetPointer(true),
 		}
@@ -61,7 +61,7 @@ func TestConvertImageEditRequestMultipart(t *testing.T) {
 		replayedRequest.Header.Set("Content-Type", c.Request.Header.Get("Content-Type"))
 		require.NoError(t, replayedRequest.ParseMultipartForm(32<<20))
 
-		require.Equal(t, "gpt-image-1", replayedRequest.PostForm.Get("model"))
+		require.Equal(t, "gpt-image-2", replayedRequest.PostForm.Get("model"))
 		require.Equal(t, prompt, replayedRequest.PostForm.Get("prompt"))
 		require.Equal(t, "true", replayedRequest.PostForm.Get("stream"))
 		require.Equal(t, "3", replayedRequest.PostForm.Get("partial_images"))

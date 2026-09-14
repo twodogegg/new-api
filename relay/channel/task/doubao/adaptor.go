@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
@@ -119,7 +121,136 @@ func (a *TaskAdaptor) Init(info *relaycommon.RelayInfo) {
 // ValidateRequestAndSetAction parses body, validates fields and sets default action.
 func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycommon.RelayInfo) (taskErr *taskdto.TaskError) {
 	// Accept only POST /v1/video/generations as "generate" action.
-	return relaycommon.ValidateBasicTaskRequest(c, info, constant.TaskActionGenerate)
+	if taskErr := relaycommon.ValidateBasicTaskRequest(c, info, constant.TaskActionGenerate); taskErr != nil {
+		return taskErr
+	}
+	req, err := relaycommon.GetTaskRequest(c)
+	if err != nil {
+		return service.TaskErrorWrapperLocal(err, "invalid_request", http.StatusBadRequest)
+	}
+	if err := normalizeMetadata(&req); err != nil {
+		return service.TaskErrorWrapperLocal(err, "invalid_metadata", http.StatusBadRequest)
+	}
+	if req.HasDuration() && (req.Duration <= 0 || req.Duration > relaycommon.MaxTaskDurationSeconds) {
+		return service.TaskErrorWrapperLocal(fmt.Errorf("duration must be between 1 and %d", relaycommon.MaxTaskDurationSeconds), "invalid_duration", http.StatusBadRequest)
+	}
+	if req.HasSeconds() {
+		seconds, err := strconv.Atoi(req.Seconds)
+		if err != nil || seconds <= 0 || seconds > relaycommon.MaxTaskDurationSeconds {
+			return service.TaskErrorWrapperLocal(fmt.Errorf("seconds must be an integer between 1 and %d", relaycommon.MaxTaskDurationSeconds), "invalid_duration", http.StatusBadRequest)
+		}
+	}
+	c.Set("task_request", req)
+	return nil
+}
+
+func normalizeMetadata(req *relaycommon.TaskSubmitReq) error {
+	metadata := req.Metadata
+	if metadata == nil {
+		return nil
+	}
+	for _, field := range []string{"frames", "tools", "service_tier", "draft", "priority"} {
+		if _, exists := metadata[field]; exists {
+			return fmt.Errorf("metadata.%s is not supported because it bypasses standardized validation or billing", field)
+		}
+	}
+	if value, exists := metadata["content"]; exists && len(req.Content) == 0 {
+		data, err := common.Marshal(value)
+		if err != nil || common.Unmarshal(data, &req.Content) != nil {
+			return fmt.Errorf("metadata.content must be a valid content array")
+		}
+	}
+	if value, exists := metadata["duration"]; exists && !req.HasDuration() {
+		duration, err := metadataInt(value)
+		if err != nil {
+			return fmt.Errorf("metadata.duration must be an integer")
+		}
+		req.SetDuration(duration)
+	}
+	if value, exists := metadata["seconds"]; exists && !req.HasSeconds() {
+		seconds, err := metadataInt(value)
+		if err != nil {
+			return fmt.Errorf("metadata.seconds must be an integer")
+		}
+		req.SetSeconds(strconv.Itoa(seconds))
+	}
+	if req.Resolution == "" {
+		if value, exists := metadata["resolution"]; exists {
+			resolution, ok := value.(string)
+			if !ok {
+				return fmt.Errorf("metadata.resolution must be a string")
+			}
+			req.Resolution = resolution
+		}
+	}
+	if req.Size == "" {
+		if value, exists := metadata["size"]; exists {
+			size, ok := value.(string)
+			if !ok {
+				return fmt.Errorf("metadata.size must be a string")
+			}
+			req.Size = size
+		}
+	}
+	if req.AspectRatio == "" && req.Ratio == "" {
+		field := "ratio"
+		value, exists := metadata[field]
+		if !exists {
+			field = "aspect_ratio"
+			value, exists = metadata[field]
+		}
+		if exists {
+			ratio, ok := value.(string)
+			if !ok {
+				return fmt.Errorf("metadata.%s must be a string", field)
+			}
+			req.Ratio = ratio
+		}
+	}
+	if value, exists := metadata["generate_audio"]; exists && req.GenerateAudio == nil {
+		generateAudio, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("metadata.generate_audio must be a boolean")
+		}
+		req.GenerateAudio = &generateAudio
+	}
+	if value, exists := metadata["watermark"]; exists && req.Watermark == nil {
+		watermark, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("metadata.watermark must be a boolean")
+		}
+		req.Watermark = &watermark
+	}
+	if value, exists := metadata["seed"]; exists && req.Seed == nil {
+		seed, err := metadataInt(value)
+		if err != nil {
+			return fmt.Errorf("metadata.seed must be an integer")
+		}
+		req.Seed = &seed
+	}
+	for _, field := range []string{
+		"content", "duration", "seconds", "resolution", "size", "ratio",
+		"aspect_ratio", "generate_audio", "watermark", "seed",
+	} {
+		delete(metadata, field)
+	}
+	return nil
+}
+
+func metadataInt(value interface{}) (int, error) {
+	switch value := value.(type) {
+	case float64:
+		if math.Trunc(value) != value || value > float64(math.MaxInt) || value < float64(math.MinInt) {
+			return 0, fmt.Errorf("not an integer")
+		}
+		return int(value), nil
+	case int:
+		return value, nil
+	case string:
+		return strconv.Atoi(strings.TrimSpace(value))
+	default:
+		return 0, fmt.Errorf("not an integer")
+	}
 }
 
 // BuildRequestURL constructs the upstream URL.
@@ -141,42 +272,12 @@ func (a *TaskAdaptor) EstimateBilling(c *gin.Context, info *relaycommon.RelayInf
 	if err != nil {
 		return nil
 	}
-	hasVideo := hasVideoInMetadata(req.Metadata)
-	resolution, _ := req.Metadata["resolution"].(string)
-	ratio, ok := GetVideoInputRatio(info.OriginModelName, resolution, hasVideo)
+	hasVideo := len(req.VideoURLs()) > 0
+	ratio, ok := GetVideoInputRatio(info.OriginModelName, req.Resolution, hasVideo)
 	if !ok || ratio == 1.0 {
 		return nil
 	}
 	return map[string]float64{"video_input": ratio}
-}
-
-// hasVideoInMetadata 直接检查 metadata 的 content 数组是否包含 video_url 条目，
-// 避免构建完整的上游 requestPayload。
-func hasVideoInMetadata(metadata map[string]interface{}) bool {
-	if metadata == nil {
-		return false
-	}
-	contentRaw, ok := metadata["content"]
-	if !ok {
-		return false
-	}
-	contentSlice, ok := contentRaw.([]interface{})
-	if !ok {
-		return false
-	}
-	for _, item := range contentSlice {
-		itemMap, ok := item.(map[string]interface{})
-		if !ok {
-			continue
-		}
-		if itemMap["type"] == "video_url" {
-			return true
-		}
-		if _, has := itemMap["video_url"]; has {
-			return true
-		}
-	}
-	return false
 }
 
 // BuildRequestBody converts request into Doubao specific format.
@@ -233,6 +334,11 @@ func (a *TaskAdaptor) DoResponse(c *gin.Context, resp *http.Response, info *rela
 	ov.TaskID = info.PublicTaskID
 	ov.CreatedAt = time.Now().Unix()
 	ov.Model = info.OriginModelName
+	if req, err := relaycommon.GetTaskRequest(c); err == nil {
+		ov.Duration = req.DurationSeconds()
+		ov.AspectRatio = req.AspectRatioValue()
+		ov.Resolution = req.Resolution
+	}
 
 	c.JSON(http.StatusOK, ov)
 	return dResp.ID, responseBody, nil
@@ -273,29 +379,51 @@ func (a *TaskAdaptor) GetChannelName() string {
 
 func (a *TaskAdaptor) convertToRequestPayload(req *relaycommon.TaskSubmitReq) (*requestPayload, error) {
 	r := requestPayload{
-		Model:   req.Model,
-		Content: []ContentItem{},
-	}
-
-	// Add images if present
-	if req.HasImage() {
-		for _, imgURL := range req.Images {
-			r.Content = append(r.Content, ContentItem{
-				Type: "image_url",
-				ImageURL: &MediaURL{
-					URL: imgURL,
-				},
-			})
-		}
+		Model: req.Model,
 	}
 
 	metadata := req.Metadata
 	if err := taskcommon.UnmarshalMetadata(metadata, &r); err != nil {
 		return nil, errors.Wrap(err, "unmarshal metadata failed")
 	}
+	// Standardized fields must only come from the normalized request. Clear the
+	// legacy metadata copies before applying them to avoid conflicting inputs
+	// bypassing validation or billing.
+	r.Content = nil
+	r.Duration = nil
+	r.Resolution = ""
+	r.Ratio = ""
+	r.GenerateAudio = nil
+	r.Watermark = nil
+	r.Seed = nil
+	for _, item := range req.VideoContent() {
+		r.Content = append(r.Content, ContentItem{
+			Type:     item.Type,
+			Text:     item.Text,
+			Role:     item.Role,
+			ImageURL: mediaURL(item.ImageURL),
+			VideoURL: mediaURL(item.VideoURL),
+			AudioURL: mediaURL(item.AudioURL),
+		})
+	}
 
-	if sec, _ := strconv.Atoi(req.Seconds); sec > 0 {
-		r.Duration = lo.ToPtr(dto.IntValue(sec))
+	if req.GenerateAudio != nil {
+		r.GenerateAudio = lo.ToPtr(dto.BoolValue(*req.GenerateAudio))
+	}
+	if req.Watermark != nil {
+		r.Watermark = lo.ToPtr(dto.BoolValue(*req.Watermark))
+	}
+	if req.Seed != nil {
+		r.Seed = lo.ToPtr(dto.IntValue(*req.Seed))
+	}
+	if duration := req.DurationSeconds(); duration > 0 {
+		r.Duration = lo.ToPtr(dto.IntValue(duration))
+	}
+	if req.Resolution != "" {
+		r.Resolution = req.Resolution
+	}
+	if ratio := req.AspectRatioValue(); ratio != "" {
+		r.Ratio = ratio
 	}
 
 	r.Content = lo.Reject(r.Content, func(c ContentItem, _ int) bool { return c.Type == "text" })
@@ -305,6 +433,13 @@ func (a *TaskAdaptor) convertToRequestPayload(req *relaycommon.TaskSubmitReq) (*
 	})
 
 	return &r, nil
+}
+
+func mediaURL(input *relaycommon.VideoMediaURL) *MediaURL {
+	if input == nil {
+		return nil
+	}
+	return &MediaURL{URL: input.URL}
 }
 
 func (a *TaskAdaptor) ParseTaskResult(respBody []byte) (*relaycommon.TaskInfo, error) {
@@ -356,10 +491,18 @@ func (a *TaskAdaptor) ConvertToOpenAIVideo(originTask *model.Task) ([]byte, erro
 	openAIVideo.TaskID = originTask.TaskID
 	openAIVideo.Status = originTask.Status.ToVideoStatus()
 	openAIVideo.SetProgressStr(originTask.Progress)
-	openAIVideo.SetMetadata("url", dResp.Content.VideoURL)
 	openAIVideo.CreatedAt = originTask.CreatedAt
-	openAIVideo.CompletedAt = originTask.UpdatedAt
+	if originTask.Status == model.TaskStatusSuccess || originTask.Status == model.TaskStatusFailure {
+		openAIVideo.CompletedAt = originTask.UpdatedAt
+	}
 	openAIVideo.Model = originTask.Properties.OriginModelName
+	openAIVideo.Duration = dResp.Duration
+	openAIVideo.AspectRatio = dResp.Ratio
+	openAIVideo.Resolution = dResp.Resolution
+	if originTask.Status == model.TaskStatusSuccess {
+		openAIVideo.VideoURL = taskcommon.BuildProxyURL(originTask.TaskID)
+		openAIVideo.SetMetadata("url", openAIVideo.VideoURL)
+	}
 
 	if dResp.Status == "failed" {
 		openAIVideo.Error = &dto.OpenAIVideoError{

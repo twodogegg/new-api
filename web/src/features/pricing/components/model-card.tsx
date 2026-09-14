@@ -30,8 +30,19 @@ import {
   getDynamicPricingSummary,
 } from '../lib/dynamic-price'
 import { parseTags } from '../lib/filters'
-import { isTokenBasedModel } from '../lib/model-helpers'
-import { formatPrice, formatRequestPrice } from '../lib/price'
+import {
+  getImageSummaryPriceEntries,
+  getOrderedVideoPriceEntries,
+  getVideoPriceMatrix,
+  isTokenBasedModel,
+  isUTF8BytesModel,
+  isVideoPerSecondModel,
+} from '../lib/model-helpers'
+import {
+  formatPrice,
+  formatRequestPrice,
+  formatUsdUnitPrice,
+} from '../lib/price'
 import type { PricingModel, TokenUnit } from '../types'
 import { ModelBillingModeBadge } from './model-billing-mode-badge'
 import { ModelPerfBadge, type ModelPerfBadgeData } from './model-perf-badge'
@@ -55,6 +66,9 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
   const usdExchangeRate = props.usdExchangeRate ?? 1
   const showRechargePrice = props.showRechargePrice ?? false
   const isTokenBased = isTokenBasedModel(props.model)
+  const isImagePerSize = props.model.image_billing_mode === 'per_size'
+  const isVideoPerSecond = isVideoPerSecondModel(props.model)
+  const isUTF8Bytes = isUTF8BytesModel(props.model)
   const tokenUnitLabel = tokenUnit === 'K' ? '1K' : '1M'
   const tags = parseTags(props.model.tags)
   const groups = props.model.enable_groups || []
@@ -65,19 +79,24 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
   const isDynamicPricing =
     props.model.billing_mode === 'tiered_expr' &&
     Boolean(props.model.billing_expr)
-  const hasCachedPrice = isTokenBased && props.model.cache_ratio != null
-  const dynamicSummary = isDynamicPricing
-    ? getDynamicPricingSummary(props.model, {
-        tokenUnit,
-        showRechargePrice,
-        priceRate,
-        usdExchangeRate,
-        groupRatioMultiplier: getDynamicDisplayGroupRatio(
-          props.model,
-          props.selectedGroup
-        ),
-      })
-    : null
+  const hasCachedPrice =
+    isTokenBased &&
+    !isVideoPerSecond &&
+    !isUTF8Bytes &&
+    props.model.cache_ratio != null
+  const dynamicSummary =
+    !isVideoPerSecond && isDynamicPricing
+      ? getDynamicPricingSummary(props.model, {
+          tokenUnit,
+          showRechargePrice,
+          priceRate,
+          usdExchangeRate,
+          groupRatioMultiplier: getDynamicDisplayGroupRatio(
+            props.model,
+            props.selectedGroup
+          ),
+        })
+      : null
 
   const primaryGroup = groups[0]
   const bottomTags = [...endpoints.slice(0, 2), ...tags.slice(0, 2)]
@@ -92,7 +111,56 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
   }
 
   let priceSummary: ReactNode
-  if (dynamicSummary) {
+  if (isImagePerSize && props.model.image_per_size_prices) {
+    priceSummary = (
+      <>
+        {getImageSummaryPriceEntries(props.model.image_per_size_prices).map(
+          (entry) => (
+            <span
+              key={entry.key}
+              className='text-muted-foreground whitespace-nowrap'
+            >
+              {entry.label}{' '}
+              <span className='text-foreground font-mono font-semibold'>
+                {formatUsdUnitPrice(
+                  entry.value,
+                  showRechargePrice,
+                  priceRate,
+                  usdExchangeRate
+                )}
+              </span>
+              /{t('image')}
+            </span>
+          )
+        )}
+      </>
+    )
+  } else if (isVideoPerSecond) {
+    const videoEntries = getOrderedVideoPriceEntries(
+      getVideoPriceMatrix(props.model)
+    )
+    priceSummary = (
+      <>
+        {videoEntries.map(([resolution, price]) => (
+          <span
+            key={resolution}
+            className='text-muted-foreground whitespace-nowrap'
+          >
+            {resolution}{' '}
+            <span className='text-foreground font-mono font-semibold'>
+              {formatUsdUnitPrice(
+                price,
+                showRechargePrice,
+                priceRate,
+                usdExchangeRate
+              )}
+            </span>
+            /{t('sec')}
+          </span>
+        ))}
+      </>
+    )
+  } else if (dynamicSummary) {
     if (dynamicSummary.isSpecialExpression) {
       priceSummary = (
         <span className='min-w-0'>
@@ -144,20 +212,22 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
             )}
           </span>
         </span>
-        <span className='text-muted-foreground whitespace-nowrap'>
-          {t('Output')}{' '}
-          <span className='text-foreground font-mono font-semibold'>
-            {formatPrice(
-              props.model,
-              'output',
-              tokenUnit,
-              showRechargePrice,
-              priceRate,
-              usdExchangeRate,
-              props.selectedGroup
-            )}
+        {!isUTF8Bytes && (
+          <span className='text-muted-foreground whitespace-nowrap'>
+            {t('Output')}{' '}
+            <span className='text-foreground font-mono font-semibold'>
+              {formatPrice(
+                props.model,
+                'output',
+                tokenUnit,
+                showRechargePrice,
+                priceRate,
+                usdExchangeRate,
+                props.selectedGroup
+              )}
+            </span>
           </span>
-        </span>
+        )}
         {hasCachedPrice && (
           <span className='text-muted-foreground whitespace-nowrap'>
             {t('Cached')}{' '}
@@ -195,15 +265,16 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
 
   return (
     <div
+      data-pricing-card
       className={cn(
-        'group relative flex flex-col rounded-xl border p-3 transition-colors sm:p-5',
-        'hover:bg-muted/20'
+        'group relative flex min-h-[238px] flex-col border p-4 transition-all duration-300 sm:p-5',
+        'border-border/80 bg-card/80 hover:-translate-y-0.5 hover:border-primary/60 hover:bg-primary/[0.035] hover:shadow-[0_18px_50px_-30px_rgba(216,255,62,0.28)]'
       )}
     >
       {/* Header: icon + name + price + actions */}
       <div className='flex items-start justify-between gap-2.5 sm:gap-3'>
         <div className='flex min-w-0 items-start gap-2.5 sm:gap-3'>
-          <div className='bg-muted/40 flex size-9 shrink-0 items-center justify-center rounded-lg sm:size-10 sm:rounded-xl'>
+          <div className='border-border bg-muted/40 flex size-9 shrink-0 items-center justify-center border sm:size-10'>
             {modelIcon || (
               <span className='text-muted-foreground text-sm font-bold'>
                 {initial}
@@ -214,6 +285,11 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
             <h3 className='text-foreground truncate font-mono text-[15px] leading-tight font-bold'>
               {props.model.model_name}
             </h3>
+            {props.model.vendor_name && (
+              <span className='text-muted-foreground/70 mt-1 block truncate text-xs'>
+                {props.model.vendor_name}
+              </span>
+            )}
             <div className='mt-0.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm sm:mt-1 sm:gap-x-3'>
               {priceSummary}
             </div>
@@ -224,7 +300,7 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
           <button
             type='button'
             onClick={props.onClick}
-            className='text-muted-foreground hover:text-foreground hover:bg-muted inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs transition-colors sm:px-2.5 sm:py-1.5'
+            className='text-muted-foreground hover:text-foreground hover:bg-muted inline-flex items-center gap-1 border px-2 py-1 text-xs transition-colors sm:px-2.5 sm:py-1.5'
           >
             {t('Details')}
             <ChevronRight className='size-3.5' />
@@ -232,8 +308,9 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
           <button
             type='button'
             onClick={handleCopy}
-            className='text-muted-foreground hover:text-foreground hover:bg-muted rounded-md border p-1.5 transition-colors'
+            className='text-muted-foreground hover:text-foreground hover:bg-muted border p-1.5 transition-colors'
             title={t('Copy')}
+            aria-label={t('Copy')}
           >
             <Copy className='size-3.5' />
           </button>
@@ -264,7 +341,7 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
             </span>
           ))}
           <span className='text-muted-foreground/50 text-xs'>
-            {tokenUnitLabel}
+            {tokenUnitLabel} {isUTF8Bytes ? t('UTF-8 bytes') : t('tokens')}
           </span>
           {hiddenCount > 0 && (
             <span className='text-muted-foreground/40 text-xs'>

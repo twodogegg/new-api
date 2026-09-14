@@ -19,16 +19,13 @@ func SetVideoRouter(router *gin.Engine) {
 	videoV1Router := router.Group("/v1")
 	videoV1Router.Use(middleware.RouteTag("relay"))
 	videoV1Router.Use(middleware.TokenAuth(), middleware.Distribute())
-	{
-		videoV1Router.POST("/video/generations", controller.RelayTask)
-		videoV1Router.GET("/video/generations/:task_id", controller.RelayTaskFetch)
-		videoV1Router.POST("/videos/:video_id/remix", controller.RelayTask)
-	}
-	// openai compatible API video routes
-	// docs: https://platform.openai.com/docs/api-reference/videos/create
+	// The public video API has one request/response standard: Volcano/Seedance
+	// content[]. Legacy Sora and custom video-generation routes are not registered.
 	{
 		videoV1Router.POST("/videos", controller.RelayTask)
+		videoV1Router.POST("/videos/:task_id/second-sampling", controller.RelayTask)
 		videoV1Router.GET("/videos/:task_id", controller.RelayTaskFetch)
+		videoV1Router.DELETE("/videos/:task_id", controller.CancelVideoTask)
 	}
 
 	klingV1Router := router.Group("/kling/v1")

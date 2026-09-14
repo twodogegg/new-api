@@ -16,19 +16,10 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import {
-  Zap,
-  Shield,
-  Globe,
-  Code,
-  Gauge,
-  DollarSign,
-  Users,
-  HeartHandshake,
-} from 'lucide-react'
+import { Activity, Code2, Gauge, Image, Shield, Video } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
-import { AnimateInView } from '@/components/animate-in-view'
+import { useGsapReveal } from '@/hooks/use-gsap-reveal'
 
 interface FeaturesProps {
   className?: string
@@ -36,204 +27,131 @@ interface FeaturesProps {
 
 export function Features(_props: FeaturesProps) {
   const { t } = useTranslation()
+  const sectionRef = useGsapReveal<HTMLElement>()
 
   const features = [
     {
-      id: 'fast',
-      num: '01',
-      title: t('Lightning Fast'),
+      id: 'protocols',
+      title: t('Policy before provider'),
       desc: t(
-        'Optimized network architecture ensures millisecond response times'
+        'Choose routes by latency, capability, budget, and availability.'
       ),
-      span: 'md:col-span-2',
-      icon: <Zap className='size-4 text-blue-400' />,
-      visual: (
-        <div className='mt-4 grid grid-cols-3 gap-2'>
-          {['OpenAI', 'Claude', 'Gemini', 'DeepSeek', 'Qwen', 'Llama'].map(
-            (name) => (
-              <div
-                key={name}
-                className='border-border/30 bg-muted/20 text-muted-foreground flex items-center justify-center rounded-lg border px-3 py-2 text-xs transition-colors duration-300 hover:border-blue-500/30 hover:bg-blue-500/5'
-              >
-                {name}
-              </div>
-            )
-          )}
-        </div>
-      ),
+      icon: Code2,
     },
     {
       id: 'secure',
-      num: '02',
-      title: t('Secure & Reliable'),
+      title: t('Failover without drama'),
+      desc: t('Move requests across providers before users notice a failure.'),
+      icon: Shield,
+    },
+    {
+      id: 'performance',
+      title: t('Cost visible per request'),
       desc: t(
-        'Enterprise-grade security with comprehensive permission management'
+        'Trace text, image, and video spend to the request that created it.'
       ),
-      span: 'md:col-span-1',
-      icon: <Shield className='size-4 text-emerald-400' />,
-      visual: (
-        <div className='mt-4 flex items-center justify-center'>
-          <div className='relative'>
-            <div className='flex size-16 items-center justify-center rounded-2xl border border-emerald-500/20 bg-emerald-500/5'>
-              <Shield
-                className='size-7 text-emerald-500/70'
-                strokeWidth={1.5}
-              />
-            </div>
-            <div className='absolute -top-1 -right-1 flex size-4 items-center justify-center rounded-full bg-emerald-500'>
-              <svg
-                className='size-2.5 text-white'
-                fill='none'
-                viewBox='0 0 24 24'
-                stroke='currentColor'
-                strokeWidth={3}
-              >
-                <path
-                  strokeLinecap='round'
-                  strokeLinejoin='round'
-                  d='m4.5 12.75 6 6 9-13.5'
-                />
-              </svg>
-            </div>
-          </div>
-        </div>
+      icon: Gauge,
+    },
+    {
+      id: 'observability',
+      title: t('One contract for every modality'),
+      desc: t(
+        'Keep one integration while models and media formats keep changing.'
       ),
-    },
-    {
-      id: 'global',
-      num: '03',
-      title: t('Global Coverage'),
-      desc: t('Multi-region deployment for stable global access'),
-      span: 'md:col-span-1',
-      icon: <Globe className='size-4 text-violet-400' />,
-      visual: (
-        <div className='mt-4 space-y-2'>
-          {[t('Load Balancing'), t('Rate Limiting'), t('Cost Tracking')].map(
-            (step, i) => (
-              <div key={step} className='flex items-center gap-2'>
-                <div
-                  className={`flex size-6 items-center justify-center rounded-full text-[10px] font-bold ${
-                    i === 1
-                      ? 'border border-blue-500/30 bg-blue-500/20 text-blue-500'
-                      : 'border-border/40 bg-muted text-muted-foreground border'
-                  }`}
-                >
-                  {i + 1}
-                </div>
-                <div className='bg-border/40 h-px flex-1' />
-                <span className='text-muted-foreground text-xs'>{step}</span>
-              </div>
-            )
-          )}
-        </div>
-      ),
-    },
-    {
-      id: 'developer',
-      num: '04',
-      title: t('Developer Friendly'),
-      desc: t('Compatible API routes for common AI application workflows'),
-      span: 'md:col-span-2',
-      icon: <Code className='size-4 text-amber-400' />,
-      visual: (
-        <div className='mt-4 flex items-center gap-3'>
-          <div className='flex -space-x-2'>
-            {['API', 'SDK', 'CLI', 'Docs'].map((n) => (
-              <div
-                key={n}
-                className='border-background from-muted to-muted/60 text-muted-foreground flex size-8 items-center justify-center rounded-full border-2 bg-gradient-to-br text-[9px] font-bold'
-              >
-                {n}
-              </div>
-            ))}
-          </div>
-          <div className='text-muted-foreground flex items-center gap-1.5 text-xs'>
-            <Code className='size-3.5 text-blue-500' />
-            {t('Multi-protocol Compatible')}
-          </div>
-        </div>
-      ),
-    },
-  ]
-
-  const additionalFeatures = [
-    {
-      icon: <Gauge className='size-5' strokeWidth={1.5} />,
-      title: t('High Performance'),
-      desc: t('Support for high concurrency with automatic load balancing'),
-    },
-    {
-      icon: <DollarSign className='size-5' strokeWidth={1.5} />,
-      title: t('Transparent Billing'),
-      desc: t('Pay-as-you-go with real-time usage monitoring'),
-    },
-    {
-      icon: <Users className='size-5' strokeWidth={1.5} />,
-      title: t('Team Collaboration'),
-      desc: t('Multi-user management with flexible permission allocation'),
-    },
-    {
-      icon: <HeartHandshake className='size-5' strokeWidth={1.5} />,
-      title: t('Open Source'),
-      desc: t('Community driven, self-hosted, and extensible'),
+      icon: Activity,
     },
   ]
 
   return (
-    <section className='relative z-10 px-6 py-24 md:py-32'>
+    <section
+      ref={sectionRef}
+      className='relative z-10 bg-[#050507] px-6 py-24 text-white md:py-32'
+    >
       <div className='mx-auto max-w-6xl'>
-        <AnimateInView className='mb-16 max-w-lg'>
-          <p className='text-muted-foreground mb-3 text-xs font-medium tracking-widest uppercase'>
-            {t('Core Features')}
-          </p>
-          <h2 className='text-2xl leading-tight font-bold tracking-tight md:text-3xl'>
-            {t('Built for developers,')}
-            <br />
-            {t('designed for scale')}
+        <div data-gsap-reveal className='mb-14 max-w-2xl'>
+          <h2 className='text-4xl leading-[0.95] font-semibold tracking-[-0.055em] md:text-7xl'>
+            {t('A gateway should make decisions, not just forward traffic.')}
           </h2>
-        </AnimateInView>
-
-        {/* Bento grid */}
-        <div className='border-border/40 bg-border/40 grid gap-px overflow-hidden rounded-xl border md:grid-cols-3'>
-          {features.map((f, i) => (
-            <AnimateInView
-              key={f.id}
-              delay={i * 100}
-              animation='scale-in'
-              className={`bg-background group hover:bg-muted/20 p-7 transition-colors duration-300 md:p-8 ${f.span}`}
-            >
-              <div className='mb-3 flex items-center gap-3'>
-                <span className='border-border/40 bg-muted text-muted-foreground flex size-7 items-center justify-center rounded-md border text-[10px] font-semibold tabular-nums'>
-                  {f.num}
-                </span>
-                <h3 className='text-sm font-semibold'>{f.title}</h3>
-              </div>
-              <p className='text-muted-foreground text-sm leading-relaxed'>
-                {f.desc}
-              </p>
-              {f.visual}
-            </AnimateInView>
-          ))}
+          <p className='mt-5 max-w-xl text-base leading-relaxed text-white/50'>
+            {t(
+              'The model layer changes every week. Your product contract should not.'
+            )}
+          </p>
         </div>
 
-        {/* Additional features row */}
-        <div className='mt-12 grid grid-cols-2 gap-8 md:grid-cols-4 md:gap-12'>
-          {additionalFeatures.map((f, i) => (
-            <AnimateInView
-              key={f.title}
-              delay={i * 100}
-              animation='fade-up'
-              className='flex flex-col items-center text-center'
-            >
-              <div className='text-muted-foreground border-border/50 bg-muted/30 group-hover:text-foreground mb-3 flex size-12 items-center justify-center rounded-xl border transition-colors'>
-                {f.icon}
+        <div className='grid gap-4 lg:grid-cols-[1.35fr_0.65fr]'>
+          <div
+            data-gsap-reveal
+            className='relative min-h-[460px] overflow-hidden border border-white/15 bg-black p-6 md:p-8'
+          >
+            <img
+              src='https://images.unsplash.com/photo-1558494949-ef010cbdcc31?auto=format&fit=crop&w=1600&q=86'
+              alt={t('AI gateway infrastructure')}
+              className='absolute inset-0 size-full object-cover grayscale'
+              loading='lazy'
+            />
+            <div className='absolute inset-0 bg-[linear-gradient(0deg,rgba(5,5,7,0.94),rgba(5,5,7,0.18)_70%)]' />
+            <div className='relative flex items-start justify-between gap-6'>
+              <div>
+                <h3 className='text-xl font-semibold tracking-tight'>
+                  {t('Billing is part of routing')}
+                </h3>
+                <p className='mt-2 max-w-md text-sm leading-relaxed text-white/55'>
+                  {t(
+                    'Price, resolution, duration, and quality become routing signals.'
+                  )}
+                </p>
               </div>
-              <h3 className='mb-1.5 text-sm font-semibold'>{f.title}</h3>
-              <p className='text-muted-foreground max-w-[200px] text-xs leading-relaxed'>
-                {f.desc}
-              </p>
-            </AnimateInView>
-          ))}
+              <div className='flex size-11 items-center justify-center bg-[#d8ff3e] text-black'>
+                <Activity className='size-5' strokeWidth={1.8} />
+              </div>
+            </div>
+
+            <div className='relative mt-52 grid gap-3 sm:grid-cols-3'>
+              {[
+                { icon: Code2, label: t('Text'), unit: '/1M tokens' },
+                { icon: Image, label: t('Image'), unit: `/${t('image')}` },
+                { icon: Video, label: t('Video'), unit: `/${t('sec')}` },
+              ].map((item) => {
+                const Icon = item.icon
+                return (
+                  <div
+                    key={item.label}
+                    className='border border-white/15 bg-black/65 p-4 backdrop-blur-md'
+                  >
+                    <Icon className='size-4 text-[#d8ff3e]' strokeWidth={1.8} />
+                    <div className='mt-5 text-sm font-semibold'>
+                      {item.label}
+                    </div>
+                    <div className='mt-1 font-mono text-xs text-white/45'>
+                      {item.unit}
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+
+          <div className='grid gap-4 sm:grid-cols-2 lg:grid-cols-1'>
+            {features.map((feature) => {
+              const Icon = feature.icon
+              return (
+                <div
+                  key={feature.id}
+                  data-gsap-reveal
+                  className='border border-white/15 bg-white/[0.035] p-5 transition-colors hover:border-[#d8ff3e]/50 hover:bg-white/[0.06]'
+                >
+                  <Icon className='size-5 text-[#d8ff3e]' strokeWidth={1.7} />
+                  <h3 className='mt-5 text-sm font-semibold'>
+                    {feature.title}
+                  </h3>
+                  <p className='mt-2 text-sm leading-relaxed text-white/45'>
+                    {feature.desc}
+                  </p>
+                </div>
+              )
+            })}
+          </div>
         </div>
       </div>
     </section>

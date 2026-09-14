@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useQuery } from '@tanstack/react-query'
 import { getRouteApi } from '@tanstack/react-router'
-import { type ColumnDef } from '@tanstack/react-table'
+import type { ColumnDef } from '@tanstack/react-table'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -60,11 +60,13 @@ function getColumnVisibilityStorageKey(
   logCategory: LogCategory,
   isAdmin: boolean
 ): string {
-  return `usage-logs:${logCategory}:${isAdmin ? 'admin' : 'user'}:column-visibility`
+  const scopeKey = isAdmin ? 'admin' : 'user'
+  return `usage-logs:${logCategory}:${scopeKey}:column-visibility`
 }
 
 function deserializeLogTypeFilter(value: unknown): unknown[] {
-  const values = Array.isArray(value) ? value : value ? [value] : []
+  const values = Array.isArray(value) ? value : []
+  if (!Array.isArray(value) && value) values.push(value)
   return values.filter((item) => String(item) !== LOG_TYPE_ALL_VALUE)
 }
 
@@ -78,8 +80,25 @@ export function UsageLogsTable({ logCategory }: UsageLogsTableProps) {
   const isMobile = useMediaQuery('(max-width: 640px)')
   const searchParams = route.useSearch()
 
-  const {
-    columnFilters,
+  const filterColumns = [
+    {
+      columnId: 'created_at',
+      searchKey: 'type',
+      type: 'array' as const,
+      deserialize: deserializeLogTypeFilter,
+    },
+    { columnId: 'model_name', searchKey: 'model', type: 'string' as const },
+    { columnId: 'token_name', searchKey: 'token', type: 'string' as const },
+    { columnId: 'group', searchKey: 'group', type: 'string' as const },
+  ]
+  if (isAdmin) {
+    filterColumns.push(
+      { columnId: 'channel', searchKey: 'channel', type: 'string' as const },
+      { columnId: 'username', searchKey: 'username', type: 'string' as const }
+    )
+  }
+
+  const {    columnFilters,
     onColumnFiltersChange,
     pagination,
     onPaginationChange,
@@ -89,31 +108,7 @@ export function UsageLogsTable({ logCategory }: UsageLogsTableProps) {
     navigate: route.useNavigate(),
     pagination: { defaultPage: 1, defaultPageSize: isMobile ? 20 : 100 },
     globalFilter: { enabled: false },
-    columnFilters: [
-      {
-        columnId: 'created_at',
-        searchKey: 'type',
-        type: 'array' as const,
-        deserialize: deserializeLogTypeFilter,
-      },
-      { columnId: 'model_name', searchKey: 'model', type: 'string' as const },
-      { columnId: 'token_name', searchKey: 'token', type: 'string' as const },
-      { columnId: 'group', searchKey: 'group', type: 'string' as const },
-      ...(isAdmin
-        ? [
-            {
-              columnId: 'channel',
-              searchKey: 'channel',
-              type: 'string' as const,
-            },
-            {
-              columnId: 'username',
-              searchKey: 'username',
-              type: 'string' as const,
-            },
-          ]
-        : []),
-    ],
+    columnFilters: filterColumns,
   })
 
   const { data, isLoading, isFetching } = useQuery({
@@ -175,6 +170,13 @@ export function UsageLogsTable({ logCategory }: UsageLogsTableProps) {
   })
 
   const isCommon = logCategory === 'common'
+  const isImage = logCategory === 'image'
+  let toolbar = null
+  if (isCommon) {
+    toolbar = <CommonLogsFilterBar table={table} />
+  } else if (!isImage) {
+    toolbar = <TaskLogsFilterBar table={table} logCategory={logCategory} />
+  }
 
   return (
     <DataTablePage
@@ -198,13 +200,7 @@ export function UsageLogsTable({ logCategory }: UsageLogsTableProps) {
           logCategory={logCategory}
         />
       }
-      toolbar={
-        isCommon ? (
-          <CommonLogsFilterBar table={table} />
-        ) : (
-          <TaskLogsFilterBar table={table} logCategory={logCategory} />
-        )
-      }
+      toolbar={toolbar}
       renderRow={(row) => {
         const logType = (row.original as Record<string, unknown>).type as
           | number

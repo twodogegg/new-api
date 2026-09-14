@@ -213,10 +213,55 @@ function buildTypeDetailSegments(
         muted: true,
       })
     }
+  } else if (other.billing_mode === 'utf8_bytes') {
+    if (other.model_ratio != null) {
+      segments.push({
+        text: `${t('UTF-8 bytes')} · ${formatPriceCompact(other.model_ratio * 2.0)}/M`,
+      })
+    }
   } else {
     const modelPrice = other.model_price
-    const isPerCall = isPerCallBilling(modelPrice)
-    if (isPerCall && modelPrice != null) {
+    const groupRatio = getGroupRatio(other)
+    const groupRatioText =
+      groupRatio == null ? null : `${formatRatioCompact(groupRatio)}x`
+    const hasPerSizePrice =
+      other.image_per_size_price != null &&
+      Number.isFinite(other.image_per_size_price)
+    const hasPerCallImagePrice =
+      other.image_generation_call_price != null &&
+      Number.isFinite(other.image_generation_call_price)
+
+    if (other.image_per_size_billing) {
+      const tier = [other.image_size_tier, other.image_quality_tier]
+        .filter(Boolean)
+        .join('_')
+      const count =
+        other.image_per_size_count && other.image_per_size_count > 0
+          ? other.image_per_size_count
+          : 1
+      const price = hasPerSizePrice
+        ? ` · ${formatBillingCurrencyFromUSD(other.image_per_size_price ?? 0, priceOpts)}/${t('image')}`
+        : ''
+      segments.push({
+        text: `${t('Per-resolution')} · ${tier || t('Default')} · × ${count}${price}`,
+      })
+      if (groupRatioText) {
+        segments.push({
+          text: `${t('Group Ratio')} ${groupRatioText}`,
+          muted: true,
+        })
+      }
+    } else if (hasPerCallImagePrice) {
+      segments.push({
+        text: `${t('Image Generation')} · ${t('Per-call')} · ${formatBillingCurrencyFromUSD(other.image_generation_call_price ?? 0, priceOpts)}`,
+      })
+      if (groupRatioText) {
+        segments.push({
+          text: `${t('Group Ratio')} ${groupRatioText}`,
+          muted: true,
+        })
+      }
+    } else if (modelPrice != null && isPerCallBilling(modelPrice)) {
       segments.push({
         text: `${t('Per-call')} · ${formatBillingCurrencyFromUSD(modelPrice, priceOpts)}`,
       })
@@ -644,7 +689,7 @@ export function useCommonLogsColumns(isAdmin: boolean): ColumnDef<UsageLog>[] {
     },
     {
       accessorKey: 'prompt_tokens',
-      header: 'Tokens',
+      header: t('Usage'),
       cell: ({ row }) => {
         const log = row.original
         if (!isDisplayableLogType(log.type)) return null
@@ -655,6 +700,13 @@ export function useCommonLogsColumns(isAdmin: boolean): ColumnDef<UsageLog>[] {
         const completionTokens = log.completion_tokens || 0
         if (promptTokens === 0 && completionTokens === 0) {
           return <span className='text-muted-foreground text-xs'>-</span>
+        }
+        if (other?.billing_mode === 'utf8_bytes') {
+          return (
+            <span className='font-mono text-xs font-medium tabular-nums'>
+              {promptTokens.toLocaleString()} {t('UTF-8 bytes')}
+            </span>
+          )
         }
 
         const cacheReadTokens = other?.cache_tokens || 0

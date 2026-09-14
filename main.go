@@ -198,6 +198,7 @@ func main() {
 	router.SetRouter(server, router.WebAssets{
 		BuildFS:   buildFS,
 		IndexPage: indexPage,
+		DocsDir:   os.Getenv("DOCS_DIR"),
 	})
 	var port = os.Getenv("PORT")
 	if port == "" {

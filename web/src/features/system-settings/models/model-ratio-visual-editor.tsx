@@ -77,6 +77,8 @@ type ModelRatioVisualEditorProps = {
   savedAudioCompletionRatio: string
   savedBillingMode: string
   savedBillingExpr: string
+  savedImageModelSetting: string
+  savedVideoModelSetting: string
   modelPrice: string
   modelRatio: string
   cacheRatio: string
@@ -90,6 +92,8 @@ type ModelRatioVisualEditorProps = {
   candidateModelNames?: string[]
   candidateModelsLoading?: boolean
   filterMode?: 'all' | 'unset'
+  imageModelSetting: string
+  videoModelSetting: string
   onChange: (field: string, value: string) => void
   onSave: () => void | Promise<void>
   isSaving: boolean
@@ -116,6 +120,8 @@ const ModelRatioVisualEditorComponent = forwardRef<
     savedAudioCompletionRatio,
     savedBillingMode,
     savedBillingExpr,
+    savedImageModelSetting,
+    savedVideoModelSetting,
     modelPrice,
     modelRatio,
     cacheRatio,
@@ -129,6 +135,8 @@ const ModelRatioVisualEditorComponent = forwardRef<
     candidateModelNames,
     candidateModelsLoading,
     filterMode = 'all',
+    imageModelSetting,
+    videoModelSetting,
     onChange,
     onSave,
     isSaving,
@@ -200,6 +208,8 @@ const ModelRatioVisualEditorComponent = forwardRef<
       audioCompletionRatio: savedAudioCompletionRatio,
       billingMode: savedBillingMode,
       billingExpr: savedBillingExpr,
+      imageModelSetting: savedImageModelSetting,
+      videoModelSetting: savedVideoModelSetting,
     })
     const draftRows = buildModelSnapshots({
       modelPrice,
@@ -212,6 +222,8 @@ const ModelRatioVisualEditorComponent = forwardRef<
       audioCompletionRatio,
       billingMode,
       billingExpr,
+      imageModelSetting,
+      videoModelSetting,
     })
 
     const savedByName = new Map(savedRows.map((row) => [row.name, row]))
@@ -255,6 +267,8 @@ const ModelRatioVisualEditorComponent = forwardRef<
     savedAudioCompletionRatio,
     savedBillingMode,
     savedBillingExpr,
+    savedImageModelSetting,
+    savedVideoModelSetting,
     modelPrice,
     modelRatio,
     cacheRatio,
@@ -265,6 +279,8 @@ const ModelRatioVisualEditorComponent = forwardRef<
     audioCompletionRatio,
     billingMode,
     billingExpr,
+    imageModelSetting,
+    videoModelSetting,
   ])
 
   const modeCounts = useMemo(
@@ -273,6 +289,7 @@ const ModelRatioVisualEditorComponent = forwardRef<
         (acc, model) => {
           const mode =
             model.billingMode === 'per-request' ||
+            model.billingMode === 'utf8_bytes' ||
             model.billingMode === 'tiered_expr'
               ? model.billingMode
               : 'per-token'
@@ -281,9 +298,10 @@ const ModelRatioVisualEditorComponent = forwardRef<
         },
         {
           'per-token': 0,
+          utf8_bytes: 0,
           'per-request': 0,
           tiered_expr: 0,
-        } as Record<'per-token' | 'per-request' | 'tiered_expr', number>
+        } as Record<PricingMode, number>
       ),
     [models]
   )
@@ -294,6 +312,8 @@ const ModelRatioVisualEditorComponent = forwardRef<
       let editBillingMode: PricingMode = 'per-token'
       if (editableModel.billingMode === 'tiered_expr') {
         editBillingMode = 'tiered_expr'
+      } else if (editableModel.billingMode === 'utf8_bytes') {
+        editBillingMode = 'utf8_bytes'
       } else if (editableModel.price && editableModel.price !== '') {
         editBillingMode = 'per-request'
       }
@@ -310,6 +330,15 @@ const ModelRatioVisualEditorComponent = forwardRef<
         billingMode: editBillingMode,
         billingExpr: editableModel.billingExpr,
         requestRuleExpr: editableModel.requestRuleExpr,
+        price1k: editableModel.price1k,
+        price2k: editableModel.price2k,
+        price4k: editableModel.price4k,
+        priceMatrixJson: editableModel.priceMatrixJson,
+        videoPriceMatrixJson: editableModel.videoPriceMatrixJson,
+        videoReferencePriceMatrixJson:
+          editableModel.videoReferencePriceMatrixJson,
+        videoDefaultSeconds: editableModel.videoDefaultSeconds,
+        perRequestSubMode: editableModel.perRequestSubMode,
       })
       setEditorOpen(true)
       if (isMobile) setSheetOpen(true)
@@ -380,6 +409,14 @@ const ModelRatioVisualEditorComponent = forwardRef<
         billingExpr,
         { fallback: {}, silent: true }
       )
+      const imageSettings = safeJsonParse<Record<string, unknown>>(
+        imageModelSetting,
+        { fallback: {}, silent: true }
+      )
+      const videoSettings = safeJsonParse<Record<string, unknown>>(
+        videoModelSetting,
+        { fallback: {}, silent: true }
+      )
 
       delete priceMap[name]
       delete ratioMap[name]
@@ -391,6 +428,8 @@ const ModelRatioVisualEditorComponent = forwardRef<
       delete audioCompletionMap[name]
       delete billingModeMap[name]
       delete billingExprMap[name]
+      delete imageSettings[name]
+      delete videoSettings[name]
 
       onChange('ModelPrice', JSON.stringify(priceMap, null, 2))
       onChange('ModelRatio', JSON.stringify(ratioMap, null, 2))
@@ -411,6 +450,14 @@ const ModelRatioVisualEditorComponent = forwardRef<
         'billing_setting.billing_expr',
         JSON.stringify(billingExprMap, null, 2)
       )
+      onChange(
+        'image_model_setting.models',
+        JSON.stringify(imageSettings, null, 2)
+      )
+      onChange(
+        'video_model_setting.models',
+        JSON.stringify(videoSettings, null, 2)
+      )
 
       if (editData?.name === name) {
         setEditData(null)
@@ -429,6 +476,8 @@ const ModelRatioVisualEditorComponent = forwardRef<
       audioCompletionRatio,
       billingMode,
       billingExpr,
+      imageModelSetting,
+      videoModelSetting,
       onChange,
       editData,
     ]
@@ -520,6 +569,14 @@ const ModelRatioVisualEditorComponent = forwardRef<
         billingExpr,
         { fallback: {}, silent: true }
       )
+      const imageSettings = safeJsonParse<Record<string, unknown>>(
+        imageModelSetting,
+        { fallback: {}, silent: true }
+      )
+      const videoSettings = safeJsonParse<Record<string, unknown>>(
+        videoModelSetting,
+        { fallback: {}, silent: true }
+      )
 
       const setIfPresent = (
         target: Record<string, number>,
@@ -527,11 +584,12 @@ const ModelRatioVisualEditorComponent = forwardRef<
         value: string | undefined
       ) => {
         if (!value || value === '') return
-        const parsed = parseFloat(value)
+        const parsed = Number.parseFloat(value)
         if (Number.isFinite(parsed)) target[name] = parsed
       }
 
       targetNames.forEach((name) => {
+        const existingVideoSetting = videoSettings[name]
         delete priceMap[name]
         delete ratioMap[name]
         delete cacheMap[name]
@@ -542,6 +600,8 @@ const ModelRatioVisualEditorComponent = forwardRef<
         delete audioCompletionMap[name]
         delete billingModeMap[name]
         delete billingExprMap[name]
+        delete imageSettings[name]
+        delete videoSettings[name]
 
         if (data.billingMode === 'tiered_expr') {
           const combined = combineBillingExpr(
@@ -564,6 +624,14 @@ const ModelRatioVisualEditorComponent = forwardRef<
           setIfPresent(imageMap, name, data.imageRatio)
           setIfPresent(audioMap, name, data.audioRatio)
           setIfPresent(audioCompletionMap, name, data.audioCompletionRatio)
+        } else if (data.billingMode === 'utf8_bytes') {
+          billingModeMap[name] = 'utf8_bytes'
+          setIfPresent(ratioMap, name, data.ratio)
+        } else if (
+          data.billingMode === 'per-request' &&
+          data.perRequestSubMode !== 'fixed'
+        ) {
+          priceMap[name] = 0
         } else if (data.price && data.price !== '') {
           setIfPresent(priceMap, name, data.price)
         } else {
@@ -574,6 +642,61 @@ const ModelRatioVisualEditorComponent = forwardRef<
           setIfPresent(imageMap, name, data.imageRatio)
           setIfPresent(audioMap, name, data.audioRatio)
           setIfPresent(audioCompletionMap, name, data.audioCompletionRatio)
+        }
+
+        if (
+          data.billingMode === 'per-request' &&
+          data.perRequestSubMode === 'per-resolution'
+        ) {
+          const setting: Record<string, unknown> = {
+            billing_mode: 'per_size',
+          }
+          const setPrice = (key: string, value?: string) => {
+            const price = Number(value)
+            if (value && Number.isFinite(price)) setting[key] = price
+          }
+          setPrice('price_1k', data.price1k)
+          setPrice('price_2k', data.price2k)
+          setPrice('price_4k', data.price4k)
+          const matrix = safeJsonParse<Record<string, number>>(
+            data.priceMatrixJson || '{}',
+            { fallback: {}, silent: true }
+          )
+          if (Object.keys(matrix).length > 0) setting.price_matrix = matrix
+          imageSettings[name] = setting
+        }
+
+        if (
+          data.billingMode === 'per-request' &&
+          data.perRequestSubMode === 'per-second'
+        ) {
+          const seconds = Number.parseInt(data.videoDefaultSeconds || '', 10)
+          const referencePrices = safeJsonParse<Record<string, number>>(
+            data.videoReferencePriceMatrixJson || '{}',
+            { fallback: {}, silent: true }
+          )
+          const setting: Record<string, unknown> = {
+            billing_mode: 'per_second',
+            ...(seconds > 0 ? { default_seconds: seconds } : {}),
+            price_matrix: safeJsonParse<Record<string, number>>(
+              data.videoPriceMatrixJson || '{}',
+              { fallback: {}, silent: true }
+            ),
+          }
+          if (Object.keys(referencePrices).length > 0) {
+            setting.reference_video_price_matrix = referencePrices
+            setting.reference_video_billing_mode = 'seedance_2'
+          }
+          if (
+            existingVideoSetting &&
+            typeof existingVideoSetting === 'object' &&
+            !Array.isArray(existingVideoSetting) &&
+            'reference_video_minimum_seconds' in existingVideoSetting
+          ) {
+            setting.reference_video_minimum_seconds =
+              existingVideoSetting.reference_video_minimum_seconds
+          }
+          videoSettings[name] = setting
         }
       })
 
@@ -596,6 +719,14 @@ const ModelRatioVisualEditorComponent = forwardRef<
         'billing_setting.billing_expr',
         JSON.stringify(billingExprMap, null, 2)
       )
+      onChange(
+        'image_model_setting.models',
+        JSON.stringify(imageSettings, null, 2)
+      )
+      onChange(
+        'video_model_setting.models',
+        JSON.stringify(videoSettings, null, 2)
+      )
     },
     [
       modelPrice,
@@ -608,6 +739,8 @@ const ModelRatioVisualEditorComponent = forwardRef<
       audioCompletionRatio,
       billingMode,
       billingExpr,
+      imageModelSetting,
+      videoModelSetting,
       onChange,
     ]
   )
@@ -692,6 +825,11 @@ const ModelRatioVisualEditorComponent = forwardRef<
                     label: 'Per-token',
                     value: 'per-token',
                     count: modeCounts['per-token'],
+                  },
+                  {
+                    label: 'UTF-8 bytes',
+                    value: 'utf8_bytes',
+                    count: modeCounts.utf8_bytes,
                   },
                   {
                     label: 'Per-request',
@@ -852,6 +990,10 @@ export const ModelRatioVisualEditor = memo(
       prevProps.audioCompletionRatio === nextProps.audioCompletionRatio &&
       prevProps.billingMode === nextProps.billingMode &&
       prevProps.billingExpr === nextProps.billingExpr &&
+      prevProps.imageModelSetting === nextProps.imageModelSetting &&
+      prevProps.videoModelSetting === nextProps.videoModelSetting &&
+      prevProps.savedImageModelSetting === nextProps.savedImageModelSetting &&
+      prevProps.savedVideoModelSetting === nextProps.savedVideoModelSetting &&
       prevProps.candidateModelNames === nextProps.candidateModelNames &&
       prevProps.candidateModelsLoading === nextProps.candidateModelsLoading &&
       prevProps.filterMode === nextProps.filterMode &&

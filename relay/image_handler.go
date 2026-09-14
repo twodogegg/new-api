@@ -11,6 +11,7 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/logger"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
@@ -117,6 +118,12 @@ func ImageHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *type
 		return newAPIError
 	}
 
+	operation := "generation"
+	if info.RelayMode == relayconstant.RelayModeImagesEdits {
+		operation = "edit"
+	}
+	recordImageLog(c, info, request, operation)
+
 	imageN := uint(1)
 	if request.N != nil {
 		imageN = *request.N
@@ -144,6 +151,17 @@ func ImageHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *type
 	}
 	if imageN > 0 {
 		logContent = append(logContent, fmt.Sprintf("生成数量 %d", imageN))
+	}
+
+	if c.GetBool("image_per_size_billing") {
+		sizeTier := c.GetString("image_size_tier")
+		qualityTier := c.GetString("image_quality_tier")
+		tierKey := c.GetString("image_price_tier_key")
+		logContent = append(logContent, fmt.Sprintf("分辨率档位 %s", sizeTier))
+		logContent = append(logContent, fmt.Sprintf("画质 %s", qualityTier))
+		if tierKey != "" {
+			logContent = append(logContent, fmt.Sprintf("价格档位 %s", tierKey))
+		}
 	}
 
 	service.PostTextConsumeQuota(c, info, usage.(*dto.Usage), logContent)

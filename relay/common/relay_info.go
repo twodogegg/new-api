@@ -98,6 +98,7 @@ type RelayInfo struct {
 	UsePrice               bool
 	RelayMode              int
 	OriginModelName        string
+	BillingMode            string
 	RequestURLPath         string
 	RequestHeaders         map[string]string
 	ShouldIncludeUsage     bool
@@ -261,6 +262,7 @@ func (info *RelayInfo) ToString() string {
 	fmt.Fprintf(b, "IsPlayground: %t, ", info.IsPlayground)
 	fmt.Fprintf(b, "RequestURLPath: %q, ", info.RequestURLPath)
 	fmt.Fprintf(b, "OriginModelName: %q, ", info.OriginModelName)
+	fmt.Fprintf(b, "BillingMode: %q, ", info.BillingMode)
 	fmt.Fprintf(b, "EstimatePromptTokens: %d, ", info.estimatePromptTokens)
 	fmt.Fprintf(b, "ShouldIncludeUsage: %t, ", info.ShouldIncludeUsage)
 	fmt.Fprintf(b, "DisablePing: %t, ", info.DisablePing)
@@ -866,16 +868,59 @@ type TaskRelayInfo struct {
 }
 
 type TaskSubmitReq struct {
-	Prompt         string                 `json:"prompt"`
-	Model          string                 `json:"model,omitempty"`
-	Mode           string                 `json:"mode,omitempty"`
-	Image          string                 `json:"image,omitempty"`
-	Images         []string               `json:"images,omitempty"`
-	Size           string                 `json:"size,omitempty"`
-	Duration       int                    `json:"duration,omitempty"`
-	Seconds        string                 `json:"seconds,omitempty"`
-	InputReference string                 `json:"input_reference,omitempty"`
-	Metadata       map[string]interface{} `json:"metadata,omitempty"`
+	Prompt            string                 `json:"prompt"`
+	Model             string                 `json:"model,omitempty"`
+	Mode              string                 `json:"mode,omitempty"`
+	Image             string                 `json:"image,omitempty"`
+	Images            []string               `json:"images,omitempty"`
+	Video             any                    `json:"video,omitempty"`
+	Size              string                 `json:"size,omitempty"`
+	Resolution        string                 `json:"resolution,omitempty"`
+	AspectRatio       string                 `json:"aspect_ratio,omitempty"`
+	Ratio             string                 `json:"ratio,omitempty"`
+	Duration          int                    `json:"duration,omitempty"`
+	Seconds           string                 `json:"seconds,omitempty"`
+	InputReference    string                 `json:"input_reference,omitempty"`
+	FirstFrameURL     string                 `json:"first_frame_url,omitempty"`
+	LastFrameURL      string                 `json:"last_frame_url,omitempty"`
+	ReferenceImages   []string               `json:"reference_images,omitempty"`
+	ReferenceVideos   []string               `json:"reference_videos,omitempty"`
+	ReferenceAudios   []string               `json:"reference_audios,omitempty"`
+	Content           []VideoContentItem     `json:"content,omitempty"`
+	GenerateAudio     *bool                  `json:"generate_audio,omitempty"`
+	Watermark         *bool                  `json:"watermark,omitempty"`
+	NumInferenceSteps *int                   `json:"num_inference_steps,omitempty"`
+	Turbo             *bool                  `json:"turbo,omitempty"`
+	LoraPreset        string                 `json:"lora_preset,omitempty"`
+	LoraStrength      *float64               `json:"lora_strength,omitempty"`
+	Sampling          *VideoSampling         `json:"sampling,omitempty"`
+	Seed              *int                   `json:"seed,omitempty"`
+	GuidanceScale     *float64               `json:"guidance_scale,omitempty"`
+	Metadata          map[string]interface{} `json:"metadata,omitempty"`
+	durationSet       bool
+	secondsSet        bool
+}
+
+// VideoSampling is the MiniMax H3 native sampling object. New API maps the
+// fields supported by the H3 V2 endpoint to its existing unified parameters.
+type VideoSampling struct {
+	NumInferenceSteps *int     `json:"num_inference_steps,omitempty"`
+	Turbo             *bool    `json:"turbo,omitempty"`
+	MomoFace          *bool    `json:"momo_face,omitempty"`
+	MomoFaceStrength  *float64 `json:"momo_face_strength,omitempty"`
+}
+
+type VideoContentItem struct {
+	Type     string         `json:"type"`
+	Text     string         `json:"text,omitempty"`
+	ImageURL *VideoMediaURL `json:"image_url,omitempty"`
+	VideoURL *VideoMediaURL `json:"video_url,omitempty"`
+	AudioURL *VideoMediaURL `json:"audio_url,omitempty"`
+	Role     string         `json:"role,omitempty"`
+}
+
+type VideoMediaURL struct {
+	URL string `json:"url"`
 }
 
 func (t *TaskSubmitReq) GetPrompt() string {
@@ -883,7 +928,162 @@ func (t *TaskSubmitReq) GetPrompt() string {
 }
 
 func (t *TaskSubmitReq) HasImage() bool {
-	return len(t.Images) > 0
+	return len(t.ImageURLs()) > 0
+}
+
+func (t *TaskSubmitReq) VideoURLs() []string {
+	urls := append([]string(nil), t.ReferenceVideos...)
+	switch videos := t.Video.(type) {
+	case string:
+		if strings.TrimSpace(videos) != "" {
+			urls = append(urls, videos)
+		}
+	case []string:
+		urls = append(urls, videos...)
+	case []interface{}:
+		for _, video := range videos {
+			if url, ok := video.(string); ok && strings.TrimSpace(url) != "" {
+				urls = append(urls, url)
+			}
+		}
+	}
+	for _, item := range t.Content {
+		if item.Type == "video_url" && item.VideoURL != nil && strings.TrimSpace(item.VideoURL.URL) != "" {
+			urls = append(urls, item.VideoURL.URL)
+		}
+	}
+	return urls
+}
+
+func (t *TaskSubmitReq) ImageURLs() []string {
+	urls := append([]string(nil), t.Images...)
+	if strings.TrimSpace(t.Image) != "" {
+		urls = append(urls, t.Image)
+	}
+	if strings.TrimSpace(t.InputReference) != "" {
+		urls = append(urls, t.InputReference)
+	}
+	if strings.TrimSpace(t.FirstFrameURL) != "" {
+		urls = append(urls, t.FirstFrameURL)
+	}
+	if strings.TrimSpace(t.LastFrameURL) != "" {
+		urls = append(urls, t.LastFrameURL)
+	}
+	urls = append(urls, t.ReferenceImages...)
+	for _, item := range t.Content {
+		if item.Type == "image_url" && item.ImageURL != nil && strings.TrimSpace(item.ImageURL.URL) != "" {
+			urls = append(urls, item.ImageURL.URL)
+		}
+	}
+	return urls
+}
+
+func (t *TaskSubmitReq) AudioURLs() []string {
+	urls := append([]string(nil), t.ReferenceAudios...)
+	for _, item := range t.Content {
+		if item.Type == "audio_url" && item.AudioURL != nil && strings.TrimSpace(item.AudioURL.URL) != "" {
+			urls = append(urls, item.AudioURL.URL)
+		}
+	}
+	return urls
+}
+
+func (t *TaskSubmitReq) DurationSeconds() int {
+	if t.Duration > 0 {
+		return t.Duration
+	}
+	seconds, _ := strconv.Atoi(t.Seconds)
+	return seconds
+}
+
+func (t *TaskSubmitReq) HasDuration() bool {
+	return t.durationSet || t.Duration != 0
+}
+
+func (t *TaskSubmitReq) HasSeconds() bool {
+	return t.secondsSet || t.Seconds != ""
+}
+
+func (t *TaskSubmitReq) SetDuration(value int) {
+	t.Duration = value
+	t.durationSet = true
+}
+
+func (t *TaskSubmitReq) SetSeconds(value string) {
+	t.Seconds = value
+	t.secondsSet = true
+}
+
+func (t *TaskSubmitReq) AspectRatioValue() string {
+	if t.AspectRatio != "" {
+		return t.AspectRatio
+	}
+	return t.Ratio
+}
+
+func (t *TaskSubmitReq) NormalizeVideoRequest() {
+	if strings.TrimSpace(t.Prompt) != "" {
+		return
+	}
+	for _, item := range t.Content {
+		if item.Type == "text" && strings.TrimSpace(item.Text) != "" {
+			t.Prompt = item.Text
+			return
+		}
+	}
+}
+
+func (t *TaskSubmitReq) VideoContent() []VideoContentItem {
+	if len(t.Content) > 0 {
+		content := append([]VideoContentItem(nil), t.Content...)
+		for i := range content {
+			if content[i].Type == "text" {
+				content[i].Text = t.Prompt
+				return content
+			}
+		}
+		return append([]VideoContentItem{{Type: "text", Text: t.Prompt}}, content...)
+	}
+
+	content := []VideoContentItem{{Type: "text", Text: t.Prompt}}
+	if t.FirstFrameURL != "" {
+		content = append(content, VideoContentItem{
+			Type: "image_url", Role: "first_frame", ImageURL: &VideoMediaURL{URL: t.FirstFrameURL},
+		})
+	}
+	if t.LastFrameURL != "" {
+		content = append(content, VideoContentItem{
+			Type: "image_url", Role: "last_frame", ImageURL: &VideoMediaURL{URL: t.LastFrameURL},
+		})
+	}
+
+	images := append([]string(nil), t.ReferenceImages...)
+	if len(images) == 0 {
+		images = append(images, t.Images...)
+		if len(images) == 0 {
+			if t.InputReference != "" {
+				images = append(images, t.InputReference)
+			} else if t.Image != "" {
+				images = append(images, t.Image)
+			}
+		}
+	}
+	for _, image := range images {
+		content = append(content, VideoContentItem{
+			Type: "image_url", Role: "reference_image", ImageURL: &VideoMediaURL{URL: image},
+		})
+	}
+	for _, video := range t.VideoURLs() {
+		content = append(content, VideoContentItem{
+			Type: "video_url", Role: "reference_video", VideoURL: &VideoMediaURL{URL: video},
+		})
+	}
+	for _, audio := range t.ReferenceAudios {
+		content = append(content, VideoContentItem{
+			Type: "audio_url", Role: "reference_audio", AudioURL: &VideoMediaURL{URL: audio},
+		})
+	}
+	return content
 }
 
 func (t *TaskSubmitReq) UnmarshalJSON(data []byte) error {
@@ -891,6 +1091,7 @@ func (t *TaskSubmitReq) UnmarshalJSON(data []byte) error {
 	aux := &struct {
 		Metadata json.RawMessage `json:"metadata,omitempty"`
 		Duration json.RawMessage `json:"duration,omitempty"`
+		Seconds  json.RawMessage `json:"seconds,omitempty"`
 		*Alias
 	}{
 		Alias: (*Alias)(t),
@@ -901,17 +1102,35 @@ func (t *TaskSubmitReq) UnmarshalJSON(data []byte) error {
 	}
 
 	if len(aux.Duration) > 0 {
+		t.durationSet = true
+		if strings.TrimSpace(string(aux.Duration)) == "null" {
+			return fmt.Errorf("duration must be an integer")
+		}
 		var durationInt int
 		if err := common.Unmarshal(aux.Duration, &durationInt); err == nil {
 			t.Duration = durationInt
 		} else {
 			var durationStr string
-			if err := common.Unmarshal(aux.Duration, &durationStr); err == nil && durationStr != "" {
-				if v, err := strconv.Atoi(durationStr); err == nil {
-					t.Duration = v
-				}
+			if err := common.Unmarshal(aux.Duration, &durationStr); err != nil || durationStr == "" {
+				return fmt.Errorf("duration must be an integer")
 			}
+			value, err := strconv.Atoi(durationStr)
+			if err != nil {
+				return fmt.Errorf("duration must be an integer")
+			}
+			t.Duration = value
 		}
+	}
+	if len(aux.Seconds) > 0 {
+		t.secondsSet = true
+		if strings.TrimSpace(string(aux.Seconds)) == "null" {
+			return fmt.Errorf("seconds must be an integer string")
+		}
+		var seconds string
+		if err := common.Unmarshal(aux.Seconds, &seconds); err != nil {
+			return fmt.Errorf("seconds must be an integer string")
+		}
+		t.Seconds = seconds
 	}
 
 	if len(aux.Metadata) > 0 {

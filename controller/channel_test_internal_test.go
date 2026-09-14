@@ -134,6 +134,15 @@ func TestMultiprotocolGatewayEndpointTypes(t *testing.T) {
 	assert.Equal(t, want, common.GetEndpointTypesByChannelType(constant.ChannelTypeSub2API, "gpt-5"))
 }
 
+func TestVPImageModelEndpointType(t *testing.T) {
+	endpoints := common.GetEndpointTypesByChannelType(
+		constant.ChannelTypeVP,
+		"dola-seedream-5-0-pro-260628-ep",
+	)
+
+	assert.Equal(t, []constant.EndpointType{constant.EndpointTypeImageGeneration}, endpoints)
+}
+
 func TestCopyChannelRejectsInvalidLegacyProxySettings(t *testing.T) {
 	db := setupModelListControllerTestDB(t)
 	settingBytes, err := common.Marshal(dto.ChannelSettings{

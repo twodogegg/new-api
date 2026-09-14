@@ -30,6 +30,15 @@ var completionRatioMetaOptionKeys = []string{
 	"AudioCompletionRatio",
 }
 
+func isSensitiveOptionKey(key string) bool {
+	return strings.HasSuffix(key, "Token") ||
+		strings.HasSuffix(key, "Secret") ||
+		strings.HasSuffix(key, "Key") ||
+		strings.HasSuffix(key, "secret") ||
+		strings.HasSuffix(key, "api_key") ||
+		strings.HasPrefix(key, "cos_storage.") && strings.Contains(key, "secret")
+}
+
 func isPaymentComplianceOptionKey(key string) bool {
 	return strings.HasPrefix(key, "payment_setting.compliance_")
 }
@@ -85,12 +94,7 @@ func GetOptions(c *gin.Context) {
 			continue
 		}
 		value := common.Interface2String(v)
-		isSensitiveKey := strings.HasSuffix(k, "Token") ||
-			strings.HasSuffix(k, "Secret") ||
-			strings.HasSuffix(k, "Key") ||
-			strings.HasSuffix(k, "secret") ||
-			strings.HasSuffix(k, "api_key")
-		if isSensitiveKey {
+		if isSensitiveOptionKey(k) {
 			continue
 		}
 		options = append(options, &model.Option{
@@ -142,6 +146,22 @@ func UpdateOption(c *gin.Context) {
 		option.Value = fmt.Sprintf("%v", option.Value)
 	}
 	switch option.Key {
+	case "cos_storage.enabled":
+		if option.Value == "true" {
+			setting := system_setting.GetCOSStorageSetting()
+			setting.Enabled = true
+			if err := system_setting.ValidateCOSStorageSetting(setting); err != nil {
+				common.ApiErrorMsg(c, err.Error())
+				return
+			}
+		}
+	case "cos_storage.public_base_url":
+		setting := system_setting.GetCOSStorageSetting()
+		setting.PublicBaseURL = option.Value.(string)
+		if err := system_setting.ValidateCOSStorageSetting(setting); err != nil {
+			common.ApiErrorMsg(c, err.Error())
+			return
+		}
 	case "QuotaForInviter", "QuotaForInvitee":
 		if isPositiveOptionValue(option.Value.(string)) && !operation_setting.IsPaymentComplianceConfirmed() {
 			common.ApiErrorI18n(c, i18n.MsgPaymentComplianceRequired)

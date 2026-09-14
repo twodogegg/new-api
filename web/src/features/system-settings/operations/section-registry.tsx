@@ -20,6 +20,7 @@ import { SystemBehaviorSection } from '../general/system-behavior-section'
 import { EmailSettingsSection } from '../integrations/email-settings-section'
 import { MonitoringSettingsSection } from '../integrations/monitoring-settings-section'
 import { WorkerSettingsSection } from '../integrations/worker-settings-section'
+import { TencentCOSStorageSettingsSection } from '../integrations/tencent-cos-storage-settings-section'
 import { LogSettingsSection } from '../maintenance/log-settings-section'
 import { PerformanceSection } from '../maintenance/performance-section'
 import { UpdateCheckerSection } from '../maintenance/update-checker-section'
@@ -93,6 +94,26 @@ const OPERATIONS_SECTIONS = [
     ),
   },
   {
+    id: 'tencent-cos-storage',
+    titleKey: 'Tencent Cloud COS Storage',
+    build: (settings: OperationsSettings) => (
+      <TencentCOSStorageSettingsSection
+        defaultValues={{
+          'cos_storage.enabled': settings['cos_storage.enabled'] ?? false,
+          'cos_storage.secret_id': settings['cos_storage.secret_id'] ?? '',
+          'cos_storage.secret_key': settings['cos_storage.secret_key'] ?? '',
+          'cos_storage.region': settings['cos_storage.region'] ?? '',
+          'cos_storage.bucket': settings['cos_storage.bucket'] ?? '',
+          'cos_storage.prefix': settings['cos_storage.prefix'] ?? 'media',
+          'cos_storage.public_base_url':
+            settings['cos_storage.public_base_url'] ?? '',
+          'cos_storage.url_expire_seconds':
+            settings['cos_storage.url_expire_seconds'] ?? 86400,
+        }}
+      />
+    ),
+  },
+  {
     id: 'logs',
     titleKey: 'Log Maintenance',
     build: (settings: OperationsSettings) => (
@@ -133,7 +154,7 @@ const OPERATIONS_SECTIONS = [
     build: (
       _settings: OperationsSettings,
       currentVersion?: string | null,
-      startTime?: number | null
+      startTime?: number | null,
     ) => (
       <UpdateCheckerSection
         currentVersion={currentVersion}

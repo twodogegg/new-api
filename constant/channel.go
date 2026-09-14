@@ -58,9 +58,36 @@ const (
 	ChannelTypeAdvancedCustom = 58
 	ChannelTypeSub2API        = 59
 	ChannelTypeNewAPI         = 60
+	ChannelTypeMAIToken       = 61
+	ChannelTypeNoToken        = 62
+	ChannelTypeVP             = 63
 	ChannelTypeDummy          // this one is only for count, do not add any channel after this
 
 )
+
+// IsUnifiedVideoChannel reports whether a channel implements the single public
+// /v1/videos protocol. The protocol uses the Volcano-style content array even
+// when the internal upstream API differs.
+func IsUnifiedVideoChannel(channelType int) bool {
+	return channelType == ChannelTypeMAIToken ||
+		channelType == ChannelTypeNoToken ||
+		channelType == ChannelTypeVP ||
+		channelType == ChannelTypeMiniMax
+}
+
+func IsUnifiedVideoUpstreamModel(channelType int, modelName string) bool {
+	if !IsUnifiedVideoChannel(channelType) {
+		return false
+	}
+	return channelType != ChannelTypeMiniMax || modelName == MiniMaxH3ModelName
+}
+
+func IsUnifiedVideoTask(channelType int, platform TaskPlatform) bool {
+	if !IsUnifiedVideoChannel(channelType) {
+		return false
+	}
+	return channelType != ChannelTypeMiniMax || platform == TaskPlatformMiniMaxV2
+}
 
 var ChannelBaseURLs = []string{
 	"",                                    // 0
@@ -124,6 +151,9 @@ var ChannelBaseURLs = []string{
 	"",                                          //58
 	"",                                          //59
 	"",                                          //60
+	"https://api.mai-token.com",                 //61
+	"https://notoken.pro",                       //62
+	"https://vp.735678.xyz",                     //63
 }
 
 var ChannelTypeNames = map[int]string{
@@ -184,6 +214,9 @@ var ChannelTypeNames = map[int]string{
 	ChannelTypeAdvancedCustom: "Advanced Custom",
 	ChannelTypeSub2API:        "Sub2API",
 	ChannelTypeNewAPI:         "New API",
+	ChannelTypeMAIToken:       "MAI Token",
+	ChannelTypeNoToken:        "NoToken",
+	ChannelTypeVP:             "VP",
 }
 
 func GetChannelTypeName(channelType int) string {

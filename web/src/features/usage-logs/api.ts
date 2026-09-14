@@ -18,14 +18,18 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { api } from '@/lib/api'
 
-import { buildQueryParams } from './lib/utils'
+import { buildQueryParams } from './lib/query-params'
 import type {
   GetLogsParams,
   GetLogsResponse,
+  GetImageLogsParams,
+  ImageLogDetailResponse,
+  ImageLogListResponse,
   GetLogStatsParams,
   GetLogStatsResponse,
   GetMidjourneyLogsParams,
   GetTaskLogsParams,
+  TaskDetailsResponse,
   UserInfo,
 } from './types'
 
@@ -102,6 +106,23 @@ export const getUserMidjourneyLogs = (params: GetMidjourneyLogsParams) =>
   fetchLogs('/api/mj', params, false)
 
 // ============================================================================
+// Image Logs API
+// ============================================================================
+
+export const getAllImageLogs = (params: GetImageLogsParams) =>
+  fetchLogs('/api/image-logs', params, true) as Promise<ImageLogListResponse>
+
+export const getUserImageLogs = (params: GetImageLogsParams) =>
+  fetchLogs('/api/image-logs', params, false) as Promise<ImageLogListResponse>
+
+export async function getImageLogDetail(
+  id: number
+): Promise<ImageLogDetailResponse> {
+  const res = await api.get(`/api/image-logs/${id}`)
+  return res.data
+}
+
+// ============================================================================
 // Task Logs API
 // ============================================================================
 
@@ -110,3 +131,17 @@ export const getAllTaskLogs = (params: GetTaskLogsParams) =>
 
 export const getUserTaskLogs = (params: GetTaskLogsParams) =>
   fetchLogs('/api/task', params, false)
+
+export async function getTaskDetails(
+  taskId: number
+): Promise<TaskDetailsResponse> {
+  const res = await api.get(`/api/task/${taskId}/detail`)
+  return res.data
+}
+
+export async function getTaskVideo(taskId: string): Promise<Blob> {
+  const res = await api.get(`/v1/videos/${taskId}/content`, {
+    responseType: 'blob',
+  })
+  return res.data
+}

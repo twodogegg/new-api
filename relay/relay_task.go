@@ -2,6 +2,7 @@ package relay
 
 import (
 	"bytes"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -18,15 +19,68 @@ import (
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/relay/helper"
+	relaykittypes "github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
+	"github.com/QuantumNous/new-api/types"
 	"github.com/gin-gonic/gin"
 )
 
+func getReferenceVideoURL(req relaycommon.TaskSubmitReq) string {
+	if videos := req.VideoURLs(); len(videos) > 0 {
+		return videos[0]
+	}
+	if req.Metadata == nil {
+		return ""
+	}
+	var payload struct {
+		Content []struct {
+			Type     string `json:"type"`
+			VideoURL *struct {
+				URL string `json:"url"`
+			} `json:"video_url"`
+		} `json:"content"`
+	}
+	data, err := common.Marshal(req.Metadata)
+	if err != nil || common.Unmarshal(data, &payload) != nil {
+		return ""
+	}
+	for _, item := range payload.Content {
+		if item.Type == "video_url" && item.VideoURL != nil && strings.TrimSpace(item.VideoURL.URL) != "" {
+			return item.VideoURL.URL
+		}
+	}
+	return ""
+}
+
+func getReferenceVideoDuration(c *gin.Context, url string) (float64, error) {
+	data, _, err := service.GetBase64Data(c, relaykittypes.NewURLFileSource(url), "get_reference_video_duration")
+	if err != nil {
+		return 0, err
+	}
+	decoded, err := base64.StdEncoding.DecodeString(data)
+	if err != nil {
+		return 0, fmt.Errorf("decode reference video: %w", err)
+	}
+	duration, err := common.GetAudioDuration(c.Request.Context(), bytes.NewReader(decoded), ".mp4")
+	if err != nil {
+		return 0, fmt.Errorf("read reference video duration: %w", err)
+	}
+	if duration <= 0 {
+		return 0, errors.New("reference video duration is invalid")
+	}
+	if duration > relaycommon.MaxTaskDurationSeconds {
+		return 0, fmt.Errorf("reference video duration must not exceed %d seconds", relaycommon.MaxTaskDurationSeconds)
+	}
+	return duration, nil
+}
+
 type TaskSubmitResult struct {
-	UpstreamTaskID string
-	TaskData       []byte
-	Platform       constant.TaskPlatform
-	Quota          int
+	UpstreamTaskID          string
+	TaskData                []byte
+	Platform                constant.TaskPlatform
+	Quota                   int
+	AdjustBillingOnComplete bool
 	//PerCallPrice   types.PriceData
 }
 
@@ -41,6 +95,10 @@ func ResolveOriginTask(c *gin.Context, info *relaycommon.RelayInfo) *dto.TaskErr
 	if strings.Contains(path, "/v1/videos/") && strings.HasSuffix(path, "/remix") {
 		info.Action = constant.TaskActionRemix
 	}
+	if strings.Contains(path, "/v1/videos/") && strings.HasSuffix(path, "/second-sampling") {
+		info.Action = constant.TaskActionSecondSampling
+		info.OriginTaskID = c.Param("task_id")
+	}
 
 	// 提取 remix 任务的 video_id
 	if info.Action == constant.TaskActionRemix {
@@ -49,6 +107,47 @@ func ResolveOriginTask(c *gin.Context, info *relaycommon.RelayInfo) *dto.TaskErr
 			return service.TaskErrorWrapperLocal(fmt.Errorf("video_id is required"), "invalid_request", http.StatusBadRequest)
 		}
 		info.OriginTaskID = videoID
+	}
+	if info.Action == constant.TaskActionSecondSampling {
+		var req struct {
+			TargetResolution string  `json:"target_resolution"`
+			DITSteps         int     `json:"dit_steps"`
+			Scale            float64 `json:"scale"`
+			Redraw           string  `json:"redraw"`
+		}
+		body, err := io.ReadAll(c.Request.Body)
+		if err != nil {
+			return service.TaskErrorWrapperLocal(err, "invalid_request", http.StatusBadRequest)
+		}
+		c.Request.Body = io.NopCloser(bytes.NewReader(body))
+		if err := common.Unmarshal(body, &req); err != nil {
+			return service.TaskErrorWrapperLocal(err, "invalid_request", http.StatusBadRequest)
+		}
+		if req.TargetResolution == "" {
+			req.TargetResolution = "768P"
+		}
+		if req.DITSteps == 0 {
+			req.DITSteps = 4
+		}
+		if req.Scale == 0 {
+			req.Scale = 2
+		}
+		if req.Redraw == "" {
+			req.Redraw = "保真"
+		}
+		if req.TargetResolution != "480P" && req.TargetResolution != "768P" {
+			return service.TaskErrorWrapperLocal(errors.New("target_resolution must be 480P or 768P"), "invalid_target_resolution", http.StatusBadRequest)
+		}
+		if req.DITSteps < 1 || req.DITSteps > 8 || req.Scale < 1 || req.Scale > 4 {
+			return service.TaskErrorWrapperLocal(errors.New("dit_steps must be 1~8 and scale must be 1~4"), "invalid_second_sampling_parameters", http.StatusBadRequest)
+		}
+		c.Set("second_sampling_request", req)
+		// 供统一计费/任务快照读取；H3 适配器会使用上面的专用参数构建请求体。
+		c.Set("task_request", relaycommon.TaskSubmitReq{
+			Model: info.OriginModelName, Resolution: req.TargetResolution,
+			Duration: 4, Ratio: "adaptive",
+			Content: []relaycommon.VideoContentItem{{Type: "text", Text: "second sampling"}},
+		})
 	}
 
 	if info.OriginTaskID == "" {
@@ -60,8 +159,24 @@ func ResolveOriginTask(c *gin.Context, info *relaycommon.RelayInfo) *dto.TaskErr
 	if err != nil {
 		return service.TaskErrorWrapper(err, "get_origin_task_failed", http.StatusInternalServerError)
 	}
-	if !exist {
+	if !exist || originTask == nil {
 		return service.TaskErrorWrapperLocal(errors.New("task_origin_not_exist"), "task_not_exist", http.StatusBadRequest)
+	}
+	// The public task ID is generated by New API, while the provider endpoint
+	// requires the original upstream task ID returned by H3. Keep lookup and
+	// external routing on the public ID, but send the upstream ID downstream.
+	if info.Action == constant.TaskActionSecondSampling {
+		upstreamTaskID := originTask.GetUpstreamTaskID()
+		if strings.TrimSpace(upstreamTaskID) == "" {
+			return service.TaskErrorWrapperLocal(errors.New("origin upstream task id is empty"), "task_not_exist", http.StatusBadRequest)
+		}
+		info.OriginTaskID = upstreamTaskID
+	}
+	// ResolveOriginTask runs before RelayTaskSubmit initializes channel metadata.
+	// The second-sampling path may need to bind the origin channel here, so make
+	// the embedded metadata safe before reading or assigning its fields.
+	if info.ChannelMeta == nil {
+		info.ChannelMeta = &relaycommon.ChannelMeta{}
 	}
 
 	// 从原始任务推导模型名称
@@ -144,11 +259,34 @@ func ResolveOriginTask(c *gin.Context, info *relaycommon.RelayInfo) *dto.TaskErr
 // 控制器负责 defer Refund 和成功后 Settle。
 func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitResult, *dto.TaskError) {
 	info.InitChannelMeta(c)
+	if c.Request.URL.Path == "/v1/videos" {
+		if !constant.IsUnifiedVideoChannel(info.ChannelType) {
+			return nil, service.TaskErrorWrapperLocal(
+				fmt.Errorf("/v1/videos only supports channels that implement the unified video format"),
+				"unsupported_video_channel", http.StatusBadRequest,
+			)
+		}
+	}
 
-	// 1. 确定 platform → 创建适配器 → 验证请求
-	platform := constant.TaskPlatform(c.GetString("platform"))
+	// 1. 先应用模型映射，再按上游模型选择任务协议。
+	// MiniMax V1/V2 共用渠道类型，但异步查询协议不同，因此 platform 必须随任务持久化。
+	explicitPlatform := constant.TaskPlatform(c.GetString("platform"))
+	platform := explicitPlatform
+	modelName := info.OriginModelName
+	if modelName != "" {
+		info.UpstreamModelName = modelName
+		if err := helper.ModelMappedHelper(c, info, nil); err != nil {
+			return nil, service.TaskErrorWrapperLocal(err, "model_mapping_failed", http.StatusBadRequest)
+		}
+	}
+	if c.Request.URL.Path == "/v1/videos" && !constant.IsUnifiedVideoUpstreamModel(info.ChannelType, info.UpstreamModelName) {
+		return nil, service.TaskErrorWrapperLocal(
+			fmt.Errorf("channel does not support model %q with the unified video format", info.UpstreamModelName),
+			"unsupported_video_channel", http.StatusBadRequest,
+		)
+	}
 	if platform == "" {
-		platform = GetTaskPlatform(c)
+		platform = GetTaskPlatformForModel(c, info.UpstreamModelName)
 	}
 	adaptor := GetTaskAdaptor(platform)
 	if adaptor == nil {
@@ -159,17 +297,14 @@ func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitRe
 		return nil, taskErr
 	}
 
-	// 2. 确定模型名称
-	modelName := info.OriginModelName
+	// 2. 无显式模型的旧任务接口仍按 action 推导模型名。
 	if modelName == "" {
 		modelName = service.CoverTaskActionToModelName(platform, info.Action)
-	}
-
-	// 2.5 应用渠道的模型映射（与同步任务对齐）
-	info.OriginModelName = modelName
-	info.UpstreamModelName = modelName
-	if err := helper.ModelMappedHelper(c, info, nil); err != nil {
-		return nil, service.TaskErrorWrapperLocal(err, "model_mapping_failed", http.StatusBadRequest)
+		info.OriginModelName = modelName
+		info.UpstreamModelName = modelName
+		if err := helper.ModelMappedHelper(c, info, nil); err != nil {
+			return nil, service.TaskErrorWrapperLocal(err, "model_mapping_failed", http.StatusBadRequest)
+		}
 	}
 
 	// 3. 预生成公开 task ID（仅首次）
@@ -179,23 +314,105 @@ func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitRe
 
 	// 4. 价格计算：基础模型价格
 	info.OriginModelName = modelName
-	priceData, err := helper.ModelPriceHelperPerCall(c, info)
-	if err != nil {
-		return nil, service.TaskErrorWrapper(err, "model_price_error", http.StatusBadRequest)
+	// 4a. 通用视频按秒计费（video_model_setting.per_second）：
+	//     直接按 单价(分辨率) × 秒数 × 分组倍率 计算额度，跳过 OtherRatios 乘积路径。
+	//     公式: unit_price(resolution) * seconds * group_ratio * QuotaPerUnit
+	videoPerSecondApplied := false
+	if operation_setting.IsVideoPerSecondBilling(modelName) {
+		taskReq, reqErr := relaycommon.GetTaskRequest(c)
+		seconds := 0
+		resolution := ""
+		if reqErr == nil {
+			seconds = operation_setting.ResolveVideoDurationSeconds(taskReq.Seconds, taskReq.Duration, modelName)
+			resolution = taskReq.Resolution
+			if resolution == "" {
+				resolution = taskReq.Size
+			}
+			if resolution == "" && taskReq.Metadata != nil {
+				if r, ok := taskReq.Metadata["resolution"].(string); ok {
+					resolution = r
+				} else if r, ok := taskReq.Metadata["size"].(string); ok {
+					resolution = r
+				}
+			}
+		} else {
+			seconds = operation_setting.GetVideoDefaultSeconds(modelName)
+		}
+		if seconds <= 0 {
+			seconds = operation_setting.GetVideoDefaultSeconds(modelName)
+		}
+		if seconds > relaycommon.MaxTaskDurationSeconds {
+			seconds = relaycommon.MaxTaskDurationSeconds
+		}
+		referenceVideoURL := getReferenceVideoURL(taskReq)
+		billableSeconds := seconds
+		unitPrice, tierKey := operation_setting.GetVideoPerSecondPrice(modelName, resolution)
+		if referenceVideoURL != "" && operation_setting.UsesVideoReferenceBilling(modelName) {
+			referenceSeconds, durationErr := getReferenceVideoDuration(c, referenceVideoURL)
+			if durationErr != nil {
+				return nil, service.TaskErrorWrapperLocal(durationErr, "reference_video_duration_unavailable", http.StatusBadRequest)
+			}
+			billableSeconds = operation_setting.CalculateVideoBillableSeconds(modelName, seconds, referenceSeconds)
+			unitPrice, tierKey = operation_setting.GetVideoReferencePrice(modelName, resolution)
+		}
+		groupRatioInfo := helper.HandleGroupRatio(c, info)
+		quota := 0
+		if groupRatioInfo.GroupRatio > 0 {
+			var clamp *common.QuotaClamp
+			quota, clamp = common.QuotaFromFloatChecked(unitPrice * float64(billableSeconds) * common.QuotaPerUnit * groupRatioInfo.GroupRatio)
+			noteTaskQuotaClamp(info, clamp)
+		}
+		if unitPrice > 0 && groupRatioInfo.GroupRatio > 0 && quota == 0 {
+			quota = 1
+		}
+		// OtherRatios 仅保留可安全记录/复用的字段：
+		// - seconds: remix 复用时长；因 videoPerSecondApplied 会跳过乘积与 AdjustBilling，不会二次放大额度
+		// - resolution_*: ratio=1.0 仅作日志标记，不参与乘积
+		// 切勿写入 usd_per_second 等非倍率元数据（会被 OtherRatios 乘积路径误用）
+		otherRatios := map[string]float64{}
+		if billableSeconds > 0 {
+			otherRatios["seconds"] = float64(billableSeconds)
+		}
+		if tierKey != "" {
+			otherRatios["resolution_"+tierKey] = 1.0
+		}
+		freeModel := false
+		if !operation_setting.GetQuotaSetting().EnableFreeModelPreConsume {
+			freeModel = unitPrice == 0 || groupRatioInfo.GroupRatio <= 0
+		}
+		info.PriceData = types.PriceData{
+			FreeModel:      freeModel,
+			ModelPrice:     unitPrice, // USD/second；日志侧可直接读 model_price
+			UsePrice:       true,
+			Quota:          quota,
+			GroupRatioInfo: groupRatioInfo,
+		}
+		for key, ratio := range otherRatios {
+			info.PriceData.AddOtherRatio(key, ratio)
+		}
+		videoPerSecondApplied = true
+	} else {
+		priceData, err := helper.ModelPriceHelperPerCall(c, info)
+		if err != nil {
+			return nil, service.TaskErrorWrapper(err, "model_price_error", http.StatusBadRequest)
+		}
+		info.PriceData = priceData
 	}
-	info.PriceData = priceData
 
 	// 5. 计费估算：让适配器根据用户请求提供 OtherRatios（时长、分辨率等）
 	//    必须在 ModelPriceHelperPerCall 之后调用（它会重建 PriceData）。
 	//    ResolveOriginTask 可能已在 remix 路径中预设了 OtherRatios，此处合并。
-	if estimatedRatios := adaptor.EstimateBilling(c, info); len(estimatedRatios) > 0 {
-		for k, v := range estimatedRatios {
-			info.PriceData.AddOtherRatio(k, v)
+	//    通用视频按秒计费已自行完成额度计算，跳过适配器估算，避免双重计费。
+	if !videoPerSecondApplied {
+		if estimatedRatios := adaptor.EstimateBilling(c, info); len(estimatedRatios) > 0 {
+			for k, v := range estimatedRatios {
+				info.PriceData.AddOtherRatio(k, v)
+			}
 		}
 	}
 
 	// 6. 将 OtherRatios 应用到基础额度（饱和转换，防止溢出成负数）
-	if !common.StringsContains(constant.TaskPricePatches, modelName) {
+	if !videoPerSecondApplied && !common.StringsContains(constant.TaskPricePatches, modelName) {
 		quotaWithRatios := info.PriceData.ApplyOtherRatiosToFloat(float64(info.PriceData.Quota))
 		quota, clamp := common.QuotaFromFloatChecked(quotaWithRatios)
 		info.PriceData.Quota = quota
@@ -241,21 +458,26 @@ func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitRe
 	}
 
 	// 11. 提交后计费调整：让适配器根据上游实际返回调整 OtherRatios
+	//     通用视频按秒计费已按 unit_price×seconds×group_ratio 定稿，禁止再走 ratio 重算。
 	finalQuota := info.PriceData.Quota
-	if adjustedRatios := adaptor.AdjustBillingOnSubmit(info, taskData); len(adjustedRatios) > 0 {
-		if adjustedQuota, ok := recalcQuotaFromRatios(info, adjustedRatios); ok {
-			// 基于调整后的 ratios 重新计算 quota
-			finalQuota = adjustedQuota
-			info.PriceData.ReplaceOtherRatios(adjustedRatios)
-			info.PriceData.Quota = finalQuota
+	if !videoPerSecondApplied {
+		if adjustedRatios := adaptor.AdjustBillingOnSubmit(info, taskData); len(adjustedRatios) > 0 {
+			if adjustedQuota, ok := recalcQuotaFromRatios(info, adjustedRatios); ok {
+				// 基于调整后的 ratios 重新计算 quota
+				finalQuota = adjustedQuota
+				info.PriceData.ReplaceOtherRatios(adjustedRatios)
+				info.PriceData.Quota = finalQuota
+			}
 		}
 	}
 
+	_, adjustBillingOnComplete := adaptor.(channel.CompletionBillingAdaptor)
 	return &TaskSubmitResult{
-		UpstreamTaskID: upstreamTaskID,
-		TaskData:       taskData,
-		Platform:       platform,
-		Quota:          finalQuota,
+		UpstreamTaskID:          upstreamTaskID,
+		TaskData:                taskData,
+		Platform:                platform,
+		Quota:                   finalQuota,
+		AdjustBillingOnComplete: adjustBillingOnComplete,
 	}, nil
 }
 
@@ -385,16 +607,27 @@ func videoFetchByIDRespBodyBuilder(c *gin.Context) (respBody []byte, taskResp *d
 		return
 	}
 
-	isOpenAIVideoAPI := strings.HasPrefix(c.Request.RequestURI, "/v1/videos/")
+	isUnifiedVideoAPI := strings.HasPrefix(c.Request.RequestURI, "/v1/videos/")
+	if isUnifiedVideoAPI {
+		channelModel, channelErr := model.GetChannelById(originTask.ChannelId, true)
+		if channelErr != nil {
+			taskResp = service.TaskErrorWrapper(channelErr, "get_channel_failed", http.StatusInternalServerError)
+			return
+		}
+		if !constant.IsUnifiedVideoTask(channelModel.Type, originTask.Platform) {
+			taskResp = service.TaskErrorWrapperLocal(fmt.Errorf("task channel does not support the unified video format"), "unsupported_video_channel", http.StatusBadRequest)
+			return
+		}
+	}
 
 	// Gemini/Vertex 支持实时查询：用户 fetch 时直接从上游拉取最新状态
-	if realtimeResp := tryRealtimeFetch(originTask, isOpenAIVideoAPI); len(realtimeResp) > 0 {
+	if realtimeResp := tryRealtimeFetch(originTask, isUnifiedVideoAPI); len(realtimeResp) > 0 {
 		respBody = realtimeResp
 		return
 	}
 
-	// OpenAI Video API 格式: 走各 adaptor 的 ConvertToOpenAIVideo
-	if isOpenAIVideoAPI {
+	// 统一视频 API 格式：由各渠道适配器转换为火山风格的任务响应。
+	if isUnifiedVideoAPI {
 		adaptor := GetTaskAdaptor(originTask.Platform)
 		if adaptor == nil {
 			taskResp = service.TaskErrorWrapperLocal(fmt.Errorf("invalid channel id: %d", originTask.ChannelId), "invalid_channel_id", http.StatusBadRequest)
@@ -427,7 +660,7 @@ func videoFetchByIDRespBodyBuilder(c *gin.Context) (respBody []byte, taskResp *d
 // tryRealtimeFetch 尝试从上游实时拉取 Gemini/Vertex 任务状态。
 // 仅当渠道类型为 Gemini 或 Vertex 时触发；其他渠道或出错时返回 nil。
 // 当非 OpenAI Video API 时，还会构建自定义格式的响应体。
-func tryRealtimeFetch(task *model.Task, isOpenAIVideoAPI bool) []byte {
+func tryRealtimeFetch(task *model.Task, isUnifiedVideoAPI bool) []byte {
 	channelModel, err := model.GetChannelById(task.ChannelId, true)
 	if err != nil {
 		return nil
@@ -486,8 +719,8 @@ func tryRealtimeFetch(task *model.Task, isOpenAIVideoAPI bool) []byte {
 		_, _ = task.UpdateWithStatus(snap.Status)
 	}
 
-	// OpenAI Video API 由调用者的 ConvertToOpenAIVideo 分支处理
-	if isOpenAIVideoAPI {
+	// 统一视频 API 由调用者的 ConvertToOpenAIVideo 分支处理。
+	if isUnifiedVideoAPI {
 		return nil
 	}
 
@@ -548,6 +781,12 @@ func mapTaskStatusToSimple(status model.TaskStatus) string {
 }
 
 func TaskModel2Dto(task *model.Task) *dto.TaskDto {
+	data := task.Data
+	if adaptor := GetTaskAdaptor(task.Platform); adaptor != nil {
+		if _, ok := adaptor.(channel.OpenAIVideoConverter); ok {
+			data = redactVideoResponseBody(task.Data, task.TaskID)
+		}
+	}
 	return &dto.TaskDto{
 		ID:         task.ID,
 		CreatedAt:  task.CreatedAt,
@@ -560,7 +799,7 @@ func TaskModel2Dto(task *model.Task) *dto.TaskDto {
 		Quota:      task.Quota,
 		Action:     task.Action,
 		Status:     string(task.Status),
-		FailReason: task.FailReason,
+		FailReason: relaycommon.SanitizeLogText(task.FailReason),
 		ResultURL:  task.GetResultURL(),
 		SubmitTime: task.SubmitTime,
 		StartTime:  task.StartTime,
@@ -568,6 +807,129 @@ func TaskModel2Dto(task *model.Task) *dto.TaskDto {
 		Progress:   task.Progress,
 		Properties: task.Properties,
 		Username:   task.Username,
-		Data:       task.Data,
+		Data:       data,
+	}
+}
+
+func TaskModel2AdminDetailDto(task *model.Task) *dto.TaskDetailDto {
+	detail := &dto.TaskDetailDto{
+		TaskDto:            TaskModel2Dto(task),
+		UpstreamTaskID:     task.GetUpstreamTaskID(),
+		LastPollingError:   relaycommon.SanitizeLogText(task.PrivateData.LastPollingError),
+		LastPollingErrorAt: task.PrivateData.LastPollingErrorAt,
+	}
+	// The result is served through the authenticated video proxy. Do not expose
+	// a direct upstream URL here because it can carry a time-limited signature.
+	detail.ResultURL = ""
+	detail.Data = redactTaskDetailResponse(detail.Data)
+	if request := task.PrivateData.VideoRequest; request != nil {
+		detail.Request = &dto.TaskRequestSnapshotDto{
+			Model:         request.Model,
+			Prompt:        request.Prompt,
+			Duration:      request.Duration,
+			Ratio:         request.Ratio,
+			Resolution:    request.Resolution,
+			GenerateAudio: request.GenerateAudio,
+			Watermark:     request.Watermark,
+			Seed:          request.Seed,
+			GuidanceScale: request.GuidanceScale,
+		}
+		for _, item := range request.Content {
+			detail.Request.Content = append(detail.Request.Content, dto.TaskRequestContentItemDto{
+				Type: item.Type,
+				Role: item.Role,
+				Text: item.Text,
+				URL:  item.URL,
+			})
+		}
+	}
+	return detail
+}
+
+func redactTaskDetailResponse(data []byte) []byte {
+	if len(data) == 0 {
+		return data
+	}
+	var body any
+	if err := common.Unmarshal(data, &body); err != nil {
+		return nil
+	}
+	body = redactTaskDetailValue(body)
+	redacted, err := common.Marshal(body)
+	if err != nil {
+		return nil
+	}
+	return redacted
+}
+
+func redactTaskDetailValue(value any) any {
+	switch current := value.(type) {
+	case map[string]any:
+		for key, child := range current {
+			if isSensitiveTaskDetailKey(key) {
+				current[key] = "***masked***"
+				continue
+			}
+			current[key] = redactTaskDetailValue(child)
+		}
+		return current
+	case []any:
+		for index, child := range current {
+			current[index] = redactTaskDetailValue(child)
+		}
+		return current
+	case string:
+		return relaycommon.SanitizeLogText(current)
+	}
+	return value
+}
+
+func isSensitiveTaskDetailKey(key string) bool {
+	normalized := strings.NewReplacer("-", "", "_", "").Replace(strings.ToLower(strings.TrimSpace(key)))
+	switch normalized {
+	case "key", "apikey", "authorization", "accesstoken", "refreshtoken", "idtoken", "token", "bearertoken", "clientsecret", "secret", "password", "passwd", "credential", "credentials", "xamzsecuritytoken":
+		return true
+	default:
+		return strings.Contains(normalized, "secret") ||
+			strings.Contains(normalized, "credential") ||
+			strings.HasSuffix(normalized, "apikey")
+	}
+}
+
+func redactVideoResponseBody(data []byte, publicTaskID string) []byte {
+	if len(data) == 0 {
+		return data
+	}
+	var body interface{}
+	if err := common.Unmarshal(data, &body); err != nil {
+		return nil
+	}
+	switch body.(type) {
+	case map[string]interface{}, []interface{}:
+		redactVideoTaskIDs(body, publicTaskID)
+	default:
+		return nil
+	}
+	redacted, err := common.Marshal(body)
+	if err != nil {
+		return nil
+	}
+	return redacted
+}
+
+func redactVideoTaskIDs(value interface{}, publicTaskID string) {
+	switch value := value.(type) {
+	case map[string]interface{}:
+		for key, child := range value {
+			if key == "id" || key == "task_id" {
+				value[key] = publicTaskID
+				continue
+			}
+			redactVideoTaskIDs(child, publicTaskID)
+		}
+	case []interface{}:
+		for _, child := range value {
+			redactVideoTaskIDs(child, publicTaskID)
+		}
 	}
 }

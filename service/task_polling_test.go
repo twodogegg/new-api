@@ -3,6 +3,7 @@ package service
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"sync"
@@ -32,6 +33,28 @@ type taskPollingFetchAdaptor struct {
 
 type sunoFailurePollingAdaptor struct {
 	failReason string
+}
+
+func TestRecordVideoTaskPollingErrorPersistsSanitizedDiagnostic(t *testing.T) {
+	truncate(t)
+	task := &model.Task{
+		TaskID:   "task_polling_error",
+		Status:   model.TaskStatusInProgress,
+		Progress: "30%",
+	}
+	require.NoError(t, task.Insert())
+
+	recordVideoTaskPollingError(
+		context.Background(),
+		task,
+		fmt.Errorf("upstream request failed: https://cdn.example.com/video?X-Amz-Signature=temporary-signature"),
+	)
+
+	var reloaded model.Task
+	require.NoError(t, model.DB.First(&reloaded, task.ID).Error)
+	assert.NotEmpty(t, reloaded.PrivateData.LastPollingError)
+	assert.NotContains(t, reloaded.PrivateData.LastPollingError, "temporary-signature")
+	assert.NotZero(t, reloaded.PrivateData.LastPollingErrorAt)
 }
 
 func (a *sunoFailurePollingAdaptor) Init(_ *relaycommon.RelayInfo) {}

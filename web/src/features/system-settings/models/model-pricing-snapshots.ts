@@ -32,6 +32,8 @@ export type ModelPricingSnapshotInput = {
   audioCompletionRatio: string
   billingMode: string
   billingExpr: string
+  imageModelSetting: string
+  videoModelSetting: string
 }
 
 export type ModelPricingSnapshot = {
@@ -47,6 +49,14 @@ export type ModelPricingSnapshot = {
   billingMode?: string
   billingExpr?: string
   requestRuleExpr?: string
+  price1k?: string
+  price2k?: string
+  price4k?: string
+  priceMatrixJson?: string
+  videoPriceMatrixJson?: string
+  videoReferencePriceMatrixJson?: string
+  videoDefaultSeconds?: string
+  perRequestSubMode?: 'fixed' | 'per-resolution' | 'per-second'
   hasConflict: boolean
 }
 
@@ -80,17 +90,28 @@ const ratioToPrice = (ratio?: string, denominator?: string) => {
   return formatPricingNumber(ratioNumber * denominatorNumber)
 }
 
-export const getModeLabel = (mode?: string) => {
-  if (mode === 'per-request') return 'Per-request'
+export const getModeLabel = (mode?: string, subMode?: string) => {
+  if (mode === 'per-request') {
+    if (subMode === 'per-resolution') return 'Per-resolution'
+    if (subMode === 'per-second') return 'Per-second'
+    return 'Per-request'
+  }
+  if (mode === 'utf8_bytes') return 'UTF-8 bytes'
   if (mode === 'tiered_expr') return 'Expression'
   return 'Per-token'
 }
 
 export const getModeVariant = (
-  mode?: string
-): 'warning' | 'info' | 'success' => {
-  if (mode === 'per-request') return 'warning'
+  mode?: string,
+  subMode?: string
+): 'warning' | 'info' | 'success' | 'orange' | 'purple' => {
+  if (mode === 'per-request') {
+    if (subMode === 'per-resolution') return 'orange'
+    if (subMode === 'per-second') return 'purple'
+    return 'warning'
+  }
   if (mode === 'tiered_expr') return 'info'
+  if (mode === 'utf8_bytes') return 'info'
   return 'success'
 }
 
@@ -113,7 +134,34 @@ export const getPriceSummary = (
     return getExpressionSummary(row, t)
   }
   if (row.billingMode === 'per-request') {
+    if (row.perRequestSubMode === 'per-resolution') {
+      const prices = [
+        row.price1k && `1K $${row.price1k}`,
+        row.price2k && `2K $${row.price2k}`,
+        row.price4k && `4K $${row.price4k}`,
+      ].filter(Boolean)
+      return prices.join(' · ') || t('Per-resolution (default prices)')
+    }
+    if (row.perRequestSubMode === 'per-second') {
+      const matrix = safeJsonParse<Record<string, number>>(
+        row.videoPriceMatrixJson || '{}',
+        { fallback: {}, silent: true }
+      )
+      const prices = ['480p', '720p', '1080p', '4k', 'default']
+        .filter((key) => matrix[key] != null)
+        .map((key) => `${key} $${matrix[key]}`)
+      return prices.length > 0
+        ? `${prices.join(' · ')} / ${t('sec')}`
+        : t('Per-second (default prices)')
+    }
     return row.price ? `$${row.price} / ${t('request')}` : t('Unset price')
+  }
+
+  if (row.billingMode === 'utf8_bytes') {
+    const inputPrice = ratioToPrice(row.ratio)
+    return inputPrice
+      ? `$${inputPrice} / 1M ${t('UTF-8 bytes')}`
+      : t('Unset price')
   }
 
   const inputPrice = ratioToPrice(row.ratio)
@@ -143,7 +191,16 @@ export const getPriceDetail = (
       : t('Expression based')
   }
   if (row.billingMode === 'per-request') {
+    if (row.perRequestSubMode === 'per-resolution') {
+      return t('Flat price per image by output resolution')
+    }
+    if (row.perRequestSubMode === 'per-second') {
+      return t('Per-second video pricing by output resolution')
+    }
     return t('Fixed request price')
+  }
+  if (row.billingMode === 'utf8_bytes') {
+    return t('UTF-8 input byte price')
   }
 
   const inputPrice = ratioToPrice(row.ratio)
@@ -174,6 +231,8 @@ export const buildModelSnapshots = ({
   audioCompletionRatio,
   billingMode,
   billingExpr,
+  imageModelSetting,
+  videoModelSetting,
 }: ModelPricingSnapshotInput): ModelPricingSnapshot[] => {
   const priceMap = safeJsonParse<Record<string, number>>(modelPrice, {
     fallback: {},
@@ -215,6 +274,29 @@ export const buildModelSnapshots = ({
     fallback: {},
     context: 'billing expression',
   })
+  const imageSettings = safeJsonParse<
+    Record<
+      string,
+      {
+        billing_mode?: string
+        price_1k?: number
+        price_2k?: number
+        price_4k?: number
+        price_matrix?: Record<string, number>
+      }
+    >
+  >(imageModelSetting, { fallback: {}, silent: true })
+  const videoSettings = safeJsonParse<
+    Record<
+      string,
+      {
+        billing_mode?: string
+        default_seconds?: number
+        price_matrix?: Record<string, number>
+        reference_video_price_matrix?: Record<string, number>
+      }
+    >
+  >(videoModelSetting, { fallback: {}, silent: true })
 
   const modelNames = new Set([
     ...Object.keys(priceMap),
@@ -227,9 +309,11 @@ export const buildModelSnapshots = ({
     ...Object.keys(audioCompletionMap),
     ...Object.keys(billingModeMap),
     ...Object.keys(billingExprMap),
+    ...Object.keys(imageSettings),
+    ...Object.keys(videoSettings),
   ])
 
-  return Array.from(modelNames).map((name) => {
+  return [...modelNames].map((name) => {
     const price = priceMap[name]?.toString() || ''
     const ratio = ratioMap[name]?.toString() || ''
     const cache = cacheMap[name]?.toString() || ''
@@ -238,6 +322,10 @@ export const buildModelSnapshots = ({
     const image = imageMap[name]?.toString() || ''
     const audio = audioMap[name]?.toString() || ''
     const audioCompletion = audioCompletionMap[name]?.toString() || ''
+    const imageSetting = imageSettings[name]
+    const videoSetting = videoSettings[name]
+    const isPerResolution = imageSetting?.billing_mode === 'per_size'
+    const isPerSecond = videoSetting?.billing_mode === 'per_second'
 
     const modeForModel = billingModeMap[name]
     if (modeForModel === 'tiered_expr') {
@@ -261,6 +349,29 @@ export const buildModelSnapshots = ({
       }
     }
 
+    if (modeForModel === 'utf8_bytes') {
+      return {
+        name,
+        ratio,
+        billingMode: 'utf8_bytes',
+        hasConflict: false,
+      }
+    }
+
+    let perRequestSubMode: ModelPricingSnapshot['perRequestSubMode'] = 'fixed'
+    if (isPerSecond) {
+      perRequestSubMode = 'per-second'
+    } else if (isPerResolution) {
+      perRequestSubMode = 'per-resolution'
+    }
+
+    let videoDefaultSeconds = ''
+    if (videoSetting?.default_seconds != null) {
+      videoDefaultSeconds = String(videoSetting.default_seconds)
+    } else if (isPerSecond) {
+      videoDefaultSeconds = '5'
+    }
+
     return {
       name,
       price,
@@ -271,7 +382,27 @@ export const buildModelSnapshots = ({
       imageRatio: image,
       audioRatio: audio,
       audioCompletionRatio: audioCompletion,
-      billingMode: price !== '' ? 'per-request' : 'per-token',
+      billingMode:
+        price !== '' || isPerResolution || isPerSecond
+          ? 'per-request'
+          : 'per-token',
+      perRequestSubMode,
+      price1k:
+        imageSetting?.price_1k != null ? String(imageSetting.price_1k) : '',
+      price2k:
+        imageSetting?.price_2k != null ? String(imageSetting.price_2k) : '',
+      price4k:
+        imageSetting?.price_4k != null ? String(imageSetting.price_4k) : '',
+      priceMatrixJson: imageSetting?.price_matrix
+        ? JSON.stringify(imageSetting.price_matrix, null, 2)
+        : '',
+      videoPriceMatrixJson: videoSetting?.price_matrix
+        ? JSON.stringify(videoSetting.price_matrix, null, 2)
+        : '',
+      videoReferencePriceMatrixJson: videoSetting?.reference_video_price_matrix
+        ? JSON.stringify(videoSetting.reference_video_price_matrix, null, 2)
+        : '',
+      videoDefaultSeconds,
       hasConflict:
         price !== '' &&
         (ratio !== '' ||
@@ -299,5 +430,13 @@ export const getSnapshotSignature = (snapshot?: ModelPricingSnapshot) => {
     billingMode: snapshot.billingMode || 'per-token',
     billingExpr: snapshot.billingExpr || '',
     requestRuleExpr: snapshot.requestRuleExpr || '',
+    price1k: snapshot.price1k || '',
+    price2k: snapshot.price2k || '',
+    price4k: snapshot.price4k || '',
+    priceMatrixJson: snapshot.priceMatrixJson || '',
+    videoPriceMatrixJson: snapshot.videoPriceMatrixJson || '',
+    videoReferencePriceMatrixJson: snapshot.videoReferencePriceMatrixJson || '',
+    videoDefaultSeconds: snapshot.videoDefaultSeconds || '',
+    perRequestSubMode: snapshot.perRequestSubMode || 'fixed',
   })
 }

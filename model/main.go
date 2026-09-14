@@ -270,10 +270,12 @@ func migrateDB() error {
 		&Redemption{},
 		&Ability{},
 		&Log{},
+		&ImageLog{},
 		&Midjourney{},
 		&TopUp{},
 		&QuotaData{},
 		&Task{},
+		&UploadedFile{},
 		&Model{},
 		&Vendor{},
 		&PrefillGroup{},
@@ -295,6 +297,9 @@ func migrateDB() error {
 	)
 	if err != nil {
 		return err
+	}
+	if err := BackfillImageLogImageCounts(); err != nil {
+		common.SysError("failed to backfill image log image counts: " + err.Error())
 	}
 	if err := InitializeUserAuthVersions(); err != nil {
 		return err
@@ -333,10 +338,12 @@ func migrateDBFast() error {
 		{&Redemption{}, "Redemption"},
 		{&Ability{}, "Ability"},
 		{&Log{}, "Log"},
+		{&ImageLog{}, "ImageLog"},
 		{&Midjourney{}, "Midjourney"},
 		{&TopUp{}, "TopUp"},
 		{&QuotaData{}, "QuotaData"},
 		{&Task{}, "Task"},
+		{&UploadedFile{}, "UploadedFile"},
 		{&Model{}, "Model"},
 		{&Vendor{}, "Vendor"},
 		{&PrefillGroup{}, "PrefillGroup"},

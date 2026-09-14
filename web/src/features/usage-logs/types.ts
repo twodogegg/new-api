@@ -29,7 +29,7 @@ import type { UsageLog } from './data/schema'
 /**
  * Log category for different log types
  */
-export type LogCategory = 'common' | 'drawing' | 'task'
+export type LogCategory = 'common' | 'drawing' | 'image' | 'task'
 
 // ============================================================================
 // Filter Types
@@ -212,6 +212,12 @@ export interface LogOtherData {
   audio_input_price?: number
   image_generation_call?: boolean
   image_generation_call_price?: number
+  image_per_size_billing?: boolean
+  image_size_tier?: string
+  image_quality_tier?: string
+  image_price_tier_key?: string
+  image_per_size_count?: number
+  image_per_size_price?: number
   image_generation_call_count?: number
   is_system_prompt_overwritten?: boolean
   po?: string[]
@@ -296,6 +302,7 @@ export interface TaskLog {
   action: string // MUSIC, LYRICS, GENERATE, TEXT_GENERATE, etc.
   channel_id: number
   submit_time: number // seconds
+  start_time?: number // seconds
   finish_time?: number // seconds
   progress?: string
   progress_message_en?: string
@@ -305,6 +312,38 @@ export interface TaskLog {
   other?: string
   created_at?: number
   updated_at?: number
+}
+
+export interface TaskRequestContentItem {
+  type: string
+  role?: string
+  text?: string
+  url?: string
+}
+
+export interface TaskRequestSnapshot {
+	model?: string
+	prompt?: string
+	duration?: number
+	ratio?: string
+	resolution?: string
+  generate_audio?: boolean
+  watermark?: boolean
+  seed?: number
+  guidance_scale?: number
+  content?: TaskRequestContentItem[]
+}
+
+export interface TaskDetails extends TaskLog {
+  result_url?: string
+  upstream_task_id?: string
+  last_polling_error?: string
+  last_polling_error_at?: number
+  request?: TaskRequestSnapshot
+  properties?: {
+    upstream_model_name?: string
+    origin_model_name?: string
+  }
 }
 
 // ============================================================================
@@ -335,6 +374,23 @@ export interface GetLogsResponse {
     page: number
     page_size: number
   }
+}
+
+export interface ImageLogListResponse {
+  success: boolean
+  message?: string
+  data?: {
+    items: ImageLog[]
+    total: number
+    page: number
+    page_size: number
+  }
+}
+
+export interface ImageLogDetailResponse {
+  success: boolean
+  message?: string
+  data?: ImageLog
 }
 
 export interface GetLogStatsParams {
@@ -369,6 +425,34 @@ export interface GetMidjourneyLogsParams {
   end_timestamp?: number
 }
 
+export interface GetImageLogsParams {
+  p?: number
+  page_size?: number
+  model_name?: string
+  operation?: string
+  status?: string
+  prompt?: string
+  request_id?: string
+  upstream_request_id?: string
+  channel_id?: string
+  start_timestamp?: number
+  end_timestamp?: number
+}
+
+export interface ImageLog {
+  id: number
+  username?: string
+  model_name: string
+  operation: string
+  prompt: string
+  status: string
+  quota: number
+  use_time: number
+  created_at: number
+  image_count: number
+  reference_image_count: number
+}
+
 // ============================================================================
 // Task Log Types
 // ============================================================================
@@ -380,6 +464,12 @@ export interface GetTaskLogsParams {
   task_id?: string
   start_timestamp?: number
   end_timestamp?: number
+}
+
+export interface TaskDetailsResponse {
+  success: boolean
+  message?: string
+  data?: TaskDetails
 }
 
 // ============================================================================

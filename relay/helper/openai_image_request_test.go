@@ -26,7 +26,7 @@ func TestGetAndValidOpenAIImageRequestMultipartStream(t *testing.T) {
 	newContext := func(t *testing.T, streamValue string, withImage bool) (*gin.Context, string) {
 		var body bytes.Buffer
 		writer := multipart.NewWriter(&body)
-		require.NoError(t, writer.WriteField("model", "gpt-image-1"))
+		require.NoError(t, writer.WriteField("model", "gpt-image-2"))
 		require.NoError(t, writer.WriteField("prompt", "edit this image"))
 		require.NoError(t, writer.WriteField("stream", streamValue))
 		if withImage {
@@ -95,32 +95,32 @@ func TestGetAndValidOpenAIImageRequestNBounds(t *testing.T) {
 	}{
 		{
 			name:    "overflowed uint64 n is rejected",
-			body:    `{"model":"gpt-image-1","prompt":"a cat","n":18446744073686646784}`,
+			body:    `{"model":"gpt-image-2","prompt":"a cat","n":18446744073686646784}`,
 			wantErr: boundErr,
 		},
 		{
 			name:    "n above max is rejected",
-			body:    fmt.Sprintf(`{"model":"gpt-image-1","prompt":"a cat","n":%d}`, dto.MaxImageN+1),
+			body:    fmt.Sprintf(`{"model":"gpt-image-2","prompt":"a cat","n":%d}`, dto.MaxImageN+1),
 			wantErr: boundErr,
 		},
 		{
 			name:  "n at max is accepted",
-			body:  fmt.Sprintf(`{"model":"gpt-image-1","prompt":"a cat","n":%d}`, dto.MaxImageN),
+			body:  fmt.Sprintf(`{"model":"gpt-image-2","prompt":"a cat","n":%d}`, dto.MaxImageN),
 			wantN: dto.MaxImageN,
 		},
 		{
 			name:  "explicit n is accepted",
-			body:  `{"model":"gpt-image-1","prompt":"a cat","n":3}`,
+			body:  `{"model":"gpt-image-2","prompt":"a cat","n":3}`,
 			wantN: 3,
 		},
 		{
 			name:  "zero n defaults to 1",
-			body:  `{"model":"gpt-image-1","prompt":"a cat","n":0}`,
+			body:  `{"model":"gpt-image-2","prompt":"a cat","n":0}`,
 			wantN: 1,
 		},
 		{
 			name:  "absent n defaults to 1",
-			body:  `{"model":"gpt-image-1","prompt":"a cat"}`,
+			body:  `{"model":"gpt-image-2","prompt":"a cat"}`,
 			wantN: 1,
 		},
 	}
@@ -144,7 +144,7 @@ func TestGetAndValidOpenAIImageRequestNBounds(t *testing.T) {
 	t.Run("negative multipart n is rejected", func(t *testing.T) {
 		var body bytes.Buffer
 		writer := multipart.NewWriter(&body)
-		require.NoError(t, writer.WriteField("model", "gpt-image-1"))
+		require.NoError(t, writer.WriteField("model", "gpt-image-2"))
 		require.NoError(t, writer.WriteField("prompt", "edit this image"))
 		require.NoError(t, writer.WriteField("n", "-22904832"))
 		require.NoError(t, writer.Close())

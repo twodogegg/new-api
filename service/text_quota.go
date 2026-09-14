@@ -17,6 +17,7 @@ import (
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
+	"github.com/QuantumNous/new-api/setting/billing_setting"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 
 	"github.com/bytedance/gopkg/util/gopool"
@@ -64,6 +65,12 @@ type textQuotaSummary struct {
 	IsClaudeUsageSemantic  bool
 	UsageSemantic          string
 	AudioInputPrice        float64
+	ImagePerSizeBilling    bool
+	ImageSizeTier          string
+	ImageQualityTier       string
+	ImagePriceTierKey      string
+	ImagePerSizeCount      int
+	ImagePerSizePrice      float64
 	ToolSurchargeItems     []ToolSurchargeItem
 	ToolCallSurchargeQuota decimal.Decimal
 }
@@ -185,6 +192,33 @@ func calculateTextToolCallSurcharge(ctx *gin.Context, relayInfo *relaycommon.Rel
 			Mul(dQuotaPerUnit))
 	}
 
+	if ctx.GetBool("image_per_size_billing") {
+		summary.ImagePerSizeBilling = true
+		summary.ImageSizeTier = ctx.GetString("image_size_tier")
+		summary.ImageQualityTier = ctx.GetString("image_quality_tier")
+		summary.ImagePriceTierKey = ctx.GetString("image_price_tier_key")
+		summary.ImagePerSizeCount = ctx.GetInt("image_per_size_count")
+		if summary.ImagePerSizeCount <= 0 {
+			summary.ImagePerSizeCount = 1
+		}
+		if ctx.GetFloat64("image_per_size_unit_price") > 0 || ctx.GetString("image_price_tier_key") != "" {
+			summary.ImagePerSizePrice = ctx.GetFloat64("image_per_size_unit_price")
+		} else {
+			price, tierKey := operation_setting.GetImageTierPrice(summary.ModelName, summary.ImageSizeTier, summary.ImageQualityTier)
+			summary.ImagePerSizePrice = price
+			if summary.ImagePriceTierKey == "" {
+				summary.ImagePriceTierKey = tierKey
+			}
+		}
+		if summary.ImagePerSizePrice > 0 && summary.GroupRatio > 0 {
+			surcharge = surcharge.Add(
+				decimal.NewFromFloat(summary.ImagePerSizePrice).
+					Mul(decimal.NewFromInt(int64(summary.ImagePerSizeCount))).
+					Mul(dGroupRatio).
+					Mul(dQuotaPerUnit),
+			)
+		}
+	}
 	return surcharge
 }
 
@@ -263,8 +297,20 @@ func calculateTextQuotaSummary(ctx *gin.Context, relayInfo *relaycommon.RelayInf
 	summary.CacheCreationTokens1h = usage.ClaudeCacheCreation1hTokens
 	summary.ImageTokens = usage.PromptTokensDetails.ImageTokens
 	summary.AudioTokens = usage.PromptTokensDetails.AudioTokens
+	isUTF8BytesBilling := relayInfo.BillingMode == billing_setting.BillingModeUTF8Bytes
+	if isUTF8BytesBilling {
+		summary.PromptTokens = relayInfo.GetEstimatePromptTokens()
+		summary.CompletionTokens = 0
+		summary.TotalTokens = summary.PromptTokens
+		summary.CacheTokens = 0
+		summary.CacheCreationTokens = 0
+		summary.CacheCreationTokens5m = 0
+		summary.CacheCreationTokens1h = 0
+		summary.ImageTokens = 0
+		summary.AudioTokens = 0
+	}
 	legacyClaudeDerived := isLegacyClaudeDerivedOpenAIUsage(relayInfo, usage)
-	isOpenRouterClaudeBilling := relayInfo.ChannelMeta != nil &&
+	isOpenRouterClaudeBilling := !isUTF8BytesBilling && relayInfo.ChannelMeta != nil &&
 		relayInfo.ChannelType == constant.ChannelTypeOpenRouter &&
 		summary.IsClaudeUsageSemantic
 
@@ -301,6 +347,18 @@ func calculateTextQuotaSummary(ctx *gin.Context, relayInfo *relaycommon.RelayInf
 	summary.ToolCallSurchargeQuota = calculateTextToolCallSurcharge(ctx, relayInfo, &summary)
 
 	var audioInputQuota decimal.Decimal
+	if summary.ImagePerSizeBilling {
+		quota, clamp := common.QuotaFromDecimalChecked(summary.ToolCallSurchargeQuota)
+		summary.Quota = quota
+		noteQuotaClamp(relayInfo, clamp)
+		if summary.TotalTokens == 0 {
+			summary.Quota = 0
+		} else if summary.ImagePerSizePrice > 0 && summary.Quota == 0 {
+			summary.Quota = 1
+		}
+		return summary
+	}
+
 	if !relayInfo.PriceData.UsePrice {
 		baseTokens := dPromptTokens
 
@@ -409,7 +467,7 @@ func PostTextConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, us
 
 	var tieredResult *billingexpr.TieredResult
 	tieredBillingApplied := false
-	if originUsage != nil {
+	if originUsage != nil && !summary.ImagePerSizeBilling {
 		var tieredUsedVars map[string]bool
 		if snap := relayInfo.TieredBillingSnapshot; snap != nil {
 			tieredUsedVars = billingexpr.UsedVars(snap.ExprString)
@@ -438,6 +496,23 @@ func PostTextConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, us
 	if summary.AudioInputPrice > 0 && summary.AudioTokens > 0 {
 		q := decimal.NewFromFloat(summary.AudioInputPrice).Div(decimal.NewFromInt(1000000)).Mul(decimal.NewFromInt(int64(summary.AudioTokens))).Mul(decimal.NewFromFloat(summary.GroupRatio)).Mul(decimal.NewFromFloat(common.QuotaPerUnit))
 		extraContent = append(extraContent, fmt.Sprintf("Audio Input 花费 %s", logger.LogQuota(common.QuotaFromDecimal(q))))
+	}
+	if summary.ImagePerSizeBilling {
+		tierLabel := summary.ImagePriceTierKey
+		if tierLabel == "" {
+			tierLabel = summary.ImageSizeTier
+			if summary.ImageQualityTier != "" && summary.ImageQualityTier != "default" {
+				tierLabel = strings.ToLower(summary.ImageSizeTier) + "_" + summary.ImageQualityTier
+			}
+		}
+		extraContent = append(extraContent, fmt.Sprintf("图片生成 %s × %d 张，花费 %s",
+			tierLabel,
+			summary.ImagePerSizeCount,
+			decimal.NewFromFloat(summary.ImagePerSizePrice).
+				Mul(decimal.NewFromInt(int64(summary.ImagePerSizeCount))).
+				Mul(decimal.NewFromFloat(summary.GroupRatio)).
+				Mul(decimal.NewFromFloat(common.QuotaPerUnit)).String(),
+		))
 	}
 
 	if !summary.hasBillableUsage() {
@@ -476,7 +551,10 @@ func PostTextConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, us
 	} else {
 		other = GenerateTextOtherInfo(ctx, relayInfo, summary.ModelRatio, summary.GroupRatio, summary.CompletionRatio, summary.CacheTokens, summary.CacheRatio, summary.ModelPrice, relayInfo.PriceData.GroupRatioInfo.GroupSpecialRatio)
 	}
-	appendUsageBillingPathForLog(other, common.GetContextKeyBool(ctx, constant.ContextKeyLocalCountTokens), originUsage)
+	if relayInfo.BillingMode == billing_setting.BillingModeUTF8Bytes {
+		other["billing_mode"] = billing_setting.BillingModeUTF8Bytes
+	}
+	appendTextUsageBillingPathForLog(ctx, other, relayInfo, originUsage)
 	if adminRejectReason != "" {
 		other["reject_reason"] = adminRejectReason
 	}
@@ -490,6 +568,14 @@ func PostTextConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, us
 		other["audio_input_seperate_price"] = true
 		other["audio_input_token_count"] = summary.AudioTokens
 		other["audio_input_price"] = summary.AudioInputPrice
+	}
+	if summary.ImagePerSizeBilling {
+		other["image_per_size_billing"] = true
+		other["image_size_tier"] = summary.ImageSizeTier
+		other["image_quality_tier"] = summary.ImageQualityTier
+		other["image_price_tier_key"] = summary.ImagePriceTierKey
+		other["image_per_size_count"] = summary.ImagePerSizeCount
+		other["image_per_size_price"] = summary.ImagePerSizePrice
 	}
 	if summary.CacheCreationTokens > 0 {
 		other["cache_creation_tokens"] = summary.CacheCreationTokens
@@ -540,4 +626,12 @@ func PostTextConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, us
 	gopool.Go(func() {
 		perfmetrics.RecordRelaySample(relayInfo, true, int64(summary.CompletionTokens))
 	})
+}
+
+func appendTextUsageBillingPathForLog(ctx *gin.Context, other map[string]interface{}, relayInfo *relaycommon.RelayInfo, usage *dto.Usage) {
+	if relayInfo.BillingMode == billing_setting.BillingModeUTF8Bytes {
+		appendUsageBillingPathForLog(other, true, nil)
+		return
+	}
+	appendUsageBillingPathForLog(other, common.GetContextKeyBool(ctx, constant.ContextKeyLocalCountTokens), usage)
 }

@@ -226,6 +226,7 @@ function BillingBreakdown(props: {
   const isPerCall = isPerCallBilling(other.model_price)
   const isClaude = other.claude === true
   const isTieredExpr = other.billing_mode === 'tiered_expr'
+  const isUTF8Bytes = other.billing_mode === 'utf8_bytes'
   const tieredSummary = getTieredBillingSummary(other)
 
   const rows: Array<{ label: string; value: string }> = []
@@ -257,6 +258,14 @@ function BillingBreakdown(props: {
         value: t('No matching results'),
       })
     }
+  } else if (isUTF8Bytes) {
+    rows.push({ label: t('Billing Mode'), value: t('UTF-8 bytes') })
+    if (other.model_ratio != null) {
+      rows.push({
+        label: t('Input'),
+        value: `${fmtPrice(baseInputUSD)}/M ${t('UTF-8 bytes')}`,
+      })
+    }
   } else if (isPerCall) {
     rows.push({ label: t('Billing Mode'), value: t('Per-call') })
     if (other.model_price != null) {
@@ -265,7 +274,7 @@ function BillingBreakdown(props: {
         value: fmtPrice(other.model_price),
       })
     }
-  } else {
+  } else if (!other.image_per_size_billing) {
     rows.push({ label: t('Billing Mode'), value: t('Per-token') })
     if (other.model_ratio != null) {
       rows.push({
@@ -374,6 +383,20 @@ function BillingBreakdown(props: {
     })
   }
 
+  if (other.image_per_size_billing && other.image_per_size_price != null) {
+    const count = Math.max(1, other.image_per_size_count ?? 1)
+    const tier = other.image_size_tier || '2K'
+    const tierMetadata = [
+      tier,
+      other.image_quality_tier,
+      other.image_price_tier_key,
+    ].filter(Boolean)
+    rows.push({
+      label: t('Image Generation'),
+      value: `${tierMetadata.join(' · ')} × ${count} ${t('image(s)')} (${fmtPrice(other.image_per_size_price)}/${t('image')})`,
+    })
+  }
+
   if (other.audio_input_seperate_price && other.audio_input_price) {
     rows.push({
       label: t('Audio Input Price'),
@@ -398,7 +421,12 @@ function BillingBreakdown(props: {
   return (
     <DetailSection label={t('Billing Details')}>
       {rows.map((row) => (
-        <DetailRow key={row.label} label={row.label} value={row.value} mono />
+        <DetailRow
+          key={`${row.label}-${row.value}`}
+          label={row.label}
+          value={row.value}
+          mono
+        />
       ))}
     </DetailSection>
   )
@@ -419,8 +447,21 @@ function TokenBreakdown(props: { log: UsageLog; other: LogOtherData }) {
   if (!hasTokens) return null
 
   const rows: Array<{ label: string; value: string }> = []
+  const isUTF8Bytes = other.billing_mode === 'utf8_bytes'
 
-  rows.push({ label: t('Input Tokens'), value: promptTokens.toLocaleString() })
+  rows.push({
+    label: isUTF8Bytes ? t('Input UTF-8 bytes') : t('Input Tokens'),
+    value: promptTokens.toLocaleString(),
+  })
+  if (isUTF8Bytes) {
+    return (
+      <DetailSection label={t('Usage Breakdown')}>
+        {rows.map((row) => (
+          <DetailRow key={row.label} label={row.label} value={row.value} mono />
+        ))}
+      </DetailSection>
+    )
+  }
   rows.push({
     label: t('Output Tokens'),
     value: completionTokens.toLocaleString(),
@@ -464,7 +505,12 @@ function TokenBreakdown(props: { log: UsageLog; other: LogOtherData }) {
   return (
     <DetailSection label={t('Token Breakdown')}>
       {rows.map((row) => (
-        <DetailRow key={row.label} label={row.label} value={row.value} mono />
+        <DetailRow
+          key={`${row.label}-${row.value}`}
+          label={row.label}
+          value={row.value}
+          mono
+        />
       ))}
     </DetailSection>
   )

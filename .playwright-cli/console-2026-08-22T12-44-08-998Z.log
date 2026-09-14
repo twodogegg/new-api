@@ -1,0 +1,14 @@
+[     307ms] [ERROR] Failed to load resource: the server responded with a status of 401 (Unauthorized) @ http://localhost:3000/api/user/auth/refresh:0
+[     424ms] [VERBOSE] [DOM] Input elements should have autocomplete attributes (suggested: "current-password"): (More info: https://goo.gl/9p2vKq) %o @ http://localhost:3000/sign-in?redirect=%2Fusage-logs%2Ftask:0
+[   25442ms] [ERROR] Failed to load resource: the server responded with a status of 401 (Unauthorized) @ http://localhost:3000/v1/videos/task_vxeW1BhRaEtjz3S4E8d2EowZ6Xhrh0D3/content:0
+[  306275ms] [ERROR] Failed to load resource: the server responded with a status of 401 (Unauthorized) @ http://localhost:3000/api/user/auth/refresh:0
+[  306399ms] [VERBOSE] [DOM] Input elements should have autocomplete attributes (suggested: "current-password"): (More info: https://goo.gl/9p2vKq) %o @ http://localhost:3000/sign-in?redirect=%2Fusage-logs%2Ftask:0
+[  549261ms] [ERROR] Failed to load resource: the server responded with a status of 401 (Unauthorized) @ http://localhost:3000/api/user/auth/refresh:0
+[  549378ms] [VERBOSE] [DOM] Input elements should have autocomplete attributes (suggested: "current-password"): (More info: https://goo.gl/9p2vKq) %o @ http://localhost:3000/sign-in?redirect=%2Fusage-logs%2Ftask:0
+[ 1133212ms] [INFO] [rsbuild] WebSocket connecting... @ http://localhost:3000/static/js/vendors-node_modules_katex_dist_katex_min_css-node_modules_lobehub_icons_es_index_js-node_mod-855c86.js:278575
+[ 1133232ms] [INFO] %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold @ http://localhost:3000/static/js/lib-react.js:28005
+[ 1133250ms] [LOG] i18next: languageChanged zhCN @ http://localhost:3000/static/js/vendors-node_modules_katex_dist_katex_min_css-node_modules_lobehub_icons_es_index_js-node_mod-855c86.js:393929
+[ 1133250ms] [LOG] i18next: initialized {debug: true, initAsync: true, ns: Array(1), defaultNS: Array(1), fallbackLng: Array(1)} @ http://localhost:3000/static/js/vendors-node_modules_katex_dist_katex_min_css-node_modules_lobehub_icons_es_index_js-node_mod-855c86.js:393929
+[ 1133522ms] [INFO] [rsbuild] WebSocket connected. @ http://localhost:3000/static/js/vendors-node_modules_katex_dist_katex_min_css-node_modules_lobehub_icons_es_index_js-node_mod-855c86.js:278575
+[ 1206384ms] [ERROR] Failed to load resource: the server responded with a status of 401 (Unauthorized) @ http://localhost:3000/api/user/auth/refresh:0
+[ 1206499ms] [VERBOSE] [DOM] Input elements should have autocomplete attributes (suggested: "current-password"): (More info: https://goo.gl/9p2vKq) %o @ http://localhost:3000/sign-in?redirect=%2Fusage-logs%2Ftask:0

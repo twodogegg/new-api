@@ -636,6 +636,14 @@ func handleConfigUpdate(key, value string) bool {
 	// 特定配置的后处理
 	if configName == "performance_setting" {
 		performance_setting.UpdateAndSync()
+	} else if configName == "tool_price_setting" {
+		operation_setting.RebuildToolPriceIndex()
+	} else if configName == "image_model_setting" {
+		operation_setting.RebuildImageModelIndex()
+		InvalidatePricingCache()
+	} else if configName == "video_model_setting" {
+		operation_setting.RebuildVideoModelIndex()
+		InvalidatePricingCache()
 	} else if configName == "billing_setting" {
 		InvalidatePricingCache()
 		ratio_setting.InvalidateExposedDataCache()
