@@ -93,16 +93,27 @@ export function TencentCOSStorageSettingsSection({
   useResetForm(form, defaultValues)
 
   const onSubmit = async (values: COSStorageFormValues) => {
+    // React Hook Form resolves dotted field names into nested objects.
+    // Read both shapes so edits are not lost when defaultValues use flat keys.
+    const read = <K extends keyof COSStorageFormValues>(key: K) => {
+      const flat = (values as Record<string, unknown>)[key as string]
+      if (flat !== undefined) return flat as COSStorageFormValues[K]
+      const [group, field] = (key as string).split('.')
+      return ((values as Record<string, Record<string, unknown>>)[group]?.[
+        field
+      ] ?? (defaultValues as Record<string, unknown>)[key as string]) as COSStorageFormValues[K]
+    }
     const normalized = {
-      ...values,
-      'cos_storage.secret_id': values['cos_storage.secret_id'].trim(),
-      'cos_storage.secret_key': values['cos_storage.secret_key'].trim(),
-      'cos_storage.region': values['cos_storage.region'].trim(),
-      'cos_storage.bucket': values['cos_storage.bucket'].trim(),
-      'cos_storage.prefix': normalizePrefix(values['cos_storage.prefix']),
+      'cos_storage.enabled': read('cos_storage.enabled'),
+      'cos_storage.secret_id': read('cos_storage.secret_id').trim(),
+      'cos_storage.secret_key': read('cos_storage.secret_key').trim(),
+      'cos_storage.region': read('cos_storage.region').trim(),
+      'cos_storage.bucket': read('cos_storage.bucket').trim(),
+      'cos_storage.prefix': normalizePrefix(read('cos_storage.prefix')),
       'cos_storage.public_base_url': normalizePublicBaseURL(
-        values['cos_storage.public_base_url']
+        read('cos_storage.public_base_url')
       ),
+      'cos_storage.url_expire_seconds': read('cos_storage.url_expire_seconds'),
     }
     const updates: Array<{ key: string; value: string | boolean | number }> = []
 
