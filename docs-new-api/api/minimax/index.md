@@ -29,7 +29,7 @@ POST /v1/videos/{id}/second-sampling
 
 ## 创建任务
 
-请求中的 `model` 填写 `MiniMax-H3` 或 `h3-goldfish`。`h3-goldfish` 仅支持 ref2va 多参考生视频，必须携带参考素材，不能用于文生视频或首尾帧；`turbo` / `lora_preset` 不会改变该工作流。
+请求中的 `model` 填写 `MiniMax-H3` 或 `h3-goldfish`。两者公开请求参数一致；`h3-goldfish` 属于同一 H3 协议的不同部署/工作流。
 
 ### 文生视频
 
@@ -108,7 +108,6 @@ curl 'https://your-api-domain.example/v1/videos' \
 
 - 必须有文本项。
 - 首帧、尾帧模式不能与任何参考素材模式混用。
-- `h3-goldfish` 必须携带至少一个参考素材，且不能使用首帧/尾帧，也不能纯文生。
 - 参考音频不能单独使用，必须同时有参考图片或参考视频。
 - 纯文生必须使用非 `adaptive` 的比例；首帧或尾帧模式必须使用 `adaptive`。
 - 每段参考视频或音频为 2–15 秒；同类型素材总时长不超过 15 秒。参考音频不能单独使用。

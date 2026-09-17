@@ -16,7 +16,7 @@
 
 ## 创建任务
 
-模型为 `MiniMax-H3` 或 `h3-goldfish`。`h3-goldfish` 仅支持 ref2va 多参考生视频，必须携带参考素材，不能用于文生视频或首尾帧；`turbo` / `lora_preset` 不会改变该工作流。请求至少包含一个非空 text 项：
+模型为 `MiniMax-H3` 或 `h3-goldfish`。两者公开请求参数一致；`h3-goldfish` 属于同一 H3 协议的不同部署/工作流。请求至少包含一个非空 text 项：
 
 ```json
 {
@@ -43,7 +43,6 @@
 - 媒体项地址只接受公网 `http(s)` URL、Data URI，或经 `/v1/files` 上传后查询到的 `url`；不接受 `mm_file://`、`asset://`、`file_*` ID。
 - 首帧/尾帧用 `image_url` + `first_frame` / `last_frame`；多模态参考用 `reference_image` / `reference_video` / `reference_audio`。
 - 首尾帧与多模态参考不能混用；参考图/视频/音频上限 9/3/3，音频不能单独作为参考；文本单项最多 7000 字符。
-- `h3-goldfish` 必须带至少一个 `reference_image` / `reference_video` / `reference_audio`，且不能带 `first_frame` / `last_frame`。
 
 ## 素材上传流程
 

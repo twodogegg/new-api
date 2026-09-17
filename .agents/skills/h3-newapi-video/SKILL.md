@@ -21,12 +21,12 @@ export NEWAPI_VIDEO_KEY='实际网关令牌'
 python3 scripts/h3_newapi_video.py create --prompt '雨夜城市，电影感，缓慢推进' --ratio 16:9 --resolution 480P --duration 6
 ```
 
-模型固定 `MiniMax-H3`，多参考专用扩展可用 `h3-goldfish`（`create --model h3-goldfish`，必须带参考素材，不能文生或首尾帧）。`create` 默认显式传 `--resolution 480P`；网关仅支持 `384P` / `480P` / `768P`，省略时网关按 `384P` 计费，不要传 `1080P` / `2K`。需要本地素材时，先 `upload` 再 `file-url` 取 `url`，然后用该 `url` 调用 `create`；不要传 `mm_file://`、`asset://` 或 `file_*` ID。首尾帧、参考素材、轮询、取消、下载和二次采样的具体参数见 [references/api.md](references/api.md)。二采 `second-sample` 默认 `--target-resolution 768P`，只能升到 `768P`，不能传 `1080P` / `2K`。
+模型固定 `MiniMax-H3`；`h3-goldfish` 为同一 H3 协议的别名部署（`create --model h3-goldfish`）。`create` 默认显式传 `--resolution 480P`；网关仅支持 `384P` / `480P` / `768P`，省略时网关按 `384P` 计费，不要传 `1080P` / `2K`。需要本地素材时，先 `upload` 再 `file-url` 取 `url`，然后用该 `url` 调用 `create`；不要传 `mm_file://`、`asset://` 或 `file_*` ID。首尾帧、参考素材、轮询、取消、下载和二次采样的具体参数见 [references/api.md](references/api.md)。二采 `second-sample` 默认 `--target-resolution 768P`，只能升到 `768P`，不能传 `1080P` / `2K`。
 
 ## 约束
 
 - 提交生成、取消任务和二次采样都会改变远端状态并可能计费；只有在用户明确要求生成、取消或升清时执行。
-- 生成前检查模型、比例和素材组合；文生视频不能使用 `adaptive`，首尾帧模式必须使用 `adaptive`，且不能与多模态参考混用；`h3-goldfish` 必须带参考素材，不能文生或首尾帧。
+- 生成前检查模型、比例和素材组合；文生视频不能使用 `adaptive`，首尾帧模式必须使用 `adaptive`，且不能与多模态参考混用。
 - 网关统一入口不支持 `generate_audio`、`seed`、`guidance_scale`、`callback_url`、`negative_prompt`、`cfg_scale`、`aigc_watermark=true`；不要发送，显式传入会被 `400` 拒绝。
 - 素材只接受公网 `http(s)` URL、Data URI，或经网关 `/v1/files` 上传后查询到的 `url`。参考图/视频/音频上限分别为 9/3/3，音频不能单独作为参考。
 - `{id}` 始终是网关公开任务 ID（创建响应中的 `id`），不是上游任务 ID。查询、下载、取消和二次采样均使用该 ID；二次采样会创建新的公开任务 ID。

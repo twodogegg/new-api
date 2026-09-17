@@ -79,7 +79,7 @@ func IsUnifiedVideoUpstreamModel(channelType int, modelName string) bool {
 	if !IsUnifiedVideoChannel(channelType) {
 		return false
 	}
-	return channelType != ChannelTypeMiniMax || IsMiniMaxH3FamilyModel(modelName)
+	return channelType != ChannelTypeMiniMax || modelName == MiniMaxH3ModelName || modelName == MiniMaxH3GoldfishModelName
 }
 
 func IsUnifiedVideoTask(channelType int, platform TaskPlatform) bool {

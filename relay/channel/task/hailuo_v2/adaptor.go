@@ -64,7 +64,7 @@ func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycom
 	if err != nil {
 		return service.TaskErrorWrapperLocal(err, "invalid_request", http.StatusBadRequest)
 	}
-	if !constant.IsMiniMaxH3FamilyModel(info.UpstreamModelName) {
+	if info.UpstreamModelName != ModelName && info.UpstreamModelName != GoldfishModelName {
 		return service.TaskErrorWrapperLocal(fmt.Errorf("MiniMax H3 does not support model %q", info.UpstreamModelName), "unsupported_model", http.StatusBadRequest)
 	}
 	if req.GenerateAudio != nil || req.Seed != nil || req.GuidanceScale != nil {
@@ -108,11 +108,6 @@ func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycom
 	upstreamRequest := buildVideoRequest(req, info.UpstreamModelName)
 	if code, err := validateVideoRequest(&upstreamRequest); err != nil {
 		return service.TaskErrorWrapperLocal(err, code, http.StatusBadRequest)
-	}
-	if info.UpstreamModelName == GoldfishModelName {
-		if code, err := validateGoldfishRequest(&upstreamRequest); err != nil {
-			return service.TaskErrorWrapperLocal(err, code, http.StatusBadRequest)
-		}
 	}
 
 	info.Action = constant.TaskActionGenerate
@@ -283,37 +278,6 @@ func validateVideoRequest(req *VideoRequest) (string, error) {
 		if req.NumInferenceSteps == nil || *req.NumInferenceSteps != turboDefaultSteps {
 			return "invalid_turbo", fmt.Errorf("turbo requires num_inference_steps to be %d", turboDefaultSteps)
 		}
-	}
-	return "", nil
-}
-
-// validateGoldfishRequest enforces the ref2va-only contract for h3-goldfish:
-// reference media is required, first/last frames and text-only requests are rejected.
-func validateGoldfishRequest(req *VideoRequest) (string, error) {
-	hasFrame := false
-	hasReference := false
-	for _, item := range req.Content {
-		role := ""
-		if item.Role != nil {
-			role = *item.Role
-		}
-		switch item.Type {
-		case "image_url":
-			switch role {
-			case "first_frame", "last_frame":
-				hasFrame = true
-			case "reference_image":
-				hasReference = true
-			}
-		case "video_url", "audio_url":
-			hasReference = true
-		}
-	}
-	if hasFrame {
-		return "invalid_content", fmt.Errorf("h3-goldfish does not support first_frame or last_frame, use reference inputs")
-	}
-	if !hasReference {
-		return "invalid_content", fmt.Errorf("h3-goldfish requires at least one reference image, video, or audio input")
 	}
 	return "", nil
 }

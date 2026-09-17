@@ -107,14 +107,10 @@ def create(args, base, headers):
                 reject_local_refs(item[key]["url"])
     has_frames = any(item["role"] in {"first_frame", "last_frame"} for item in media)
     has_references = any(item["role"].startswith("reference_") for item in media)
-    if args.model == "h3-goldfish":
-        if has_frames or not has_references:
-            raise SystemExit("h3-goldfish 仅支持多参考生视频，必须带参考素材，不能文生或首尾帧")
-    else:
-        if args.ratio == "adaptive" and not media:
-            raise SystemExit("文生视频不能使用 --ratio adaptive")
-        if has_frames and (args.ratio != "adaptive" or has_references):
-            raise SystemExit("首尾帧必须使用 adaptive，且不能与参考素材混用")
+    if args.ratio == "adaptive" and not media:
+        raise SystemExit("文生视频不能使用 --ratio adaptive")
+    if has_frames and (args.ratio != "adaptive" or has_references):
+        raise SystemExit("首尾帧必须使用 adaptive，且不能与参考素材混用")
     steps = args.steps
     if args.turbo and steps is None:
         steps = 4
