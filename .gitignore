@@ -44,3 +44,6 @@ go.work.sum
 
 .playwright/
 .playwright-cli/__pycache__/
+
+.playwright-cli
+.agents
