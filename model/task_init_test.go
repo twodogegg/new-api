@@ -1,11 +1,13 @@
 package model
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/QuantumNous/new-api/constant"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestInitTaskStoresVideoUpstreamKey(t *testing.T) {
@@ -79,4 +81,18 @@ func TestNewVideoRequestSnapshotRetainsPromptAndRedactsSignedMediaURL(t *testing
 	assert.Len(t, snapshot.Content, 2)
 	assert.Equal(t, "镜头从人物面部缓慢推进，保留原始提示词。", snapshot.Content[0].Text)
 	assert.NotContains(t, snapshot.Content[1].URL, "secret")
+}
+
+func TestNewVideoRequestSnapshotOmitsEmbeddedMedia(t *testing.T) {
+	embeddedMedia := "DATA:image/png;base64," + strings.Repeat("QUJD", 300)
+	snapshot := NewVideoRequestSnapshot("seedance-2.0-mini", relaycommon.TaskSubmitReq{
+		Content: []relaycommon.VideoContentItem{{
+			Type:     "image_url",
+			ImageURL: &relaycommon.VideoMediaURL{URL: embeddedMedia},
+		}},
+	})
+
+	require.Len(t, snapshot.Content, 2)
+	assert.Contains(t, snapshot.Content[1].URL, "base64 data omitted")
+	assert.NotContains(t, snapshot.Content[1].URL, "QUJD")
 }

@@ -4,11 +4,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-func TestSanitizeImageLogPayloadForDisplay(t *testing.T) {
+func TestImageLogPayloadDisplayRedaction(t *testing.T) {
 	longBase64 := strings.Repeat("aGVsbG8=", 200) // 1600 chars of valid base64
 	longDataUrl := "data:image/png;base64," + longBase64
 
@@ -64,7 +65,7 @@ func TestSanitizeImageLogPayloadForDisplay(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := sanitizeImageLogPayloadForDisplay(tt.payload)
+			got := common.RedactBase64ImagePayloads(tt.payload)
 			if tt.wantOmitted {
 				require.Contains(t, got, "base64 image data omitted")
 				require.NotContains(t, got, longBase64)
@@ -91,8 +92,8 @@ func TestParseImageDataUrl(t *testing.T) {
 }
 
 func TestIsBase64ImagePayload(t *testing.T) {
-	assert.True(t, isBase64ImagePayload(strings.Repeat("QUJD", 300)))
-	assert.True(t, isBase64ImagePayload("data:image/jpeg;base64,"+strings.Repeat("QUJD", 300)))
-	assert.False(t, isBase64ImagePayload(strings.Repeat("QUJD", 10)))  // too short
-	assert.False(t, isBase64ImagePayload(strings.Repeat("hello world ", 200))) // not base64 charset
+	assert.True(t, common.IsBase64ImagePayload(strings.Repeat("QUJD", 300)))
+	assert.True(t, common.IsBase64ImagePayload("data:image/jpeg;base64,"+strings.Repeat("QUJD", 300)))
+	assert.False(t, common.IsBase64ImagePayload(strings.Repeat("QUJD", 10)))          // too short
+	assert.False(t, common.IsBase64ImagePayload(strings.Repeat("hello world ", 200))) // not base64 charset
 }

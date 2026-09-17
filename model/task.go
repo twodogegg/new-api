@@ -5,6 +5,8 @@ import (
 	"database/sql/driver"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"strings"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
@@ -173,21 +175,32 @@ func NewVideoRequestSnapshot(modelName string, request commonRelay.TaskSubmitReq
 			content.Text = item.Text
 		case "image_url":
 			if item.ImageURL != nil {
-				content.URL = commonRelay.SanitizeURLForLog(item.ImageURL.URL)
+				content.URL = redactSnapshotMediaURL(item.ImageURL.URL)
 			}
 		case "video_url":
 			if item.VideoURL != nil {
-				content.URL = commonRelay.SanitizeURLForLog(item.VideoURL.URL)
+				content.URL = redactSnapshotMediaURL(item.VideoURL.URL)
 			}
 		case "audio_url":
 			if item.AudioURL != nil {
-				content.URL = commonRelay.SanitizeURLForLog(item.AudioURL.URL)
+				content.URL = redactSnapshotMediaURL(item.AudioURL.URL)
 			}
 		}
 		snapshot.Content = append(snapshot.Content, content)
 	}
 
 	return snapshot
+}
+
+// redactSnapshotMediaURL keeps http(s) URLs (with credentials masked) but
+// replaces embedded base64 data URLs with a length placeholder. A single
+// reference video as base64 can be tens of megabytes; persisting it inside
+// tasks.private_data would bloat the main database with no diagnostic value.
+func redactSnapshotMediaURL(rawURL string) string {
+	if len(rawURL) >= len("data:") && strings.EqualFold(rawURL[:len("data:")], "data:") {
+		return fmt.Sprintf("[base64 data omitted, %d chars]", len(rawURL))
+	}
+	return commonRelay.SanitizeURLForLog(rawURL)
 }
 
 func copyBool(value *bool) *bool {

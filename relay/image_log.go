@@ -24,6 +24,9 @@ func recordImageLog(c *gin.Context, info *relaycommon.RelayInfo, request *dto.Im
 	if c == nil || info == nil || request == nil {
 		return
 	}
+	if !common.GetEnvOrDefaultBool("IMAGE_LOG_ENABLED", true) {
+		return
+	}
 	requestBody, err := common.Marshal(request)
 	if err != nil {
 		logger.LogError(c, "failed to marshal image log request: "+err.Error())
@@ -55,6 +58,10 @@ func recordImageLog(c *gin.Context, info *relaycommon.RelayInfo, request *dto.Im
 	if len(images) == 0 {
 		content = "upstream returned no image output"
 	}
+	// RequestBody and ResponseBody keep the surrounding JSON structure but
+	// with embedded base64 blobs replaced by placeholders. The full image
+	// bytes live exactly once in Images / ReferenceImages, which back the
+	// per-image endpoint; storing them again here would triple row size.
 	if err := model.RecordImageLog(&model.ImageLog{
 		UserId:              info.UserId,
 		TokenId:             info.TokenId,
@@ -66,8 +73,8 @@ func recordImageLog(c *gin.Context, info *relaycommon.RelayInfo, request *dto.Im
 		Prompt:              request.Prompt,
 		RequestId:           c.GetString(common.RequestIdKey),
 		UpstreamRequestId:   c.GetString(common.UpstreamRequestIdKey),
-		RequestBody:         string(requestBody),
-		ResponseBody:        responseBody,
+		RequestBody:         common.RedactBase64ImagePayloads(string(requestBody)),
+		ResponseBody:        common.RedactBase64ImagePayloads(responseBody),
 		Images:              string(imagesBody),
 		ReferenceImages:     string(referenceImagesBody),
 		ImageCount:          len(images),
