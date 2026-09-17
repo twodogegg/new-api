@@ -25,6 +25,7 @@ import (
 
 const (
 	ModelName                = constant.MiniMaxH3ModelName
+	GoldfishModelName        = constant.MiniMaxH3GoldfishModelName
 	defaultBaseURL           = "https://api.minimaxi.com"
 	legacyBaseURL            = "https://api.minimax.chat"
 	extraImagePrice          = 0.04
@@ -63,7 +64,7 @@ func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycom
 	if err != nil {
 		return service.TaskErrorWrapperLocal(err, "invalid_request", http.StatusBadRequest)
 	}
-	if info.UpstreamModelName != ModelName {
+	if !constant.IsMiniMaxH3FamilyModel(info.UpstreamModelName) {
 		return service.TaskErrorWrapperLocal(fmt.Errorf("MiniMax H3 does not support model %q", info.UpstreamModelName), "unsupported_model", http.StatusBadRequest)
 	}
 	if req.GenerateAudio != nil || req.Seed != nil || req.GuidanceScale != nil {
@@ -107,6 +108,11 @@ func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycom
 	upstreamRequest := buildVideoRequest(req, info.UpstreamModelName)
 	if code, err := validateVideoRequest(&upstreamRequest); err != nil {
 		return service.TaskErrorWrapperLocal(err, code, http.StatusBadRequest)
+	}
+	if info.UpstreamModelName == GoldfishModelName {
+		if code, err := validateGoldfishRequest(&upstreamRequest); err != nil {
+			return service.TaskErrorWrapperLocal(err, code, http.StatusBadRequest)
+		}
 	}
 
 	info.Action = constant.TaskActionGenerate
@@ -281,6 +287,37 @@ func validateVideoRequest(req *VideoRequest) (string, error) {
 	return "", nil
 }
 
+// validateGoldfishRequest enforces the ref2va-only contract for h3-goldfish:
+// reference media is required, first/last frames and text-only requests are rejected.
+func validateGoldfishRequest(req *VideoRequest) (string, error) {
+	hasFrame := false
+	hasReference := false
+	for _, item := range req.Content {
+		role := ""
+		if item.Role != nil {
+			role = *item.Role
+		}
+		switch item.Type {
+		case "image_url":
+			switch role {
+			case "first_frame", "last_frame":
+				hasFrame = true
+			case "reference_image":
+				hasReference = true
+			}
+		case "video_url", "audio_url":
+			hasReference = true
+		}
+	}
+	if hasFrame {
+		return "invalid_content", fmt.Errorf("h3-goldfish does not support first_frame or last_frame, use reference inputs")
+	}
+	if !hasReference {
+		return "invalid_content", fmt.Errorf("h3-goldfish requires at least one reference image, video, or audio input")
+	}
+	return "", nil
+}
+
 func (a *TaskAdaptor) BuildRequestURL(info *relaycommon.RelayInfo) (string, error) {
 	// 二采沿用首遍任务的 latent，必须调用同一任务的专用 endpoint。
 	// 由 relay info 注入 origin task id，普通生成仍走 /v2/video_generation。
@@ -442,7 +479,7 @@ func (a *TaskAdaptor) ParseTaskResult(respBody []byte) (*relaycommon.TaskInfo, e
 }
 
 func (a *TaskAdaptor) GetModelList() []string {
-	return []string{ModelName}
+	return []string{ModelName, GoldfishModelName}
 }
 
 func (a *TaskAdaptor) GetChannelName() string {

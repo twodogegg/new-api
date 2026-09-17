@@ -143,7 +143,7 @@ func GetTaskPlatform(c *gin.Context) constant.TaskPlatform {
 
 func GetTaskPlatformForModel(c *gin.Context, upstreamModel string) constant.TaskPlatform {
 	channelType := c.GetInt("channel_type")
-	if channelType == constant.ChannelTypeMiniMax && upstreamModel == hailuov2.ModelName {
+	if channelType == constant.ChannelTypeMiniMax && constant.IsMiniMaxH3FamilyModel(upstreamModel) {
 		return constant.TaskPlatformMiniMaxV2
 	}
 	if channelType > 0 {

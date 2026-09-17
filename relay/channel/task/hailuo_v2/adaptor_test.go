@@ -504,3 +504,60 @@ func TestTaskAdaptorRejectsInvalidH3LocalExtensions(t *testing.T) {
 		})
 	}
 }
+
+func TestTaskAdaptorGetModelListIncludesGoldfish(t *testing.T) {
+	models := (&TaskAdaptor{}).GetModelList()
+
+	require.Contains(t, models, ModelName)
+	require.Contains(t, models, GoldfishModelName)
+}
+
+func TestTaskAdaptorAcceptsGoldfishRef2VA(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	body := `{
+		"model":"h3-goldfish",
+		"content":[
+			{"type":"text","text":"多参考生成"},
+			{"type":"image_url","image_url":{"url":"https://example.com/ref.png"},"role":"reference_image"}
+		],
+		"resolution":"480P",
+		"duration":5,
+		"ratio":"16:9"
+	}`
+	c, info := newVideoContext(body)
+	defer common.CleanupBodyStorage(c)
+	info.UpstreamModelName = GoldfishModelName
+	info.OriginModelName = GoldfishModelName
+
+	require.Nil(t, (&TaskAdaptor{}).ValidateRequestAndSetAction(c, info))
+}
+
+func TestTaskAdaptorRejectsGoldfishWithoutReference(t *testing.T) {
+	tests := []struct {
+		name string
+		body string
+	}{
+		{
+			name: "text only is not ref2va",
+			body: `{"model":"h3-goldfish","content":[{"type":"text","text":"prompt"}],"resolution":"480P","duration":5,"ratio":"16:9"}`,
+		},
+		{
+			name: "first frame is not ref2va",
+			body: `{"model":"h3-goldfish","content":[{"type":"text","text":"prompt"},{"type":"image_url","image_url":{"url":"https://example.com/first.png"},"role":"first_frame"}],"resolution":"480P","duration":5,"ratio":"adaptive"}`,
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			c, info := newVideoContext(test.body)
+			defer common.CleanupBodyStorage(c)
+			info.UpstreamModelName = GoldfishModelName
+			info.OriginModelName = GoldfishModelName
+
+			taskErr := (&TaskAdaptor{}).ValidateRequestAndSetAction(c, info)
+
+			require.NotNil(t, taskErr)
+			require.Equal(t, "invalid_content", taskErr.Code)
+		})
+	}
+}

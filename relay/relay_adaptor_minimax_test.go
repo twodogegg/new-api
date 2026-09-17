@@ -21,5 +21,6 @@ func TestGetTaskPlatformForModelSeparatesMiniMaxVideoVersions(t *testing.T) {
 	c.Set("channel_type", constant.ChannelTypeMiniMax)
 
 	require.Equal(t, string(constant.TaskPlatformMiniMaxV2), string(GetTaskPlatformForModel(c, hailuov2.ModelName)))
+	require.Equal(t, string(constant.TaskPlatformMiniMaxV2), string(GetTaskPlatformForModel(c, hailuov2.GoldfishModelName)))
 	require.Equal(t, "35", string(GetTaskPlatformForModel(c, "MiniMax-Hailuo-2.3")))
 }

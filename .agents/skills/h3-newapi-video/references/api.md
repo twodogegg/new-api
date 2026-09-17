@@ -1,0 +1,88 @@
+# MiniMax H3 网关 API 参考
+
+所有请求使用 `Authorization: Bearer $NEWAPI_VIDEO_KEY`（网关 `sk-` 令牌）。`NEWAPI_BASE_URL` 是网关根地址，路径如下。与直连本地部署的差异以本文件为准。
+
+## 端点
+
+| 操作 | 方法与路径 |
+| --- | --- |
+| 上传素材 | `POST /v1/files`（multipart 字段 `file`，`purpose=vision`） |
+| 查询素材 url | `GET /v1/files/{file_id}`，取响应 `url` |
+| 创建任务 | `POST /v1/videos`，仅 `application/json` |
+| 查询任务 | `GET /v1/videos/{id}`，`{id}` 为网关公开任务 ID |
+| 取消/删除 | `DELETE /v1/videos/{id}`，仅 H3 支持 |
+| 下载 MP4 | `GET /v1/videos/{id}/content`，成功后才能下载 |
+| 二次采样 | `POST /v1/videos/{id}/second-sampling`，创建新的公开任务 ID |
+
+## 创建任务
+
+模型为 `MiniMax-H3` 或 `h3-goldfish`。`h3-goldfish` 仅支持 ref2va 多参考生视频，必须携带参考素材，不能用于文生视频或首尾帧；`turbo` / `lora_preset` 不会改变该工作流。请求至少包含一个非空 text 项：
+
+```json
+{
+  "model": "MiniMax-H3",
+  "content": [{"type": "text", "text": "描述视频内容"}],
+  "resolution": "480P",
+  "duration": 6,
+  "ratio": "16:9",
+  "num_inference_steps": 20,
+  "turbo": false,
+  "lora_preset": "none",
+  "watermark": false
+}
+```
+
+- `model`、`content`、`duration`、`ratio` 必填；`resolution` 省略时网关按 `384P` 计费，脚本默认显式传 `480P`。
+- `resolution`：仅 `384P` / `480P` / `768P`，不要传 `1080P` / `2K`。
+- `duration`：整数 4–15 秒。
+- `ratio`：`adaptive`、`21:9`、`16:9`、`4:3`、`1:1`、`3:4`、`9:16`；文生必须非 `adaptive`，首帧/尾帧必须 `adaptive`。
+- `num_inference_steps`：1–100；`turbo=true` 时必须为 `4`（脚本省略步数时自动填 `4`）。
+- `lora_preset`：`none` / `momo_face` / `aftermidnight` / `hearmeman_hmcumshot`；`lora_strength` 0–2，`momo_face` 默认约 0.8。
+- 兼容原生 `sampling` 对象：`num_inference_steps`、`turbo`、`momo_face`、`momo_face_strength` 分别等价于顶层字段；两侧同名值冲突返回 `400 invalid_sampling`。
+- 禁止字段：`generate_audio`、`seed`、`guidance_scale`、`callback_url`、`negative_prompt`、`cfg_scale`、`aigc_watermark=true`、`watermark=true`，显式传入返回 `400`。
+- 媒体项地址只接受公网 `http(s)` URL、Data URI，或经 `/v1/files` 上传后查询到的 `url`；不接受 `mm_file://`、`asset://`、`file_*` ID。
+- 首帧/尾帧用 `image_url` + `first_frame` / `last_frame`；多模态参考用 `reference_image` / `reference_video` / `reference_audio`。
+- 首尾帧与多模态参考不能混用；参考图/视频/音频上限 9/3/3，音频不能单独作为参考；文本单项最多 7000 字符。
+- `h3-goldfish` 必须带至少一个 `reference_image` / `reference_video` / `reference_audio`，且不能带 `first_frame` / `last_frame`。
+
+## 素材上传流程
+
+1. `upload <本地文件>` 上传到 `/v1/files`，保存返回 `id`（`file_*`）。
+2. `file-url <file_id>` 查询，取 `url`。
+3. 把 `url` 放入 `create --media ROLE=URL`；提示词可用 `@image1` / `@video1` / `@audio1` 引用。
+
+## 二次采样
+
+`{id}` 是首遍成功的网关公开任务 ID。请求体只接受四个字段，不需要 `model`：
+
+```json
+{
+  "target_resolution": "768P",
+  "dit_steps": 4,
+  "scale": 2.0,
+  "redraw": "保真"
+}
+```
+
+| 字段 | 规则 |
+| --- | --- |
+| `target_resolution` | 仅 `480P` / `768P`，默认 `768P`；网关不支持 `1080P` / `2K` |
+| `dit_steps` | 整数 1–8，默认 `4` |
+| `scale` | 数值 1–4，默认 `2` |
+| `redraw` | 默认 `保真` |
+
+## 状态与排错
+
+任务状态统一为 `queued`、`processing`、`succeeded`、`failed`；成功后读 `content.video_url`（网关下载地址），或直接调下载端点。取消成功返回 `action: cancel/delete` + `status`；非 H3 任务取消返回 `501`。常见 `400`：`missing_model`、`missing_content`、`missing_duration`、`missing_ratio`、`invalid_duration`、`invalid_content`、`unsupported_parameter`、`invalid_sampling`、`invalid_turbo`。
+
+## 与本地直连部署的对照
+
+| 项目 | 本地直连（h3-local-video） | 网关（本 Skill） |
+| --- | --- | --- |
+| 基址/鉴权 | `H3_API_BASE_URL` + `H3_API_KEY` | `NEWAPI_BASE_URL` + `NEWAPI_VIDEO_KEY`（`sk-`） |
+| 创建路径 | `POST /v2/video_generation` | `POST /v1/videos` |
+| 查询路径 | `GET /v2/query/video_generation/{task_id}` | `GET /v1/videos/{id}` |
+| 素材引用 | `mm_file://{file_id}` 可用 | 必须用上传后查询的 `url`，拒收 `mm_file://` |
+| 首遍分辨率 | `384P`–`2K` | 仅 `384P` / `480P` / `768P` |
+| 二采目标 | `480P`–`2K` | 仅 `480P` / `768P`，默认 `768P`/`4`/`2`/`保真` |
+| 任务 ID | 上游任务 ID | 网关公开任务 ID，二采返回新 ID |

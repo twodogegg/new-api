@@ -194,6 +194,27 @@ func TestValidateVolcengineVideoRequestAcceptsH3Sampling(t *testing.T) {
 	assert.True(t, *storedReq.Sampling.MomoFace)
 }
 
+func TestValidateVolcengineVideoRequestAcceptsGoldfishLoraFields(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	request := httptest.NewRequest(http.MethodPost, "/v1/videos", strings.NewReader(`{
+		"model":"h3-goldfish",
+		"content":[{"type":"text","text":"a realistic portrait"}],
+		"duration":5,
+		"ratio":"16:9",
+		"lora_preset":"momo_face",
+		"lora_strength":0.8
+	}`))
+	request.Header.Set("Content-Type", "application/json")
+	context, _ := gin.CreateTestContext(httptest.NewRecorder())
+	context.Request = request
+	defer rootcommon.CleanupBodyStorage(context)
+
+	info := &RelayInfo{TaskRelayInfo: &TaskRelayInfo{}, ChannelMeta: &ChannelMeta{UpstreamModelName: constant.MiniMaxH3GoldfishModelName}}
+	taskErr := ValidateVolcengineVideoRequest(context, info)
+
+	require.Nil(t, taskErr)
+}
+
 func TestValidateVolcengineVideoRequestRejectsUnsupportedH3SamplingField(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	request := httptest.NewRequest(http.MethodPost, "/v1/videos", strings.NewReader(`{

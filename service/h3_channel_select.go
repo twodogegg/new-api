@@ -40,7 +40,7 @@ type miniMaxH3Selection struct {
 var miniMaxH3RoundRobin atomic.Uint64
 
 func getSatisfiedChannel(param *RetryParam, group string, retry int) (*model.Channel, error) {
-	isH3Video := param.ModelName == constant.MiniMaxH3ModelName && param.RequestPath == "/v1/videos"
+	isH3Video := constant.IsMiniMaxH3FamilyModel(param.ModelName) && param.RequestPath == "/v1/videos"
 	if isH3Video {
 		if value, exists := common.GetContextKey(param.Ctx, constant.ContextKeyMiniMaxH3Selection); exists {
 			if selection, ok := value.(miniMaxH3Selection); ok && selection.group == group && selection.retry == retry {
