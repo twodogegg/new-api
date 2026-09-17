@@ -43,4 +43,4 @@ go.work
 go.work.sum
 
 .playwright/
-.playwright-cli/
+.playwright-cli/__pycache__/
