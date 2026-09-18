@@ -200,7 +200,7 @@ def make_parser():
         if name == "download":
             item.add_argument("--output", required=True)
         if name == "second-sample":
-            item.add_argument("--target-resolution", choices=["480P", "768P"], default="768P")
+            item.add_argument("--target-resolution", choices=["480P", "768P", "1080P", "2K"], default="768P")
             item.add_argument("--dit-steps", type=int, choices=range(1, 9), default=4)
             item.add_argument("--scale", type=float, choices=[v / 10 for v in range(10, 41)], default=2.0)
             item.add_argument("--redraw", default="保真")

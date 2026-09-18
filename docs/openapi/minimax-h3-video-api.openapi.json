@@ -163,7 +163,7 @@
         "type": "object",
         "description": "四个参数均可省略并使用默认值。model 由原任务确定，不需要提交，也不会转发给 H3 上游。",
         "properties": {
-          "target_resolution": {"type": "string", "enum": ["480P", "768P"], "default": "768P", "description": "二采目标分辨率"},
+          "target_resolution": {"type": "string", "enum": ["480P", "768P", "1080P", "2K"], "default": "768P", "description": "二采目标分辨率"},
           "dit_steps": {"type": "integer", "minimum": 1, "maximum": 8, "default": 4, "description": "二采 DIT 步数"},
           "scale": {"type": "number", "minimum": 1, "maximum": 4, "default": 2, "description": "二采缩放参数"},
           "redraw": {"type": "string", "default": "保真", "description": "二采重绘策略"}

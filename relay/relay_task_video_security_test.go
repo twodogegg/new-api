@@ -16,6 +16,17 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestIsH3SecondSamplingResolution(t *testing.T) {
+	for _, resolution := range []string{"480P", "768P", "1080P", "2K"} {
+		if !isH3SecondSamplingResolution(resolution) {
+			t.Errorf("%s should be supported", resolution)
+		}
+	}
+	if isH3SecondSamplingResolution("4K") {
+		t.Error("4K should not be supported")
+	}
+}
+
 func TestRelayTaskSubmitRejectsNonUnifiedChannelOnV1Videos(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	context, _ := gin.CreateTestContext(httptest.NewRecorder())

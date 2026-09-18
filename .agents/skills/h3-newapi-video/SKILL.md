@@ -27,7 +27,7 @@ export NEWAPI_VIDEO_KEY='实际网关令牌'
 python3 scripts/h3_newapi_video.py create --prompt '雨夜城市，电影感，缓慢推进' --ratio 16:9 --resolution 480P --duration 6
 ```
 
-模型可选 `MiniMax-H3`（默认）、`h3-goldfish`（金鱼模型）和 `h3-singularity`（奇异模型）。`create` 默认显式传 `--resolution 480P`；网关仅支持 `384P` / `480P` / `768P`，省略时网关按 `384P` 计费，不要传 `1080P` / `2K`。`h3-goldfish` 固定 8 步，脚本会自动补 `--steps 8` 并拒绝其他步数。需要本地素材时，先 `upload` 再 `file-url` 取 `url`，然后用该 `url` 调用 `create`；不要传 `mm_file://`、`asset://` 或 `file_*` ID。首尾帧、参考素材、轮询、取消、下载和二次采样的具体参数见 [references/api.md](references/api.md)。二采 `second-sample` 默认 `--target-resolution 768P`，只能升到 `768P`，不能传 `1080P` / `2K`。
+模型可选 `MiniMax-H3`（默认）、`h3-goldfish`（金鱼模型）和 `h3-singularity`（奇异模型）。`create` 默认显式传 `--resolution 480P`；网关首遍仅支持 `384P` / `480P` / `768P`，省略时网关按 `384P` 计费。`h3-goldfish` 固定 8 步，脚本会自动补 `--steps 8` 并拒绝其他步数。需要本地素材时，先 `upload` 再 `file-url` 取 `url`，然后用该 `url` 调用 `create`；不要传 `mm_file://`、`asset://` 或 `file_*` ID。首尾帧、参考素材、轮询、取消、下载和二次采样的具体参数见 [references/api.md](references/api.md)。二采 `second-sample` 默认 `--target-resolution 768P`，支持升到 `1080P` 或 `2K`。
 
 ## 约束
 

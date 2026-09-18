@@ -59,7 +59,7 @@ func TestTaskAdaptorBuildsSecondSamplingRequest(t *testing.T) {
 func TestTaskAdaptorOmitsModelFromSecondSamplingUpstreamRequest(t *testing.T) {
 	c, _ := gin.CreateTestContext(httptest.NewRecorder())
 	c.Set("second_sampling_request", map[string]any{
-		"target_resolution": "768P",
+		"target_resolution": "2K",
 		"dit_steps":         4,
 		"scale":             2.0,
 		"redraw":            "保真",
@@ -74,7 +74,7 @@ func TestTaskAdaptorOmitsModelFromSecondSamplingUpstreamRequest(t *testing.T) {
 	require.NoError(t, err)
 	data, err := io.ReadAll(body)
 	require.NoError(t, err)
-	require.JSONEq(t, `{"target_resolution":"768P","dit_steps":4,"scale":2,"redraw":"保真"}`, string(data))
+	require.JSONEq(t, `{"target_resolution":"2K","dit_steps":4,"scale":2,"redraw":"保真"}`, string(data))
 }
 
 func TestTaskAdaptorFetchesAndParsesSucceededTask(t *testing.T) {

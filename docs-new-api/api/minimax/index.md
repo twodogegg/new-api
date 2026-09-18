@@ -145,7 +145,7 @@ POST /v1/videos/{id}/second-sampling
 
 | 字段 | 必填 | 规则 |
 |---|---:|---|
-| `target_resolution` | 否 | `480P` 或 `768P`，默认 `768P` |
+| `target_resolution` | 否 | `480P`、`768P`、`1080P` 或 `2K`，默认 `768P` |
 | `dit_steps` | 否 | 整数 `1`–`8`，默认 `4` |
 | `scale` | 否 | 数值 `1`–`4`，默认 `2` |
 | `redraw` | 否 | 重绘策略字符串，默认 `保真` |

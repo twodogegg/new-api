@@ -135,8 +135,8 @@ func ResolveOriginTask(c *gin.Context, info *relaycommon.RelayInfo) *dto.TaskErr
 		if req.Redraw == "" {
 			req.Redraw = "保真"
 		}
-		if req.TargetResolution != "480P" && req.TargetResolution != "768P" {
-			return service.TaskErrorWrapperLocal(errors.New("target_resolution must be 480P or 768P"), "invalid_target_resolution", http.StatusBadRequest)
+		if !isH3SecondSamplingResolution(req.TargetResolution) {
+			return service.TaskErrorWrapperLocal(errors.New("target_resolution must be 480P, 768P, 1080P, or 2K"), "invalid_target_resolution", http.StatusBadRequest)
 		}
 		if req.DITSteps < 1 || req.DITSteps > 8 || req.Scale < 1 || req.Scale > 4 {
 			return service.TaskErrorWrapperLocal(errors.New("dit_steps must be 1~8 and scale must be 1~4"), "invalid_second_sampling_parameters", http.StatusBadRequest)
@@ -250,6 +250,10 @@ func ResolveOriginTask(c *gin.Context, info *relaycommon.RelayInfo) *dto.TaskErr
 	}
 
 	return nil
+}
+
+func isH3SecondSamplingResolution(resolution string) bool {
+	return resolution == "480P" || resolution == "768P" || resolution == "1080P" || resolution == "2K"
 }
 
 // RelayTaskSubmit 完成 task 提交的全部流程（每次尝试调用一次）：
