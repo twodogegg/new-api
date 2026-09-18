@@ -14,6 +14,15 @@ const MiniMaxH3ModelName = "MiniMax-H3"
 // that shares the same public request format as MiniMax-H3.
 const MiniMaxH3GoldfishModelName = "h3-goldfish"
 
+// MiniMaxH3SingularityModelName is an alias for the Singularity H3 deployment.
+const MiniMaxH3SingularityModelName = "h3-singularity"
+
+func IsMiniMaxH3Model(modelName string) bool {
+	return modelName == MiniMaxH3ModelName ||
+		modelName == MiniMaxH3GoldfishModelName ||
+		modelName == MiniMaxH3SingularityModelName
+}
+
 const (
 	SunoActionMusic  = "MUSIC"
 	SunoActionLyrics = "LYRICS"

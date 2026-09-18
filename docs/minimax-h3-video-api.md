@@ -39,13 +39,15 @@ New API 在 H3 渠道内会转换为本地服务的原生接口：
 
 ## 配置渠道
 
-在后台新建渠道时选择 `MiniMax` 类型，模型填写 `MiniMax-H3`，Base URL 填写 H3 服务实际监听的地址（例如 `http://<H3_HOST>:8000`），并填写该服务要求的 API Key。模型映射可选；使用映射时，映射后的上游模型必须为 `MiniMax-H3`。
+在后台新建渠道时选择 `MiniMax` 类型，模型填写 `MiniMax-H3`、`h3-goldfish` 或 `h3-singularity`，Base URL 填写 H3 服务实际监听的地址（例如 `http://<H3_HOST>:8000`），并填写该服务要求的 API Key。模型映射可选；使用映射时，映射后的上游模型也必须是这三个 H3 模型名之一。
 
 上游 OpenAPI 导出地址不是服务地址。New API 与 H3 服务不在同一台机器时，Base URL 不能使用 `127.0.0.1`，必须填写 New API 服务器可访问的地址。
 
 ## 创建任务
 
-请求中的 `model` 使用已配置的公开模型名；该模型解析到上游后必须为 `MiniMax-H3`。
+请求中的 `model` 使用已配置的公开模型名；该模型解析到上游后必须为 `MiniMax-H3`、`h3-goldfish` 或 `h3-singularity`。
+
+模型能力：`MiniMax-H3`（默认）使用官方量化原版底模、FirstBlockCache 加速和 Sage Attention；`h3-goldfish`（金鱼模型）使用融合文生视频与参数生视频的混合底模、Sage Attention、MysticXXX/去油腻感 LoRA 和固定 8 步加速；`h3-singularity`（奇异模型）使用 `WarmBloodAban/Minimax-h3_Singularity` 微调融合底模，支持 Ref2VA / I2V / T2V / V2V，并使用强度 `0.7` 的 Motion Repair LoRA 改善动作连贯性、远景脸、动态、运镜和清晰度。
 
 ```json
 {
@@ -76,7 +78,7 @@ New API 在 H3 渠道内会转换为本地服务的原生接口：
 
 | 字段 | 必填 | MiniMax H3 规则 |
 |---|---:|---|
-| `model` | 是 | 公开模型名解析后必须为 `MiniMax-H3` |
+| `model` | 是 | 公开模型名解析后必须为 `MiniMax-H3`、`h3-goldfish` 或 `h3-singularity` |
 | `content` | 是 | 至少一个非空 `text`，单个文本最多 7,000 个字符 |
 | `duration` | 是 | 整数，4–15 秒 |
 | `ratio` | 是 | 可为 `adaptive`、`21:9`、`16:9`、`4:3`、`1:1`、`3:4`、`9:16`；纯文生不能为 `adaptive`；首帧/尾帧模式必须为 `adaptive` |
@@ -116,7 +118,7 @@ New API 在 H3 渠道内会转换为本地服务的原生接口：
 
 ## H3 本地服务差异
 
-本渠道按 H3 本地 V2 规则执行：输出固定为 MP4、24 FPS、32 kHz 立体声音频；不支持 `callback_url` 或 `aigc_watermark: true`。Turbo 固定使用 4 步，并支持文生、首尾帧和参考生视频。H3 原生的最近 7 天任务列表接口不通过 New API 公开；请使用 New API 的公开任务 ID 查询自己的任务。
+本渠道按 H3 本地 V2 规则执行：输出固定为 MP4、24 FPS、32 kHz 立体声音频；不支持 `callback_url` 或 `aigc_watermark: true`。Turbo 固定使用 4 步，并支持文生、首尾帧和参考生视频。可使用创建任务时的同一个 API key 调用 `GET /api/task/token` 分页查询该 key 创建的任务。
 
 ## 二次采样
 

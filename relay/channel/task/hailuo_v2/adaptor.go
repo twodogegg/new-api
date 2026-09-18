@@ -26,6 +26,7 @@ import (
 const (
 	ModelName                = constant.MiniMaxH3ModelName
 	GoldfishModelName        = constant.MiniMaxH3GoldfishModelName
+	SingularityModelName     = constant.MiniMaxH3SingularityModelName
 	defaultBaseURL           = "https://api.minimaxi.com"
 	legacyBaseURL            = "https://api.minimax.chat"
 	extraImagePrice          = 0.04
@@ -37,6 +38,7 @@ const (
 	minInferenceSteps        = 1
 	maxInferenceSteps        = 100
 	turboDefaultSteps        = 4
+	goldfishFixedSteps       = 8
 )
 
 type TaskAdaptor struct {
@@ -64,7 +66,7 @@ func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycom
 	if err != nil {
 		return service.TaskErrorWrapperLocal(err, "invalid_request", http.StatusBadRequest)
 	}
-	if info.UpstreamModelName != ModelName && info.UpstreamModelName != GoldfishModelName {
+	if !constant.IsMiniMaxH3Model(info.UpstreamModelName) {
 		return service.TaskErrorWrapperLocal(fmt.Errorf("MiniMax H3 does not support model %q", info.UpstreamModelName), "unsupported_model", http.StatusBadRequest)
 	}
 	if req.GenerateAudio != nil || req.Seed != nil || req.GuidanceScale != nil {
@@ -101,6 +103,16 @@ func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycom
 	}
 	if req.LoraPreset != "" && req.LoraPreset != "none" && req.LoraPreset != "momo_face" && req.LoraPreset != "aftermidnight" && req.LoraPreset != "hearmeman_hmcumshot" {
 		return service.TaskErrorWrapperLocal(fmt.Errorf("unsupported lora_preset %q", req.LoraPreset), "invalid_lora_preset", http.StatusBadRequest)
+	}
+	if info.UpstreamModelName == GoldfishModelName {
+		if req.Turbo != nil && *req.Turbo {
+			return service.TaskErrorWrapperLocal(fmt.Errorf("h3-goldfish uses fixed 8 inference steps and does not support turbo"), "invalid_turbo", http.StatusBadRequest)
+		}
+		if req.NumInferenceSteps == nil {
+			req.NumInferenceSteps = common.GetPointer(goldfishFixedSteps)
+		} else if *req.NumInferenceSteps != goldfishFixedSteps {
+			return service.TaskErrorWrapperLocal(fmt.Errorf("h3-goldfish requires num_inference_steps to be %d", goldfishFixedSteps), "invalid_num_inference_steps", http.StatusBadRequest)
+		}
 	}
 	if req.Resolution == "" {
 		req.Resolution = defaultResolution
@@ -443,7 +455,7 @@ func (a *TaskAdaptor) ParseTaskResult(respBody []byte) (*relaycommon.TaskInfo, e
 }
 
 func (a *TaskAdaptor) GetModelList() []string {
-	return []string{ModelName, GoldfishModelName}
+	return []string{ModelName, GoldfishModelName, SingularityModelName}
 }
 
 func (a *TaskAdaptor) GetChannelName() string {

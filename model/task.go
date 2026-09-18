@@ -57,6 +57,7 @@ type Task struct {
 	UserId     int                   `json:"user_id" gorm:"index"`
 	Group      string                `json:"group" gorm:"type:varchar(50)"` // 修正计费用
 	ChannelId  int                   `json:"channel_id" gorm:"index"`
+	TokenId    int                   `json:"-" gorm:"index;default:0"` // indexed API-key scope; legacy rows fall back to PrivateData.TokenId
 	Quota      int                   `json:"quota"`
 	Action     string                `json:"action" gorm:"type:varchar(40);index"` // 任务类型, song, lyrics, description-mode
 	Status     TaskStatus            `json:"status" gorm:"type:varchar(20);index"` // 任务状态
@@ -324,6 +325,7 @@ func InitTask(platform constant.TaskPlatform, relayInfo *commonRelay.RelayInfo) 
 	t := &Task{
 		TaskID:      taskID,
 		UserId:      relayInfo.UserId,
+		TokenId:     relayInfo.TokenId,
 		Group:       relayInfo.UsingGroup,
 		SubmitTime:  time.Now().Unix(),
 		Status:      TaskStatusNotStart,
@@ -334,6 +336,82 @@ func InitTask(platform constant.TaskPlatform, relayInfo *commonRelay.RelayInfo) 
 		PrivateData: privateData,
 	}
 	return t
+}
+
+// getTokenTasks returns tasks owned by userId and issued with tokenId. New
+// rows are matched through the indexed token_id column; rows created before
+// that column existed are matched through PrivateData.TokenId after loading.
+// The user filter is always applied so a token can never cross user boundaries.
+func getTokenTasks(userId int, tokenId int, queryParams SyncTaskQueryParams) []*Task {
+	if userId <= 0 || tokenId <= 0 {
+		return nil
+	}
+
+	query := DB.Where("user_id = ?", userId).
+		Where("(token_id = ? OR token_id = 0)", tokenId)
+	if queryParams.TaskID != "" {
+		query = query.Where("task_id = ?", queryParams.TaskID)
+	}
+	if queryParams.Action != "" {
+		query = query.Where("action = ?", queryParams.Action)
+	}
+	if queryParams.Status != "" {
+		switch strings.ToLower(queryParams.Status) {
+		case "queued":
+			query = query.Where("status IN ?", []TaskStatus{TaskStatusQueued, TaskStatusSubmitted})
+		case "processing":
+			query = query.Where("status IN ?", []TaskStatus{TaskStatusNotStart, TaskStatusInProgress})
+		case "succeeded":
+			query = query.Where("status = ?", TaskStatusSuccess)
+		case "failed":
+			query = query.Where("status = ?", TaskStatusFailure)
+		default:
+			query = query.Where("status = ?", queryParams.Status)
+		}
+	}
+	if queryParams.Platform != "" {
+		query = query.Where("platform = ?", queryParams.Platform)
+	}
+	if queryParams.StartTimestamp != 0 {
+		query = query.Where("submit_time >= ?", queryParams.StartTimestamp)
+	}
+	if queryParams.EndTimestamp != 0 {
+		query = query.Where("submit_time <= ?", queryParams.EndTimestamp)
+	}
+
+	var candidates []*Task
+	if err := query.Omit("channel_id").Order("id desc").Find(&candidates).Error; err != nil {
+		return nil
+	}
+
+	tasks := make([]*Task, 0, len(candidates))
+	for _, task := range candidates {
+		if task.TokenId == tokenId || (task.TokenId == 0 && task.PrivateData.TokenId == tokenId) {
+			tasks = append(tasks, task)
+		}
+	}
+	return tasks
+}
+
+// TaskGetAllTokenTask returns a paginated task list for one API key.
+func TaskGetAllTokenTask(userId int, tokenId int, startIdx int, num int, queryParams SyncTaskQueryParams) []*Task {
+	tasks := getTokenTasks(userId, tokenId, queryParams)
+	if startIdx < 0 {
+		startIdx = 0
+	}
+	if num <= 0 || startIdx >= len(tasks) {
+		return []*Task{}
+	}
+	end := startIdx + num
+	if end > len(tasks) {
+		end = len(tasks)
+	}
+	return tasks[startIdx:end]
+}
+
+// TaskCountAllTokenTask returns the number of tasks issued with one API key.
+func TaskCountAllTokenTask(userId int, tokenId int, queryParams SyncTaskQueryParams) int64 {
+	return int64(len(getTokenTasks(userId, tokenId, queryParams)))
 }
 
 func TaskGetAllUserTask(userId int, startIdx int, num int, queryParams SyncTaskQueryParams) []*Task {

@@ -5,7 +5,6 @@ import argparse
 import json
 import mimetypes
 import os
-import sys
 import time
 import urllib.error
 import urllib.parse
@@ -20,18 +19,6 @@ def get_config(args):
     if not base or not key:
         raise SystemExit("请设置 NEWAPI_BASE_URL 和 NEWAPI_VIDEO_KEY，或传入 --base-url / --api-key")
     return base, {"Authorization": f"Bearer {key}"}
-
-
-def get_mgmt_config(args):
-    base = (args.base_url or os.getenv("NEWAPI_BASE_URL", "")).rstrip("/")
-    token = args.access_token or os.getenv("NEWAPI_ACCESS_TOKEN", "")
-    user_id = args.user_id or os.getenv("NEWAPI_USER_ID", "")
-    if not base or not token:
-        raise SystemExit("请设置 NEWAPI_BASE_URL 和 NEWAPI_ACCESS_TOKEN，或传入 --base-url / --access-token")
-    headers = {"Authorization": f"Bearer {token}"}
-    if user_id:
-        headers["New-Api-User"] = user_id
-    return base, headers
 
 
 def call(base, headers, method, path, body=None, timeout=90):
@@ -112,6 +99,13 @@ def create(args, base, headers):
     if has_frames and (args.ratio != "adaptive" or has_references):
         raise SystemExit("首尾帧必须使用 adaptive，且不能与参考素材混用")
     steps = args.steps
+    if args.model == "h3-goldfish":
+        if args.turbo:
+            raise SystemExit("h3-goldfish 固定使用 8 步，不能使用 --turbo")
+        if steps is None:
+            steps = 8
+        elif steps != 8:
+            raise SystemExit("h3-goldfish 只能使用 --steps 8")
     if args.turbo and steps is None:
         steps = 4
     if args.turbo and steps != 4:
@@ -171,8 +165,6 @@ def make_parser():
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--base-url")
     common.add_argument("--api-key")
-    common.add_argument("--access-token")
-    common.add_argument("--user-id")
     common.add_argument("--timeout", type=int, default=90)
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -182,7 +174,7 @@ def make_parser():
     file_url_parser.add_argument("task_id", help="file_* ID")
     create_parser = commands.add_parser("create", parents=[common])
     create_parser.add_argument("--prompt", required=True)
-    create_parser.add_argument("--model", choices=["MiniMax-H3", "h3-goldfish"], default="MiniMax-H3")
+    create_parser.add_argument("--model", choices=["MiniMax-H3", "h3-goldfish", "h3-singularity"], default="MiniMax-H3")
     create_parser.add_argument("--resolution", choices=["384P", "480P", "768P"], default="480P")
     create_parser.add_argument("--duration", type=int, choices=range(4, 16), default=6)
     create_parser.add_argument("--ratio", default="16:9")
@@ -191,21 +183,14 @@ def make_parser():
     create_parser.add_argument("--lora-preset", choices=["none", "momo_face", "aftermidnight", "hearmeman_hmcumshot"], default="none")
     create_parser.add_argument("--lora-strength", type=float)
     create_parser.add_argument("--media", action="append", default=[], metavar="ROLE=URL")
-    list_parser = commands.add_parser("list", parents=[common], help="查询当前用户的任务列表")
+    list_parser = commands.add_parser("list", parents=[common], help="查询当前 API key 的任务列表")
     list_parser.add_argument("--status", default=None, help="按状态筛选，如 queued/processing/succeeded/failed")
     list_parser.add_argument("--page", type=int, default=1)
     list_parser.add_argument("--size", type=int, default=20)
     list_parser.add_argument("--platform", default=None)
     list_parser.add_argument("--action", default=None)
-    list_all_parser = commands.add_parser("list-all", parents=[common], help="查询全部任务列表（需要管理员权限）")
-    list_all_parser.add_argument("--status", default=None)
-    list_all_parser.add_argument("--page", type=int, default=1)
-    list_all_parser.add_argument("--size", type=int, default=20)
-    list_all_parser.add_argument("--platform", default=None)
-    list_all_parser.add_argument("--action", default=None)
-    list_all_parser.add_argument("--channel-id", default=None)
-    for name in ("query", "cancel", "wait", "download", "second-sample", "file-url", "list", "list-all"):
-        if name in {"file-url", "list", "list-all"}:
+    for name in ("query", "cancel", "wait", "download", "second-sample", "file-url", "list"):
+        if name in {"file-url", "list"}:
             continue
         item = commands.add_parser(name, parents=[common])
         item.add_argument("task_id", help="网关公开任务 ID")
@@ -232,19 +217,16 @@ def run_task_list(args, base, headers):
         params.append(('platform', args.platform))
     if args.action:
         params.append(('action', args.action))
-    if hasattr(args, 'channel_id') and getattr(args, 'channel_id', None):
-        params.append(('channel_id', args.channel_id))
     params.append(('page', str(args.page)))
     params.append(('size', str(args.size)))
     qs = urllib.parse.urlencode(params)
-    path = '/api/task/self' if args.command == 'list' else '/api/task/'
-    print(json.dumps(call(base, headers, 'GET', f'{path}?{qs}', timeout=args.timeout), ensure_ascii=False, indent=2))
+    print(json.dumps(call(base, headers, 'GET', f'/api/task/token?{qs}', timeout=args.timeout), ensure_ascii=False, indent=2))
 
 if __name__ == "__main__":
     arguments = make_parser().parse_args()
-    if arguments.command in {"list", "list-all"}:
-        mgmt_base, mgmt_headers = get_mgmt_config(arguments)
-        run_task_list(arguments, mgmt_base, mgmt_headers)
+    if arguments.command == "list":
+        api_base, auth_headers = get_config(arguments)
+        run_task_list(arguments, api_base, auth_headers)
     else:
         api_base, auth_headers = get_config(arguments)
         if arguments.command == "upload":

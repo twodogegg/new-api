@@ -335,6 +335,45 @@ func TestTaskAdaptorDefaultsH3ResolutionAndTurboSteps(t *testing.T) {
 	require.True(t, *got.Turbo)
 }
 
+func TestTaskAdaptorDefaultsGoldfishToFixedEightSteps(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	c, info := newVideoContext(`{
+		"model":"h3-goldfish",
+		"content":[{"type":"text","text":"金鱼模型测试"}],
+		"duration":5,
+		"ratio":"16:9"
+	}`)
+	info.UpstreamModelName = GoldfishModelName
+	defer common.CleanupBodyStorage(c)
+
+	adaptor := &TaskAdaptor{}
+	adaptor.Init(info)
+	require.Nil(t, adaptor.ValidateRequestAndSetAction(c, info))
+
+	requestBody, err := adaptor.BuildRequestBody(c, info)
+	require.NoError(t, err)
+	var got VideoRequest
+	require.NoError(t, common.DecodeJson(requestBody, &got))
+	require.NotNil(t, got.NumInferenceSteps)
+	require.Equal(t, 8, *got.NumInferenceSteps)
+}
+
+func TestTaskAdaptorAcceptsSingularityModel(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	c, info := newVideoContext(`{
+		"model":"h3-singularity",
+		"content":[{"type":"text","text":"奇异模型测试"}],
+		"duration":5,
+		"ratio":"16:9"
+	}`)
+	info.UpstreamModelName = SingularityModelName
+	defer common.CleanupBodyStorage(c)
+
+	adaptor := &TaskAdaptor{}
+	adaptor.Init(info)
+	require.Nil(t, adaptor.ValidateRequestAndSetAction(c, info))
+}
+
 func TestTaskAdaptorMapsNativeH3Sampling(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	c, info := newVideoContext(`{
@@ -459,9 +498,10 @@ func TestTaskAdaptorAcceptsLongMiniMaxH3Prompt(t *testing.T) {
 
 func TestTaskAdaptorRejectsInvalidH3LocalExtensions(t *testing.T) {
 	tests := []struct {
-		name string
-		body string
-		code string
+		name          string
+		body          string
+		code          string
+		upstreamModel string
 	}{
 		{
 			name: "unsupported resolution",
@@ -488,11 +528,20 @@ func TestTaskAdaptorRejectsInvalidH3LocalExtensions(t *testing.T) {
 			body: `{"model":"MiniMax-H3","content":[{"type":"text","text":"prompt"}],"resolution":"384P","duration":5,"ratio":"16:9","num_inference_steps":101}`,
 			code: "invalid_num_inference_steps",
 		},
+		{
+			name:          "goldfish uses fixed steps",
+			body:          `{"model":"h3-goldfish","content":[{"type":"text","text":"prompt"}],"resolution":"384P","duration":5,"ratio":"16:9","num_inference_steps":9}`,
+			code:          "invalid_num_inference_steps",
+			upstreamModel: GoldfishModelName,
+		},
 	}
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			c, info := newVideoContext(test.body)
+			if test.upstreamModel != "" {
+				info.UpstreamModelName = test.upstreamModel
+			}
 			defer common.CleanupBodyStorage(c)
 			adaptor := &TaskAdaptor{}
 			adaptor.Init(info)
@@ -505,10 +554,10 @@ func TestTaskAdaptorRejectsInvalidH3LocalExtensions(t *testing.T) {
 	}
 }
 
-func TestTaskAdaptorGetModelListIncludesGoldfish(t *testing.T) {
+func TestTaskAdaptorGetModelListIncludesH3Models(t *testing.T) {
 	models := (&TaskAdaptor{}).GetModelList()
 
 	require.Contains(t, models, ModelName)
 	require.Contains(t, models, GoldfishModelName)
+	require.Contains(t, models, SingularityModelName)
 }
-

@@ -9,6 +9,7 @@ New API 使用统一的 `content` 多模态格式提供 Seedance 视频生成能
 | `POST` | `/v1/videos` | 创建视频生成任务 |
 | `GET` | `/v1/videos/{id}` | 查询任务状态与结果 |
 | `GET` | `/v1/videos/{id}/content` | 下载生成完成的视频 |
+| `GET` | `/api/task/token` | 查询当前 API key 创建的任务 |
 
 ## 快速开始
 
@@ -42,6 +43,17 @@ curl -X POST "https://your-api-domain.example/v1/videos" \
 ```
 
 保存 `id`，后续查询和下载都需要使用该值。
+
+## 查询 API key 的任务日志
+
+使用创建任务时的同一个 API key 调用任务列表接口。接口不需要登录态，只返回当前 key 创建的任务：
+
+```bash
+curl "https://your-api-domain.example/api/task/token?status=succeeded&p=1&page_size=20" \
+  -H "Authorization: Bearer YOUR_API_KEY"
+```
+
+支持 `status`、`platform`、`action`、`task_id`、`start_timestamp` 和 `end_timestamp` 筛选，并返回标准分页结构。
 
 ## 创建视频任务
 

@@ -13,10 +13,19 @@
 | 取消/删除 | `DELETE /v1/videos/{id}`，仅 H3 支持 |
 | 下载 MP4 | `GET /v1/videos/{id}/content`，成功后才能下载 |
 | 二次采样 | `POST /v1/videos/{id}/second-sampling`，创建新的公开任务 ID |
+| 当前 API key 的任务列表 | `GET /api/task/token` |
+
+任务列表请求同样使用 `Authorization: Bearer $NEWAPI_VIDEO_KEY`，返回由该 API key 创建的任务；支持 `status`、`platform`、`action`、`p`/`page_size`（或 `page`/`size`）查询参数。
+
+## 模型能力
+
+- `MiniMax-H3`（默认）：官方量化原版底模 + FirstBlockCache 加速 + Sage Attention。
+- `h3-goldfish`（金鱼模型）：固定 8 步部署；使用文生视频与参数生视频融合的混合底模、Sage Attention、MysticXXX LoRA（去油腻感 + NSFW）、8 步加速和去油腻感 LoRA。不能传其他步数或 `turbo=true`。
+- `h3-singularity`（奇异模型）：使用 `WarmBloodAban/Minimax-h3_Singularity` 微调融合底模，支持 Ref2VA / I2V / T2V / V2V，改善远景脸、动态、运镜和清晰度；使用 Motion Repair LoRA，强度 `0.7`，提升动作连贯性。
 
 ## 创建任务
 
-模型为 `MiniMax-H3` 或 `h3-goldfish`。两者公开请求参数一致；`h3-goldfish` 属于同一 H3 协议的不同部署/工作流。请求至少包含一个非空 text 项：
+模型为 `MiniMax-H3`、`h3-goldfish` 或 `h3-singularity`。三者使用同一套公开请求协议；请求至少包含一个非空 text 项：
 
 ```json
 {

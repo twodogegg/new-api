@@ -21,3 +21,38 @@ func TestGetByTaskIdReturnsNilOnlyWhenTaskDoesNotExist(t *testing.T) {
 	require.False(t, exists)
 	require.Nil(t, missing)
 }
+
+func TestTaskGetAllTokenTaskScopesByTokenAndSupportsLegacyRows(t *testing.T) {
+	const userID = 701
+	const tokenID = 1701
+
+	tasks := []*Task{
+		{TaskID: "token-task-new", UserId: userID, TokenId: tokenID, Status: TaskStatusSuccess},
+		{TaskID: "token-task-legacy", UserId: userID, PrivateData: TaskPrivateData{TokenId: tokenID}, Status: TaskStatusFailure},
+		{TaskID: "other-token-task", UserId: userID, TokenId: tokenID + 1, Status: TaskStatusSuccess},
+		{TaskID: "other-user-task", UserId: userID + 1, TokenId: tokenID, Status: TaskStatusSuccess},
+		{TaskID: "other-user-legacy-task", UserId: userID + 1, PrivateData: TaskPrivateData{TokenId: tokenID}, Status: TaskStatusSuccess},
+	}
+	for _, task := range tasks {
+		require.NoError(t, DB.Create(task).Error)
+	}
+
+	query := SyncTaskQueryParams{}
+	items := TaskGetAllTokenTask(userID, tokenID, 0, 20, query)
+	require.Len(t, items, 2)
+	require.Equal(t, int64(2), TaskCountAllTokenTask(userID, tokenID, query))
+	ids := map[string]bool{}
+	for _, item := range items {
+		ids[item.TaskID] = true
+	}
+	require.True(t, ids["token-task-new"])
+	require.True(t, ids["token-task-legacy"])
+
+	page := TaskGetAllTokenTask(userID, tokenID, 1, 1, query)
+	require.Len(t, page, 1)
+	require.NotEqual(t, "other-token-task", page[0].TaskID)
+
+	succeeded := query
+	succeeded.Status = "succeeded"
+	require.Len(t, TaskGetAllTokenTask(userID, tokenID, 0, 20, succeeded), 1)
+}

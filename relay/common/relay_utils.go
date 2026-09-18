@@ -334,7 +334,7 @@ func ValidateVolcengineVideoRequest(c *gin.Context, info *RelayInfo) *dto.TaskEr
 		if !allowedFields[field] {
 			return createTaskError(fmt.Errorf("field %q is not supported by the unified video format", field), "unsupported_parameter", http.StatusBadRequest, true)
 		}
-		if (field == "num_inference_steps" || field == "turbo" || field == "lora_preset" || field == "lora_strength" || field == "sampling") && info.UpstreamModelName != constant.MiniMaxH3ModelName && info.UpstreamModelName != constant.MiniMaxH3GoldfishModelName {
+		if (field == "num_inference_steps" || field == "turbo" || field == "lora_preset" || field == "lora_strength" || field == "sampling") && !constant.IsMiniMaxH3Model(info.UpstreamModelName) {
 			return createTaskError(fmt.Errorf("field %q is only supported by MiniMax-H3", field), "unsupported_parameter", http.StatusBadRequest, true)
 		}
 	}
@@ -373,7 +373,7 @@ func ValidateVolcengineVideoRequest(c *gin.Context, info *RelayInfo) *dto.TaskEr
 	if strings.TrimSpace(req.Ratio) == "" {
 		return createTaskError(fmt.Errorf("ratio field is required"), "missing_ratio", http.StatusBadRequest, true)
 	}
-	if strings.TrimSpace(req.Resolution) == "" && info.UpstreamModelName != constant.MiniMaxH3ModelName && info.UpstreamModelName != constant.MiniMaxH3GoldfishModelName {
+	if strings.TrimSpace(req.Resolution) == "" && !constant.IsMiniMaxH3Model(info.UpstreamModelName) {
 		return createTaskError(fmt.Errorf("resolution field is required"), "missing_resolution", http.StatusBadRequest, true)
 	}
 	if taskErr := validateTaskDurationBounds(req); taskErr != nil {
