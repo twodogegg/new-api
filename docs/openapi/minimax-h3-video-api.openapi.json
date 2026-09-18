@@ -135,12 +135,12 @@
         "additionalProperties": false,
         "required": ["model", "content", "duration", "ratio"],
         "properties": {
-          "model": {"type": "string", "enum": ["MiniMax-H3", "h3-goldfish", "h3-singularity"], "description": "公开模型名；h3-goldfish 固定使用 8 步"},
+          "model": {"type": "string", "enum": ["MiniMax-H3", "h3-goldfish", "h3-singularity"], "description": "公开模型名；h3-goldfish 始终使用 8 步，忽略客户端传入的 num_inference_steps"},
           "content": {"type": "array", "minItems": 1, "description": "必须包含一个非空 text 项，单项最多 7,000 字符。首尾帧与参考素材互斥；参考音频必须同时有参考图片或参考视频。首尾帧模式的 ratio 必须为 adaptive。最多 9 张参考图、3 段参考视频和 3 段参考音频；每段视频或音频为 2–15 秒，同类型总时长不超过 15 秒。", "items": {"$ref": "#/components/schemas/DarlMiniMaxH3ContentPart"}},
           "duration": {"type": "integer", "minimum": 4, "maximum": 15, "description": "视频时长，单位为秒"},
           "ratio": {"type": "string", "enum": ["adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"], "description": "纯文生必须为非 adaptive 比例；首帧或尾帧模式必须为 adaptive"},
           "resolution": {"type": "string", "enum": ["384P", "480P", "768P"], "default": "384P", "description": "省略时 New API 按 H3 本地服务默认值 384P 提交"},
-          "num_inference_steps": {"type": "integer", "minimum": 1, "maximum": 100, "description": "H3 本地扩展字段。turbo=true 时必须为 4；turbo=true 而未传本字段时 New API 会自动传 4"},
+          "num_inference_steps": {"type": "integer", "minimum": 1, "maximum": 50, "description": "H3 本地扩展字段。turbo=true 时必须为 4；turbo=true 而未传本字段时 New API 会自动传 4；h3-goldfish 始终强制为 8"},
           "turbo": {"type": "boolean", "description": "H3 本地实验字段。文生、首尾帧和参考生视频均可使用；设为 true 时 num_inference_steps 必须为 4"},
           "lora_preset": {"type": "string", "enum": ["none", "momo_face", "aftermidnight", "hearmeman_hmcumshot"], "default": "none", "description": "H3 LoRA 预设；momo_face 使用 momo_h3_face.safetensors"},
           "lora_strength": {"type": "number", "minimum": 0, "maximum": 2, "description": "H3 LoRA 强度；省略时使用预设默认值，momo_face 默认 0.8"},
@@ -153,7 +153,7 @@
         "additionalProperties": false,
         "description": "兼容 H3 原生客户端的采样参数。字段分别映射到顶层 num_inference_steps、turbo、lora_preset=momo_face 和 lora_strength；同一参数在顶层与 sampling 中同时提供且值冲突时返回 400 invalid_sampling。",
         "properties": {
-          "num_inference_steps": {"type": "integer", "minimum": 1, "maximum": 100, "description": "等价于顶层 num_inference_steps；turbo=true 时必须为 4"},
+          "num_inference_steps": {"type": "integer", "minimum": 1, "maximum": 50, "description": "等价于顶层 num_inference_steps；turbo=true 时必须为 4；h3-goldfish 始终强制为 8"},
           "turbo": {"type": "boolean", "description": "等价于顶层 turbo"},
           "momo_face": {"type": "boolean", "description": "为 true 时等价于顶层 lora_preset=momo_face"},
           "momo_face_strength": {"type": "number", "minimum": 0, "maximum": 2, "description": "等价于顶层 lora_strength"}

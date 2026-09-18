@@ -102,10 +102,7 @@ def create(args, base, headers):
     if args.model == "h3-goldfish":
         if args.turbo:
             raise SystemExit("h3-goldfish 固定使用 8 步，不能使用 --turbo")
-        if steps is None:
-            steps = 8
-        elif steps != 8:
-            raise SystemExit("h3-goldfish 只能使用 --steps 8")
+        steps = 8
     if args.turbo and steps is None:
         steps = 4
     if args.turbo and steps != 4:
@@ -178,7 +175,7 @@ def make_parser():
     create_parser.add_argument("--resolution", choices=["384P", "480P", "768P"], default="480P")
     create_parser.add_argument("--duration", type=int, choices=range(4, 16), default=6)
     create_parser.add_argument("--ratio", default="16:9")
-    create_parser.add_argument("--steps", type=int, choices=range(1, 101), default=None)
+    create_parser.add_argument("--steps", type=int, default=None)
     create_parser.add_argument("--turbo", action="store_true")
     create_parser.add_argument("--lora-preset", choices=["none", "momo_face", "aftermidnight", "hearmeman_hmcumshot"], default="none")
     create_parser.add_argument("--lora-strength", type=float)

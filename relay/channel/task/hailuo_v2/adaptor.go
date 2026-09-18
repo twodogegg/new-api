@@ -36,7 +36,7 @@ const (
 	maxReferenceInputSeconds = 15
 	defaultResolution        = "384P"
 	minInferenceSteps        = 1
-	maxInferenceSteps        = 100
+	maxInferenceSteps        = 50
 	turboDefaultSteps        = 4
 	goldfishFixedSteps       = 8
 )
@@ -71,6 +71,12 @@ func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycom
 	}
 	if req.GenerateAudio != nil || req.Seed != nil || req.GuidanceScale != nil {
 		return service.TaskErrorWrapperLocal(fmt.Errorf("MiniMax H3 does not support generate_audio, seed, or guidance_scale"), "unsupported_parameter", http.StatusBadRequest)
+	}
+	if info.UpstreamModelName == GoldfishModelName {
+		req.NumInferenceSteps = nil
+		if req.Sampling != nil {
+			req.Sampling.NumInferenceSteps = nil
+		}
 	}
 	if req.Sampling != nil {
 		if req.Sampling.NumInferenceSteps != nil {
@@ -108,11 +114,7 @@ func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycom
 		if req.Turbo != nil && *req.Turbo {
 			return service.TaskErrorWrapperLocal(fmt.Errorf("h3-goldfish uses fixed 8 inference steps and does not support turbo"), "invalid_turbo", http.StatusBadRequest)
 		}
-		if req.NumInferenceSteps == nil {
-			req.NumInferenceSteps = common.GetPointer(goldfishFixedSteps)
-		} else if *req.NumInferenceSteps != goldfishFixedSteps {
-			return service.TaskErrorWrapperLocal(fmt.Errorf("h3-goldfish requires num_inference_steps to be %d", goldfishFixedSteps), "invalid_num_inference_steps", http.StatusBadRequest)
-		}
+		req.NumInferenceSteps = common.GetPointer(goldfishFixedSteps)
 	}
 	if req.Resolution == "" {
 		req.Resolution = defaultResolution

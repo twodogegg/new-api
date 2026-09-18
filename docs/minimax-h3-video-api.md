@@ -47,7 +47,7 @@ New API 在 H3 渠道内会转换为本地服务的原生接口：
 
 请求中的 `model` 使用已配置的公开模型名；该模型解析到上游后必须为 `MiniMax-H3`、`h3-goldfish` 或 `h3-singularity`。
 
-模型能力：`MiniMax-H3`（默认）使用官方量化原版底模、FirstBlockCache 加速和 Sage Attention；`h3-goldfish`（金鱼模型）使用融合文生视频与参数生视频的混合底模、Sage Attention、MysticXXX/去油腻感 LoRA 和固定 8 步加速；`h3-singularity`（奇异模型）使用 `WarmBloodAban/Minimax-h3_Singularity` 微调融合底模，支持 Ref2VA / I2V / T2V / V2V，并使用强度 `0.7` 的 Motion Repair LoRA 改善动作连贯性、远景脸、动态、运镜和清晰度。
+模型能力：`MiniMax-H3`（默认）使用官方量化原版底模、FirstBlockCache 加速和 Sage Attention；`h3-goldfish`（金鱼模型）使用融合文生视频与参数生视频的混合底模、Sage Attention、MysticXXX/去油腻感 LoRA 和固定 8 步加速，客户端传入的任何步数都会被忽略并强制为 `8`；`h3-singularity`（奇异模型）使用 `WarmBloodAban/Minimax-h3_Singularity` 微调融合底模，支持 Ref2VA / I2V / T2V / V2V，并使用强度 `0.7` 的 Motion Repair LoRA 改善动作连贯性、远景脸、动态、运镜和清晰度。
 
 ```json
 {
@@ -83,7 +83,7 @@ New API 在 H3 渠道内会转换为本地服务的原生接口：
 | `duration` | 是 | 整数，4–15 秒 |
 | `ratio` | 是 | 可为 `adaptive`、`21:9`、`16:9`、`4:3`、`1:1`、`3:4`、`9:16`；纯文生不能为 `adaptive`；首帧/尾帧模式必须为 `adaptive` |
 | `resolution` | 否 | `384P`、`480P` 或 `768P`；省略时为 `384P` |
-| `num_inference_steps` | 否 | 仅 H3 支持，整数 `1`–`100`，会原样转为本地 H3 参数 |
+| `num_inference_steps` | 否 | 仅 H3 支持，整数 `1`–`50`，会原样转为本地 H3 参数；`h3-goldfish` 始终强制为 `8`，忽略客户端传值 |
 | `turbo` | 否 | 仅 H3 支持，文生、首尾帧和参考生视频均可使用；设为 `true` 时步数必须为 `4`，未传步数时 New API 会自动传 `4` |
 | `lora_preset` | 否 | 仅 H3 支持。可选 `none`、`momo_face`、`aftermidnight`、`hearmeman_hmcumshot`；省略或 `none` 表示不加载 LoRA |
 | `lora_strength` | 否 | 仅 H3 支持，范围 `0`–`2`。省略时使用对应 LoRA 的默认强度；当前 `momo_face` 默认值为 `0.8` |

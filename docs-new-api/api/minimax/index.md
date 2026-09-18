@@ -42,7 +42,7 @@ curl 'https://your-api-domain.example/api/task/token?status=succeeded&p=1&page_s
 ## 模型能力
 
 - `MiniMax-H3`（默认）：官方量化原版底模 + FirstBlockCache 加速 + Sage Attention。
-- `h3-goldfish`（金鱼模型）：固定 8 步部署；采用文生视频与参数生视频融合的混合底模，结合 Sage Attention、MysticXXX LoRA（去油腻感 + NSFW）、8 步加速和去油腻感 LoRA。不能使用其他步数或 `turbo=true`。
+- `h3-goldfish`（金鱼模型）：固定 8 步部署；采用文生视频与参数生视频融合的混合底模，结合 Sage Attention、MysticXXX LoRA（去油腻感 + NSFW）、8 步加速和去油腻感 LoRA。客户端传入的任何步数都会被忽略并强制为 8；`turbo=true` 不支持。
 - `h3-singularity`（奇异模型）：底模为 `WarmBloodAban/Minimax-h3_Singularity`（微调融合底模；支持 Ref2VA / I2V / T2V / V2V；改善远景脸、动态、运镜和清晰度），叠加 Motion Repair LoRA（强度 `0.7`）改善动作连贯性。
 
 ## 创建任务
@@ -102,7 +102,7 @@ curl 'https://your-api-domain.example/v1/videos' \
 | `duration` | 是 | 整数，4–15 秒 |
 | `ratio` | 是 | 可为 `adaptive`、`21:9`、`16:9`、`4:3`、`1:1`、`3:4`、`9:16`；纯文生不能为 `adaptive`；首帧/尾帧模式必须为 `adaptive` |
 | `resolution` | 否 | `384P`、`480P` 或 `768P`；省略时为 `384P` |
-| `num_inference_steps` | 否 | H3 系列支持，整数 `1`–`100`；`h3-goldfish` 固定为 `8` |
+| `num_inference_steps` | 否 | H3 系列支持，整数 `1`–`50`；`h3-goldfish` 始终强制为 `8`，忽略客户端传值 |
 | `turbo` | 否 | 仅 H3 支持，文生、首尾帧和参考生视频均可使用；设为 `true` 时步数必须为 `4`，未传步数时 New API 会自动使用 `4` |
 | `lora_preset` | 否 | 仅 H3 支持。可选 `none`、`momo_face`、`aftermidnight`、`hearmeman_hmcumshot`；省略或 `none` 表示不加载 LoRA |
 | `lora_strength` | 否 | 仅 H3 支持，范围 `0`–`2`。省略时使用对应 LoRA 的默认强度；当前 `momo_face` 默认值为 `0.8` |

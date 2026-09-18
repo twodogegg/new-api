@@ -20,7 +20,7 @@
 ## 模型能力
 
 - `MiniMax-H3`（默认）：官方量化原版底模 + FirstBlockCache 加速 + Sage Attention。
-- `h3-goldfish`（金鱼模型）：固定 8 步部署；使用文生视频与参数生视频融合的混合底模、Sage Attention、MysticXXX LoRA（去油腻感 + NSFW）、8 步加速和去油腻感 LoRA。不能传其他步数或 `turbo=true`。
+- `h3-goldfish`（金鱼模型）：固定 8 步部署；使用文生视频与参数生视频融合的混合底模、Sage Attention、MysticXXX LoRA（去油腻感 + NSFW）、8 步加速和去油腻感 LoRA。任何 `num_inference_steps` 都会被忽略并强制为 8；`turbo=true` 仍不支持。
 - `h3-singularity`（奇异模型）：使用 `WarmBloodAban/Minimax-h3_Singularity` 微调融合底模，支持 Ref2VA / I2V / T2V / V2V，改善远景脸、动态、运镜和清晰度；使用 Motion Repair LoRA，强度 `0.7`，提升动作连贯性。
 
 ## 创建任务
@@ -45,7 +45,7 @@
 - `resolution`：仅 `384P` / `480P` / `768P`，不要传 `1080P` / `2K`。
 - `duration`：整数 4–15 秒。
 - `ratio`：`adaptive`、`21:9`、`16:9`、`4:3`、`1:1`、`3:4`、`9:16`；文生必须非 `adaptive`，首帧/尾帧必须 `adaptive`。
-- `num_inference_steps`：1–100；`turbo=true` 时必须为 `4`（脚本省略步数时自动填 `4`）。
+- `num_inference_steps`：普通 H3 模型为 1–50；`h3-goldfish` 无论传入何值都强制为 8；`turbo=true` 时必须为 `4`（脚本省略步数时自动填 `4`）。
 - `lora_preset`：`none` / `momo_face` / `aftermidnight` / `hearmeman_hmcumshot`；`lora_strength` 0–2，`momo_face` 默认约 0.8。
 - 兼容原生 `sampling` 对象：`num_inference_steps`、`turbo`、`momo_face`、`momo_face_strength` 分别等价于顶层字段；两侧同名值冲突返回 `400 invalid_sampling`。
 - 禁止字段：`generate_audio`、`seed`、`guidance_scale`、`callback_url`、`negative_prompt`、`cfg_scale`、`aigc_watermark=true`、`watermark=true`，显式传入返回 `400`。

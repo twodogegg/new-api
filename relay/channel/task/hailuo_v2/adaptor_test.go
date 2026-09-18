@@ -336,26 +336,26 @@ func TestTaskAdaptorDefaultsH3ResolutionAndTurboSteps(t *testing.T) {
 }
 
 func TestTaskAdaptorDefaultsGoldfishToFixedEightSteps(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	c, info := newVideoContext(`{
-		"model":"h3-goldfish",
-		"content":[{"type":"text","text":"金鱼模型测试"}],
-		"duration":5,
-		"ratio":"16:9"
-	}`)
-	info.UpstreamModelName = GoldfishModelName
-	defer common.CleanupBodyStorage(c)
+	for _, body := range []string{
+		`{"model":"h3-goldfish","content":[{"type":"text","text":"金鱼模型测试"}],"duration":5,"ratio":"16:9"}`,
+		`{"model":"h3-goldfish","content":[{"type":"text","text":"金鱼模型测试"}],"duration":5,"ratio":"16:9","num_inference_steps":999,"sampling":{"num_inference_steps":-1}}`,
+	} {
+		gin.SetMode(gin.TestMode)
+		c, info := newVideoContext(body)
+		info.UpstreamModelName = GoldfishModelName
+		defer common.CleanupBodyStorage(c)
 
-	adaptor := &TaskAdaptor{}
-	adaptor.Init(info)
-	require.Nil(t, adaptor.ValidateRequestAndSetAction(c, info))
+		adaptor := &TaskAdaptor{}
+		adaptor.Init(info)
+		require.Nil(t, adaptor.ValidateRequestAndSetAction(c, info))
 
-	requestBody, err := adaptor.BuildRequestBody(c, info)
-	require.NoError(t, err)
-	var got VideoRequest
-	require.NoError(t, common.DecodeJson(requestBody, &got))
-	require.NotNil(t, got.NumInferenceSteps)
-	require.Equal(t, 8, *got.NumInferenceSteps)
+		requestBody, err := adaptor.BuildRequestBody(c, info)
+		require.NoError(t, err)
+		var got VideoRequest
+		require.NoError(t, common.DecodeJson(requestBody, &got))
+		require.NotNil(t, got.NumInferenceSteps)
+		require.Equal(t, 8, *got.NumInferenceSteps)
+	}
 }
 
 func TestTaskAdaptorAcceptsSingularityModel(t *testing.T) {
@@ -525,14 +525,8 @@ func TestTaskAdaptorRejectsInvalidH3LocalExtensions(t *testing.T) {
 		},
 		{
 			name: "steps are capped",
-			body: `{"model":"MiniMax-H3","content":[{"type":"text","text":"prompt"}],"resolution":"384P","duration":5,"ratio":"16:9","num_inference_steps":101}`,
+			body: `{"model":"MiniMax-H3","content":[{"type":"text","text":"prompt"}],"resolution":"384P","duration":5,"ratio":"16:9","num_inference_steps":51}`,
 			code: "invalid_num_inference_steps",
-		},
-		{
-			name:          "goldfish uses fixed steps",
-			body:          `{"model":"h3-goldfish","content":[{"type":"text","text":"prompt"}],"resolution":"384P","duration":5,"ratio":"16:9","num_inference_steps":9}`,
-			code:          "invalid_num_inference_steps",
-			upstreamModel: GoldfishModelName,
 		},
 	}
 
