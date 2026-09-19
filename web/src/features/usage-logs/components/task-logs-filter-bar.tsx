@@ -225,8 +225,8 @@ export function TaskLogsFilterBar<TData>(props: TaskLogsFilterBarProps<TData>) {
     props.logCategory === 'task' ? (
       <LogsFilterField>
         <LogsFilterInput
-          aria-label={t('Generation Duration')}
-          placeholder={t('Generation duration (seconds)')}
+          aria-label={t('Video Duration')}
+          placeholder={t('Video duration (seconds)')}
           inputMode='numeric'
           value={(filters as TaskLogFilters).duration || ''}
           onChange={(e) => handleChange('duration', e.target.value)}

@@ -199,6 +199,14 @@ export function useTaskLogsColumns(isAdmin: boolean): ColumnDef<TaskLog>[] {
         return modelName ? <ModelBadge modelName={modelName} /> : '-'
       },
     },
+    {
+      accessorKey: 'duration',
+      header: t('Video Duration'),
+      cell: ({ row }) => {
+        const duration = row.getValue('duration') as number
+        return duration > 0 ? `${duration}${t('seconds')}` : '-'
+      },
+    },
     createDurationColumn<TaskLog>({
       id: 'full_duration',
       submitTimeKey: 'submit_time',
