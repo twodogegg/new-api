@@ -329,16 +329,23 @@ func ValidateVolcengineVideoRequest(c *gin.Context, info *RelayInfo) *dto.TaskEr
 		"lora_preset":         true,
 		"lora_strength":       true,
 		"sampling":            true,
+		"enable_continuation": true,
 	}
-	for field := range fields {
-		if !allowedFields[field] {
-			return createTaskError(fmt.Errorf("field %q is not supported by the unified video format", field), "unsupported_parameter", http.StatusBadRequest, true)
-		}
-		if (field == "num_inference_steps" || field == "turbo" || field == "lora_preset" || field == "lora_strength" || field == "sampling") && !constant.IsMiniMaxH3Model(info.UpstreamModelName) {
-			return createTaskError(fmt.Errorf("field %q is only supported by MiniMax-H3", field), "unsupported_parameter", http.StatusBadRequest, true)
+	upstreamModelName := ""
+	channelType := 0
+	if info.ChannelMeta != nil {
+		upstreamModelName = info.ChannelMeta.UpstreamModelName
+		channelType = info.ChannelMeta.ChannelType
+	}
+	isMiniMaxVideo := channelType == constant.ChannelTypeMiniMax || constant.IsMiniMaxH3Model(upstreamModelName)
+	if !isMiniMaxVideo {
+		for field := range fields {
+			if !allowedFields[field] {
+				return createTaskError(fmt.Errorf("field %q is not supported by the unified video format", field), "unsupported_parameter", http.StatusBadRequest, true)
+			}
 		}
 	}
-	if sampling, exists := fields["sampling"]; exists {
+	if sampling, exists := fields["sampling"]; exists && !isMiniMaxVideo {
 		samplingFields, ok := sampling.(map[string]interface{})
 		if !ok {
 			return createTaskError(fmt.Errorf("sampling must be an object"), "invalid_sampling", http.StatusBadRequest, true)
@@ -370,17 +377,19 @@ func ValidateVolcengineVideoRequest(c *gin.Context, info *RelayInfo) *dto.TaskEr
 	if req.Duration <= 0 {
 		return createTaskError(fmt.Errorf("duration must be between 1 and %d", MaxTaskDurationSeconds), "invalid_duration", http.StatusBadRequest, true)
 	}
-	if strings.TrimSpace(req.Ratio) == "" {
+	if strings.TrimSpace(req.Ratio) == "" && !isMiniMaxVideo {
 		return createTaskError(fmt.Errorf("ratio field is required"), "missing_ratio", http.StatusBadRequest, true)
 	}
-	if strings.TrimSpace(req.Resolution) == "" && !constant.IsMiniMaxH3Model(info.UpstreamModelName) {
+	if strings.TrimSpace(req.Resolution) == "" && !isMiniMaxVideo {
 		return createTaskError(fmt.Errorf("resolution field is required"), "missing_resolution", http.StatusBadRequest, true)
 	}
 	if taskErr := validateTaskDurationBounds(req); taskErr != nil {
 		return taskErr
 	}
-	if taskErr := validateVolcengineVideoContent(fields["content"]); taskErr != nil {
-		return taskErr
+	if !isMiniMaxVideo {
+		if taskErr := ValidateVolcengineVideoContent(fields["content"]); taskErr != nil {
+			return taskErr
+		}
 	}
 
 	req.NormalizeVideoRequest()
@@ -389,7 +398,7 @@ func ValidateVolcengineVideoRequest(c *gin.Context, info *RelayInfo) *dto.TaskEr
 	return nil
 }
 
-func validateVolcengineVideoContent(rawContent any) *dto.TaskError {
+func ValidateVolcengineVideoContent(rawContent any) *dto.TaskError {
 	content, ok := rawContent.([]interface{})
 	if !ok || len(content) == 0 {
 		return createTaskError(fmt.Errorf("content must be a non-empty array"), "invalid_content", http.StatusBadRequest, true)

@@ -120,20 +120,21 @@ type TaskPrivateData struct {
 }
 
 type VideoRequestSnapshot struct {
-	Model         string                    `json:"model,omitempty"`
-	Prompt        string                    `json:"prompt,omitempty"`
-	Duration      int                       `json:"duration,omitempty"`
-	Ratio         string                    `json:"ratio,omitempty"`
-	AspectRatio   string                    `json:"aspect_ratio,omitempty"`
-	Size          string                    `json:"size,omitempty"`
-	Resolution    string                    `json:"resolution,omitempty"`
-	GenerateAudio *bool                     `json:"generate_audio,omitempty"`
-	Watermark     *bool                     `json:"watermark,omitempty"`
-	LoraPreset    string                    `json:"lora_preset,omitempty"`
-	LoraStrength  *float64                  `json:"lora_strength,omitempty"`
-	Seed          *int                      `json:"seed,omitempty"`
-	GuidanceScale *float64                  `json:"guidance_scale,omitempty"`
-	Content       []VideoRequestContentItem `json:"content,omitempty"`
+	Model              string                    `json:"model,omitempty"`
+	Prompt             string                    `json:"prompt,omitempty"`
+	Duration           int                       `json:"duration,omitempty"`
+	Ratio              string                    `json:"ratio,omitempty"`
+	AspectRatio        string                    `json:"aspect_ratio,omitempty"`
+	Size               string                    `json:"size,omitempty"`
+	Resolution         string                    `json:"resolution,omitempty"`
+	GenerateAudio      *bool                     `json:"generate_audio,omitempty"`
+	Watermark          *bool                     `json:"watermark,omitempty"`
+	EnableContinuation *bool                     `json:"enable_continuation,omitempty"`
+	LoraPreset         string                    `json:"lora_preset,omitempty"`
+	LoraStrength       *float64                  `json:"lora_strength,omitempty"`
+	Seed               *int                      `json:"seed,omitempty"`
+	GuidanceScale      *float64                  `json:"guidance_scale,omitempty"`
+	Content            []VideoRequestContentItem `json:"content,omitempty"`
 }
 
 // VideoRequestContentItem is the safe, normalized media input retained for an
@@ -151,19 +152,20 @@ type VideoRequestContentItem struct {
 // and raw request bodies because those may contain credentials.
 func NewVideoRequestSnapshot(modelName string, request commonRelay.TaskSubmitReq) *VideoRequestSnapshot {
 	snapshot := &VideoRequestSnapshot{
-		Model:         modelName,
-		Prompt:        request.Prompt,
-		Duration:      request.DurationSeconds(),
-		Ratio:         request.Ratio,
-		AspectRatio:   request.AspectRatio,
-		Size:          request.Size,
-		Resolution:    request.Resolution,
-		GenerateAudio: copyBool(request.GenerateAudio),
-		Watermark:     copyBool(request.Watermark),
-		LoraPreset:    request.LoraPreset,
-		LoraStrength:  copyFloat64(request.LoraStrength),
-		Seed:          copyInt(request.Seed),
-		GuidanceScale: copyFloat64(request.GuidanceScale),
+		Model:              modelName,
+		Prompt:             request.Prompt,
+		Duration:           request.DurationSeconds(),
+		Ratio:              request.Ratio,
+		AspectRatio:        request.AspectRatio,
+		Size:               request.Size,
+		Resolution:         request.Resolution,
+		GenerateAudio:      copyBool(request.GenerateAudio),
+		Watermark:          copyBool(request.Watermark),
+		EnableContinuation: copyBool(request.EnableContinuation),
+		LoraPreset:         request.LoraPreset,
+		LoraStrength:       copyFloat64(request.LoraStrength),
+		Seed:               copyInt(request.Seed),
+		GuidanceScale:      copyFloat64(request.GuidanceScale),
 	}
 
 	for _, item := range request.VideoContent() {

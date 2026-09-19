@@ -98,6 +98,11 @@ def create(args, base, headers):
         raise SystemExit("文生视频不能使用 --ratio adaptive")
     if has_frames and (args.ratio != "adaptive" or has_references):
         raise SystemExit("首尾帧必须使用 adaptive，且不能与参考素材混用")
+    if args.enable_continuation:
+        if args.model != "MiniMax-H3":
+            raise SystemExit("--enable-continuation 仅支持 MiniMax-H3")
+        if not any(item["role"] in {"reference_image", "reference_video"} for item in media):
+            raise SystemExit("--enable-continuation 需要参考图片或参考视频")
     steps = args.steps
     if args.model == "h3-goldfish":
         if args.turbo:
@@ -113,7 +118,6 @@ def create(args, base, headers):
         "resolution": args.resolution,
         "duration": args.duration,
         "ratio": args.ratio,
-        "watermark": False,
     }
     if steps is not None:
         body["num_inference_steps"] = steps
@@ -123,6 +127,8 @@ def create(args, base, headers):
         body["lora_preset"] = args.lora_preset
     if args.lora_strength is not None:
         body["lora_strength"] = args.lora_strength
+    if args.enable_continuation:
+        body["enable_continuation"] = True
     print(json.dumps(call(base, headers, "POST", "/v1/videos", body, args.timeout), ensure_ascii=False, indent=2))
 
 
@@ -137,6 +143,22 @@ def run_task(args, base, headers):
     elif args.command == "second-sample":
         body = {"target_resolution": args.target_resolution, "dit_steps": args.dit_steps, "scale": args.scale, "redraw": args.redraw}
         result = call(base, headers, "POST", f"/v1/videos/{task_id}/second-sampling", body, args.timeout)
+    elif args.command == "continue":
+        media = [parse_media(item) for item in args.media]
+        if any(item["role"] in {"first_frame", "last_frame"} for item in media):
+            raise SystemExit("视频续接只接受参考素材，不能使用首帧或尾帧")
+        for item in media:
+            for key in ("image_url", "video_url", "audio_url"):
+                if key in item:
+                    reject_local_refs(item[key]["url"])
+        body = {
+            "content": [{"type": "text", "text": args.prompt}, *media],
+            "duration": args.duration,
+            "reference_mode": args.reference_mode,
+        }
+        if args.steps is not None:
+            body["num_inference_steps"] = args.steps
+        result = call(base, headers, "POST", f"/v1/videos/{task_id}/continue", body, args.timeout)
     elif args.command == "download":
         request = urllib.request.Request(f"{base}/v1/videos/{task_id}/content", headers=headers)
         try:
@@ -180,13 +202,14 @@ def make_parser():
     create_parser.add_argument("--lora-preset", choices=["none", "momo_face", "aftermidnight", "hearmeman_hmcumshot"], default="none")
     create_parser.add_argument("--lora-strength", type=float)
     create_parser.add_argument("--media", action="append", default=[], metavar="ROLE=URL")
+    create_parser.add_argument("--enable-continuation", action="store_true", help="保存运动上下文以便成功后续接；仅 MiniMax-H3 参考生视频")
     list_parser = commands.add_parser("list", parents=[common], help="查询当前 API key 的任务列表")
     list_parser.add_argument("--status", default=None, help="按状态筛选，如 queued/processing/succeeded/failed")
     list_parser.add_argument("--page", type=int, default=1)
     list_parser.add_argument("--size", type=int, default=20)
     list_parser.add_argument("--platform", default=None)
     list_parser.add_argument("--action", default=None)
-    for name in ("query", "cancel", "wait", "download", "second-sample", "file-url", "list"):
+    for name in ("query", "cancel", "wait", "download", "continue", "second-sample", "file-url", "list"):
         if name in {"file-url", "list"}:
             continue
         item = commands.add_parser(name, parents=[common])
@@ -201,6 +224,12 @@ def make_parser():
             item.add_argument("--dit-steps", type=int, choices=range(1, 9), default=4)
             item.add_argument("--scale", type=float, choices=[v / 10 for v in range(10, 41)], default=2.0)
             item.add_argument("--redraw", default="保真")
+        if name == "continue":
+            item.add_argument("--prompt", required=True)
+            item.add_argument("--duration", type=int, choices=range(4, 16), required=True)
+            item.add_argument("--reference-mode", choices=["inherit", "append", "replace"], default="inherit")
+            item.add_argument("--steps", type=int, choices=range(1, 51))
+            item.add_argument("--media", action="append", default=[], metavar="ROLE=URL")
     return parser
 
 

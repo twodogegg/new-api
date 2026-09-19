@@ -33,6 +33,7 @@ const (
 	TaskActionReferenceGenerate = "referenceGenerate"
 	TaskActionRemix             = "remixGenerate"
 	TaskActionSecondSampling    = "secondSampling"
+	TaskActionContinuation      = "continuation"
 )
 
 var SunoModel2Action = map[string]string{

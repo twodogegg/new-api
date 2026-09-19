@@ -1,32 +1,5 @@
 package hailuov2
 
-type URLValue struct {
-	URL string `json:"url"`
-}
-
-type ContentItem struct {
-	Type     string    `json:"type"`
-	Text     *string   `json:"text,omitempty"`
-	ImageURL *URLValue `json:"image_url,omitempty"`
-	VideoURL *URLValue `json:"video_url,omitempty"`
-	AudioURL *URLValue `json:"audio_url,omitempty"`
-	Role     *string   `json:"role,omitempty"`
-}
-
-type VideoRequest struct {
-	Model             string        `json:"model"`
-	Content           []ContentItem `json:"content"`
-	Resolution        string        `json:"resolution"`
-	Duration          int           `json:"duration"`
-	Ratio             *string       `json:"ratio,omitempty"`
-	NumInferenceSteps *int          `json:"num_inference_steps,omitempty"`
-	Turbo             *bool         `json:"turbo,omitempty"`
-	LoraPreset        string        `json:"lora_preset,omitempty"`
-	LoraStrength      *float64      `json:"lora_strength,omitempty"`
-	CallbackURL       *string       `json:"callback_url,omitempty"`
-	AIGCWatermark     *bool         `json:"aigc_watermark,omitempty"`
-}
-
 type CreateResponse struct {
 	TaskID string `json:"task_id"`
 }

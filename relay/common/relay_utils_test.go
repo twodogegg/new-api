@@ -194,7 +194,7 @@ func TestValidateVolcengineVideoRequestAcceptsH3Sampling(t *testing.T) {
 	assert.True(t, *storedReq.Sampling.MomoFace)
 }
 
-func TestValidateVolcengineVideoRequestRejectsUnsupportedH3SamplingField(t *testing.T) {
+func TestValidateVolcengineVideoRequestAllowsNewH3Parameters(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	request := httptest.NewRequest(http.MethodPost, "/v1/videos", strings.NewReader(`{
 		"model":"MiniMax-H3",
@@ -209,9 +209,7 @@ func TestValidateVolcengineVideoRequestRejectsUnsupportedH3SamplingField(t *test
 	defer rootcommon.CleanupBodyStorage(context)
 
 	info := &RelayInfo{TaskRelayInfo: &TaskRelayInfo{}, ChannelMeta: &ChannelMeta{UpstreamModelName: constant.MiniMaxH3ModelName}}
-	taskErr := ValidateVolcengineVideoRequest(context, info)
-	require.NotNil(t, taskErr)
-	assert.Equal(t, "unsupported_parameter", taskErr.Code)
+	require.Nil(t, ValidateVolcengineVideoRequest(context, info))
 }
 
 func TestValidateVolcengineVideoRequestRejectsNonCanonicalFields(t *testing.T) {

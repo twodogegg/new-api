@@ -23,6 +23,7 @@ func SetVideoRouter(router *gin.Engine) {
 	// content[]. Legacy Sora and custom video-generation routes are not registered.
 	{
 		videoV1Router.POST("/videos", controller.RelayTask)
+		videoV1Router.POST("/videos/:task_id/continue", controller.RelayTask)
 		videoV1Router.POST("/videos/:task_id/second-sampling", controller.RelayTask)
 		videoV1Router.GET("/videos/:task_id", controller.RelayTaskFetch)
 		videoV1Router.DELETE("/videos/:task_id", controller.CancelVideoTask)

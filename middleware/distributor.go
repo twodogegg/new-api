@@ -297,13 +297,13 @@ func getModelRequest(c *gin.Context) (*ModelRequest, bool, error) {
 		c.Set("platform", string(constant.TaskPlatformSuno))
 		c.Set("relay_mode", relayMode)
 	} else if strings.Contains(c.Request.URL.Path, "/v1/videos/") &&
-		(strings.HasSuffix(c.Request.URL.Path, "/remix") || strings.HasSuffix(c.Request.URL.Path, "/second-sampling")) {
+		(strings.HasSuffix(c.Request.URL.Path, "/remix") || strings.HasSuffix(c.Request.URL.Path, "/continue") || strings.HasSuffix(c.Request.URL.Path, "/second-sampling")) {
 		relayMode := relayconstant.RelayModeVideoSubmit
 		c.Set("relay_mode", relayMode)
 		shouldSelectChannel = false
 		// The origin task determines both the model and channel.  Populate the
 		// model when token model restrictions are enabled so auth validation can
-		// still run without requiring a model in the second-sampling body.
+		// still run without requiring a model in the continuation body.
 		modelRequest.Model = getTaskOriginModelName(c)
 	} else if strings.Contains(c.Request.URL.Path, "/v1/videos") {
 		//curl https://api.openai.com/v1/videos \

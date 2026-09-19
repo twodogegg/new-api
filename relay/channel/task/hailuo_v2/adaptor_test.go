@@ -21,7 +21,7 @@ func newVideoContext(body string) (*gin.Context, *relaycommon.RelayInfo) {
 	c.Request = httptest.NewRequest("POST", "/v1/videos", strings.NewReader(body))
 	c.Request.Header.Set("Content-Type", "application/json")
 	info := &relaycommon.RelayInfo{
-		ChannelMeta:     &relaycommon.ChannelMeta{ChannelBaseUrl: legacyBaseURL},
+		ChannelMeta:     &relaycommon.ChannelMeta{ChannelBaseUrl: "http://h3.example"},
 		TaskRelayInfo:   &relaycommon.TaskRelayInfo{},
 		OriginModelName: ModelName,
 	}
@@ -54,6 +54,32 @@ func TestTaskAdaptorBuildsSecondSamplingRequest(t *testing.T) {
 	url, err := adaptor.BuildRequestURL(info)
 	require.NoError(t, err)
 	require.Equal(t, "http://h3.example/v2/video_generation/first-task/second-sampling", url)
+}
+
+func TestTaskAdaptorBuildsContinuationRequest(t *testing.T) {
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Set("continuation_request", map[string]any{
+		"content": []map[string]any{
+			{"type": "text", "text": "人物走进咖啡馆"},
+			{"type": "image_url", "role": "reference_image", "image_url": map[string]string{"url": "https://example.com/cafe.png"}},
+		},
+		"duration":            6,
+		"reference_mode":      "append",
+		"num_inference_steps": 20,
+	})
+	info := &relaycommon.RelayInfo{TaskRelayInfo: &relaycommon.TaskRelayInfo{OriginTaskID: "first-task"}}
+	info.Action = constant.TaskActionContinuation
+
+	adaptor := &TaskAdaptor{baseURL: "http://h3.example"}
+	requestURL, err := adaptor.BuildRequestURL(info)
+	require.NoError(t, err)
+	require.Equal(t, "http://h3.example/v2/video_generation/first-task/continue", requestURL)
+
+	body, err := adaptor.BuildRequestBody(c, info)
+	require.NoError(t, err)
+	data, err := io.ReadAll(body)
+	require.NoError(t, err)
+	require.JSONEq(t, `{"content":[{"type":"text","text":"人物走进咖啡馆"},{"type":"image_url","image_url":{"url":"https://example.com/cafe.png"},"role":"reference_image"}],"duration":6,"reference_mode":"append","num_inference_steps":20}`, string(data))
 }
 
 func TestTaskAdaptorOmitsModelFromSecondSamplingUpstreamRequest(t *testing.T) {
@@ -135,33 +161,6 @@ func TestTaskAdaptorReservesWorstCaseReferenceInputCost(t *testing.T) {
 	ratios := (&TaskAdaptor{}).EstimateBilling(c, info)
 
 	require.InDelta(t, 5+15+0.04/0.13, ratios["billable_units"], 0.000001)
-}
-
-func TestTaskAdaptorAcceptsDocumentedH3ReferenceLimits(t *testing.T) {
-	req := VideoRequest{
-		Model:             ModelName,
-		Resolution:        "384P",
-		Duration:          5,
-		Ratio:             common.GetPointer("adaptive"),
-		NumInferenceSteps: common.GetPointer(4),
-		Turbo:             common.GetPointer(true),
-		Content: []ContentItem{{
-			Type: "text",
-			Text: common.GetPointer("prompt"),
-		}},
-	}
-	for i := 0; i < 9; i++ {
-		req.Content = append(req.Content, ContentItem{Type: "image_url", ImageURL: &URLValue{URL: "https://example.com/image.png"}, Role: common.GetPointer("reference_image")})
-	}
-	for i := 0; i < 3; i++ {
-		req.Content = append(req.Content, ContentItem{Type: "video_url", VideoURL: &URLValue{URL: "https://example.com/reference.mp4"}, Role: common.GetPointer("reference_video")})
-		req.Content = append(req.Content, ContentItem{Type: "audio_url", AudioURL: &URLValue{URL: "https://example.com/reference.mp3"}, Role: common.GetPointer("reference_audio")})
-	}
-
-	code, err := validateVideoRequest(&req)
-
-	require.Empty(t, code)
-	require.NoError(t, err)
 }
 
 func TestTaskAdaptorSettlesFromUpstreamUsage(t *testing.T) {
@@ -259,7 +258,7 @@ func TestTaskAdaptorConvertsSucceededTaskToUnifiedVideo(t *testing.T) {
 	require.Contains(t, content["video_url"], "/v1/videos/task_public/content")
 }
 
-func TestTaskAdaptorBuildsMiniMaxH3CreateRequest(t *testing.T) {
+func TestTaskAdaptorBuildsLocalH3CreateRequest(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	body := `{
 		"model":"MiniMax-H3",
@@ -274,7 +273,8 @@ func TestTaskAdaptorBuildsMiniMaxH3CreateRequest(t *testing.T) {
 		"num_inference_steps":4,
 		"turbo":true,
 		"lora_preset":"momo_face",
-		"lora_strength":0.8
+		"lora_strength":0.8,
+		"new_upstream_parameter":{"future_option":"keep-me"}
 	}`
 	c, info := newVideoContext(body)
 
@@ -283,33 +283,49 @@ func TestTaskAdaptorBuildsMiniMaxH3CreateRequest(t *testing.T) {
 	require.Nil(t, adaptor.ValidateRequestAndSetAction(c, info))
 	requestURL, err := adaptor.BuildRequestURL(info)
 	require.NoError(t, err)
-	require.Equal(t, "https://api.minimaxi.com/v2/video_generation", requestURL)
+	require.Equal(t, "http://h3.example/v2/video_generation", requestURL)
 
 	requestBody, err := adaptor.BuildRequestBody(c, info)
 	require.NoError(t, err)
 	data, err := io.ReadAll(requestBody)
 	require.NoError(t, err)
 
-	var got VideoRequest
-	require.NoError(t, common.Unmarshal(data, &got))
-	require.Equal(t, ModelName, got.Model)
-	require.Equal(t, "480P", got.Resolution)
-	require.Equal(t, "momo_face", got.LoraPreset)
-	require.NotNil(t, got.LoraStrength)
-	require.InDelta(t, 0.8, *got.LoraStrength, 0.000001)
-	require.Equal(t, 5, got.Duration)
-	require.NotNil(t, got.Ratio)
-	require.Equal(t, "adaptive", *got.Ratio)
-	require.NotNil(t, got.AIGCWatermark)
-	require.False(t, *got.AIGCWatermark)
-	require.NotNil(t, got.NumInferenceSteps)
-	require.Equal(t, 4, *got.NumInferenceSteps)
-	require.NotNil(t, got.Turbo)
-	require.True(t, *got.Turbo)
-	require.Len(t, got.Content, 2)
+	require.JSONEq(t, body, string(data))
 }
 
-func TestTaskAdaptorDefaultsH3ResolutionAndTurboSteps(t *testing.T) {
+func TestTaskAdaptorPassesContinuationEnablementToH3(t *testing.T) {
+	c, info := newVideoContext(`{
+		"model":"MiniMax-H3",
+		"content":[
+			{"type":"text","text":"人物站在办公室里"},
+			{"type":"image_url","role":"reference_image","image_url":{"url":"https://example.com/person.png"}}
+		],
+		"resolution":"768P",
+		"duration":5,
+		"ratio":"16:9",
+		"enable_continuation":true
+	}`)
+	defer common.CleanupBodyStorage(c)
+
+	adaptor := &TaskAdaptor{}
+	adaptor.Init(info)
+	require.Nil(t, adaptor.ValidateRequestAndSetAction(c, info))
+
+	body, err := adaptor.BuildRequestBody(c, info)
+	require.NoError(t, err)
+	data, err := io.ReadAll(body)
+	require.NoError(t, err)
+	require.JSONEq(t, `{
+		"model":"MiniMax-H3",
+		"content":[
+			{"type":"text","text":"人物站在办公室里"},
+			{"type":"image_url","role":"reference_image","image_url":{"url":"https://example.com/person.png"}}
+		],
+		"resolution":"768P","duration":5,"ratio":"16:9","enable_continuation":true
+	}`, string(data))
+}
+
+func TestTaskAdaptorDoesNotInventH3Defaults(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	c, info := newVideoContext(`{
 		"model":"MiniMax-H3",
@@ -326,16 +342,12 @@ func TestTaskAdaptorDefaultsH3ResolutionAndTurboSteps(t *testing.T) {
 
 	requestBody, err := adaptor.BuildRequestBody(c, info)
 	require.NoError(t, err)
-	var got VideoRequest
-	require.NoError(t, common.DecodeJson(requestBody, &got))
-	require.Equal(t, "384P", got.Resolution)
-	require.NotNil(t, got.NumInferenceSteps)
-	require.Equal(t, 4, *got.NumInferenceSteps)
-	require.NotNil(t, got.Turbo)
-	require.True(t, *got.Turbo)
+	data, err := io.ReadAll(requestBody)
+	require.NoError(t, err)
+	require.JSONEq(t, `{"model":"MiniMax-H3","content":[{"type":"text","text":"雨夜中的未来城市"}],"duration":5,"ratio":"16:9","turbo":true}`, string(data))
 }
 
-func TestTaskAdaptorDefaultsGoldfishToFixedEightSteps(t *testing.T) {
+func TestTaskAdaptorDoesNotRewriteGoldfishParameters(t *testing.T) {
 	for _, body := range []string{
 		`{"model":"h3-goldfish","content":[{"type":"text","text":"金鱼模型测试"}],"duration":5,"ratio":"16:9"}`,
 		`{"model":"h3-goldfish","content":[{"type":"text","text":"金鱼模型测试"}],"duration":5,"ratio":"16:9","num_inference_steps":999,"sampling":{"num_inference_steps":-1}}`,
@@ -351,10 +363,9 @@ func TestTaskAdaptorDefaultsGoldfishToFixedEightSteps(t *testing.T) {
 
 		requestBody, err := adaptor.BuildRequestBody(c, info)
 		require.NoError(t, err)
-		var got VideoRequest
-		require.NoError(t, common.DecodeJson(requestBody, &got))
-		require.NotNil(t, got.NumInferenceSteps)
-		require.Equal(t, 8, *got.NumInferenceSteps)
+		data, err := io.ReadAll(requestBody)
+		require.NoError(t, err)
+		require.JSONEq(t, body, string(data))
 	}
 }
 
@@ -374,7 +385,7 @@ func TestTaskAdaptorAcceptsSingularityModel(t *testing.T) {
 	require.Nil(t, adaptor.ValidateRequestAndSetAction(c, info))
 }
 
-func TestTaskAdaptorMapsNativeH3Sampling(t *testing.T) {
+func TestTaskAdaptorPreservesNativeH3Sampling(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	c, info := newVideoContext(`{
 		"model":"MiniMax-H3",
@@ -391,15 +402,9 @@ func TestTaskAdaptorMapsNativeH3Sampling(t *testing.T) {
 
 	requestBody, err := adaptor.BuildRequestBody(c, info)
 	require.NoError(t, err)
-	var got VideoRequest
-	require.NoError(t, common.DecodeJson(requestBody, &got))
-	require.NotNil(t, got.NumInferenceSteps)
-	require.Equal(t, 4, *got.NumInferenceSteps)
-	require.NotNil(t, got.Turbo)
-	require.True(t, *got.Turbo)
-	require.Equal(t, "momo_face", got.LoraPreset)
-	require.NotNil(t, got.LoraStrength)
-	require.InDelta(t, 0.8, *got.LoraStrength, 0.000001)
+	data, err := io.ReadAll(requestBody)
+	require.NoError(t, err)
+	require.JSONEq(t, `{"model":"MiniMax-H3","content":[{"type":"text","text":"雨夜中的未来城市"}],"duration":5,"ratio":"16:9","sampling":{"num_inference_steps":4,"turbo":true,"momo_face":true,"momo_face_strength":0.8}}`, string(data))
 }
 
 func TestTaskAdaptorParsesH3ProcessingProgress(t *testing.T) {
@@ -434,7 +439,7 @@ func TestTaskAdaptorParsesH3QueuedProgress(t *testing.T) {
 	require.Equal(t, "0%", result.Progress)
 }
 
-func TestTaskAdaptorRejectsInvalidMiniMaxH3Content(t *testing.T) {
+func TestTaskAdaptorDefersH3CapabilityValidationToUpstream(t *testing.T) {
 	tests := []struct {
 		name string
 		body string
@@ -470,6 +475,11 @@ func TestTaskAdaptorRejectsInvalidMiniMaxH3Content(t *testing.T) {
 			body: `{"model":"MiniMax-H3","content":[{"type":"text","text":"prompt"},{"type":"image_url","image_url":{"url":"https://example.com/first.png"},"role":"first_frame"},{"type":"image_url","image_url":{"url":"https://example.com/ref.png"},"role":"reference_image"}],"resolution":"384P","duration":5,"ratio":"adaptive"}`,
 			code: "invalid_content",
 		},
+		{
+			name: "continuation requires reference media",
+			body: `{"model":"MiniMax-H3","content":[{"type":"text","text":"prompt"}],"resolution":"384P","duration":5,"ratio":"16:9","enable_continuation":true}`,
+			code: "invalid_continuation",
+		},
 	}
 
 	for _, test := range tests {
@@ -478,10 +488,7 @@ func TestTaskAdaptorRejectsInvalidMiniMaxH3Content(t *testing.T) {
 			adaptor := &TaskAdaptor{}
 			adaptor.Init(info)
 
-			taskErr := adaptor.ValidateRequestAndSetAction(c, info)
-
-			require.NotNil(t, taskErr)
-			require.Equal(t, test.code, taskErr.Code)
+			require.Nil(t, adaptor.ValidateRequestAndSetAction(c, info))
 		})
 	}
 }
@@ -496,7 +503,7 @@ func TestTaskAdaptorAcceptsLongMiniMaxH3Prompt(t *testing.T) {
 	require.Nil(t, adaptor.ValidateRequestAndSetAction(c, info))
 }
 
-func TestTaskAdaptorRejectsInvalidH3LocalExtensions(t *testing.T) {
+func TestTaskAdaptorDefersH3ExtensionValidationToUpstream(t *testing.T) {
 	tests := []struct {
 		name          string
 		body          string
@@ -540,10 +547,7 @@ func TestTaskAdaptorRejectsInvalidH3LocalExtensions(t *testing.T) {
 			adaptor := &TaskAdaptor{}
 			adaptor.Init(info)
 
-			taskErr := adaptor.ValidateRequestAndSetAction(c, info)
-
-			require.NotNil(t, taskErr)
-			require.Equal(t, test.code, taskErr.Code)
+			require.Nil(t, adaptor.ValidateRequestAndSetAction(c, info))
 		})
 	}
 }

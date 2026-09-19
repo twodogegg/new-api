@@ -80,7 +80,8 @@ func Path2RelayMode(path string) int {
 		relayMode = RelayModeResponses
 	} else if strings.HasPrefix(path, "/v1/alpha/search") {
 		relayMode = RelayModeAlphaSearch
-	} else if strings.HasPrefix(path, "/v1/videos/") && strings.HasSuffix(path, "/second-sampling") {
+	} else if strings.HasPrefix(path, "/v1/videos/") &&
+		(strings.HasSuffix(path, "/continue") || strings.HasSuffix(path, "/second-sampling")) {
 		relayMode = RelayModeVideoSubmit
 	} else if strings.HasPrefix(path, "/v1/audio/speech") {
 		relayMode = RelayModeAudioSpeech

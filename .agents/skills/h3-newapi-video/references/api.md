@@ -1,4 +1,4 @@
-# MiniMax H3 网关 API 参考
+# 本地 MiniMax H3 网关 API 参考
 
 所有请求使用 `Authorization: Bearer $NEWAPI_VIDEO_KEY`（网关 `sk-` 令牌）。`NEWAPI_BASE_URL` 是网关根地址，路径如下。与直连本地部署的差异以本文件为准。
 
@@ -12,14 +12,15 @@
 | 查询任务 | `GET /v1/videos/{id}`，`{id}` 为网关公开任务 ID |
 | 取消/删除 | `DELETE /v1/videos/{id}`，仅 H3 支持 |
 | 下载 MP4 | `GET /v1/videos/{id}/content`，成功后才能下载 |
+| 视频续接 | `POST /v1/videos/{id}/continue`，创建新的公开任务 ID |
 | 二次采样 | `POST /v1/videos/{id}/second-sampling`，创建新的公开任务 ID |
 | 当前 API key 的任务列表 | `GET /api/task/token` |
 
 任务列表请求同样使用 `Authorization: Bearer $NEWAPI_VIDEO_KEY`，返回由该 API key 创建的任务；支持 `status`、`platform`、`action`、`p`/`page_size`（或 `page`/`size`）查询参数。
 
-## 模型能力
+## 模型与参数
 
-- `MiniMax-H3`（默认）：官方量化原版底模 + FirstBlockCache 加速 + Sage Attention。
+- `MiniMax-H3`（默认）：本地部署的 H3 原版底模 + FirstBlockCache 加速 + Sage Attention。
 - `h3-goldfish`（金鱼模型）：固定 8 步部署；使用文生视频与参数生视频融合的混合底模、Sage Attention、MysticXXX LoRA（去油腻感 + NSFW）、8 步加速和去油腻感 LoRA。任何 `num_inference_steps` 都会被忽略并强制为 8；`turbo=true` 仍不支持。
 - `h3-singularity`（奇异模型）：使用 `WarmBloodAban/Minimax-h3_Singularity` 微调融合底模，支持 Ref2VA / I2V / T2V / V2V，改善远景脸、动态、运镜和清晰度；使用 Motion Repair LoRA，强度 `0.7`，提升动作连贯性。
 
@@ -36,8 +37,7 @@
   "ratio": "16:9",
   "num_inference_steps": 20,
   "turbo": false,
-  "lora_preset": "none",
-  "watermark": false
+  "lora_preset": "none"
 }
 ```
 
@@ -48,10 +48,11 @@
 - `num_inference_steps`：普通 H3 模型为 1–50；`h3-goldfish` 无论传入何值都强制为 8；`turbo=true` 时必须为 `4`（脚本省略步数时自动填 `4`）。
 - `lora_preset`：`none` / `momo_face` / `aftermidnight` / `hearmeman_hmcumshot`；`lora_strength` 0–2，`momo_face` 默认约 0.8。
 - 兼容原生 `sampling` 对象：`num_inference_steps`、`turbo`、`momo_face`、`momo_face_strength` 分别等价于顶层字段；两侧同名值冲突返回 `400 invalid_sampling`。
-- 禁止字段：`generate_audio`、`seed`、`guidance_scale`、`callback_url`、`negative_prompt`、`cfg_scale`、`aigc_watermark=true`、`watermark=true`，显式传入返回 `400`。
+- 当前本地 H3 上游不接受 `watermark` 字段；实测显式传入 `false` 也会返回 `400`，因此必须省略。
 - 媒体项地址只接受公网 `http(s)` URL、Data URI，或经 `/v1/files` 上传后查询到的 `url`；不接受 `mm_file://`、`asset://`、`file_*` ID。
 - 首帧/尾帧用 `image_url` + `first_frame` / `last_frame`；多模态参考用 `reference_image` / `reference_video` / `reference_audio`。
 - 首尾帧与多模态参考不能混用；参考图/视频/音频上限 9/3/3，音频不能单独作为参考；文本单项最多 7000 字符。
+- 要继续视频，首段必须是 `MiniMax-H3`，带有参考图片、参考视频或与其配对的参考音频，并显式设置 `enable_continuation: true`。当前本地 H3 V2 API 会用它保存 Motion Context；`h3-goldfish` 与 `h3-singularity` 不支持续接。
 
 ## 素材上传流程
 
@@ -79,6 +80,32 @@
 | `scale` | 数值 1–4，默认 `2` |
 | `redraw` | 默认 `保真` |
 
+## 视频续接
+
+首段成功后，向其网关公开任务 ID 发起续接。请求不携带 `model`、`resolution` 或 `ratio`，这些值继承首段：
+
+```json
+{
+  "content": [
+    {"type": "text", "text": "参考人物走进咖啡馆。"},
+    {"type": "image_url", "role": "reference_image", "image_url": {"url": "https://media.example.com/cafe.png"}}
+  ],
+  "duration": 6,
+  "reference_mode": "append",
+  "num_inference_steps": 20
+}
+```
+
+`duration` 必填，范围 4–15 秒；`num_inference_steps` 可选，范围 1–50。`reference_mode` 默认为 `inherit`，可选值如下：
+
+| 值 | 参考素材行为 |
+| --- | --- |
+| `inherit` | 只保留首段素材。 |
+| `append` | 保留首段素材并加入本段素材。 |
+| `replace` | 只使用本段素材。 |
+
+续接请求中的 `content` 必须有非空文本项，可以不加新素材。每一段成功后都会保存新的运动上下文，可使用其新任务 ID 再次续接。
+
 ## 状态与排错
 
 任务状态统一为 `queued`、`processing`、`succeeded`、`failed`；成功后读 `content.video_url`（网关下载地址），或直接调下载端点。取消成功返回 `action: cancel/delete` + `status`；非 H3 任务取消返回 `501`。常见 `400`：`missing_model`、`missing_content`、`missing_duration`、`missing_ratio`、`invalid_duration`、`invalid_content`、`unsupported_parameter`、`invalid_sampling`、`invalid_turbo`。
@@ -93,4 +120,4 @@
 | 素材引用 | `mm_file://{file_id}` 可用 | 必须用上传后查询的 `url`，拒收 `mm_file://` |
 | 首遍分辨率 | `384P`–`2K` | 仅 `384P` / `480P` / `768P` |
 | 二采目标 | `480P`–`2K` | `480P` / `768P` / `1080P` / `2K`，默认 `768P`/`4`/`2`/`保真` |
-| 任务 ID | 上游任务 ID | 网关公开任务 ID，二采返回新 ID |
+| 任务 ID | 上游任务 ID | 网关公开任务 ID，续接/二采返回新 ID |

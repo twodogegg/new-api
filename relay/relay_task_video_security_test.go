@@ -27,6 +27,20 @@ func TestIsH3SecondSamplingResolution(t *testing.T) {
 	}
 }
 
+func TestResolveOriginTaskBoundsContinuationDurationBeforeLookup(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	context, _ := gin.CreateTestContext(httptest.NewRecorder())
+	context.Request = httptest.NewRequest(http.MethodPost, "/v1/videos/task_123/continue", strings.NewReader(`{"content":[{"type":"text","text":"continue"}],"duration":0,"model":"MiniMax-H3"}`))
+	context.Request.Header.Set("Content-Type", "application/json")
+	context.Params = gin.Params{{Key: "task_id", Value: "task_123"}}
+	defer common.CleanupBodyStorage(context)
+
+	taskErr := ResolveOriginTask(context, &relaycommon.RelayInfo{TaskRelayInfo: &relaycommon.TaskRelayInfo{}})
+
+	require.NotNil(t, taskErr)
+	require.Equal(t, "invalid_duration", taskErr.Code)
+}
+
 func TestRelayTaskSubmitRejectsNonUnifiedChannelOnV1Videos(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	context, _ := gin.CreateTestContext(httptest.NewRecorder())

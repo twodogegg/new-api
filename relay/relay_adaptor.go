@@ -2,6 +2,7 @@ package relay
 
 import (
 	"strconv"
+	"strings"
 
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/relay/channel"
@@ -143,7 +144,7 @@ func GetTaskPlatform(c *gin.Context) constant.TaskPlatform {
 
 func GetTaskPlatformForModel(c *gin.Context, upstreamModel string) constant.TaskPlatform {
 	channelType := c.GetInt("channel_type")
-	if channelType == constant.ChannelTypeMiniMax && (upstreamModel == hailuov2.ModelName || upstreamModel == hailuov2.GoldfishModelName || upstreamModel == hailuov2.SingularityModelName) {
+	if channelType == constant.ChannelTypeMiniMax && c.Request != nil && strings.HasPrefix(c.Request.URL.Path, "/v1/videos") {
 		return constant.TaskPlatformMiniMaxV2
 	}
 	if channelType > 0 {

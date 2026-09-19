@@ -27,18 +27,9 @@ const (
 	ModelName                = constant.MiniMaxH3ModelName
 	GoldfishModelName        = constant.MiniMaxH3GoldfishModelName
 	SingularityModelName     = constant.MiniMaxH3SingularityModelName
-	defaultBaseURL           = "https://api.minimaxi.com"
-	legacyBaseURL            = "https://api.minimax.chat"
 	extraImagePrice          = 0.04
 	freeInputImages          = 5
-	minVideoDuration         = 4
-	maxVideoDuration         = 15
 	maxReferenceInputSeconds = 15
-	defaultResolution        = "384P"
-	minInferenceSteps        = 1
-	maxInferenceSteps        = 50
-	turboDefaultSteps        = 4
-	goldfishFixedSteps       = 8
 )
 
 type TaskAdaptor struct {
@@ -59,244 +50,29 @@ func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycom
 		}
 		return nil
 	}
+	if info.Action == constant.TaskActionContinuation {
+		if info.OriginTaskID == "" {
+			return service.TaskErrorWrapperLocal(fmt.Errorf("origin task is required"), "task_not_exist", http.StatusBadRequest)
+		}
+		return nil
+	}
 	if taskErr := relaycommon.ValidateVolcengineVideoRequest(c, info); taskErr != nil {
 		return taskErr
 	}
-	req, err := relaycommon.GetTaskRequest(c)
-	if err != nil {
-		return service.TaskErrorWrapperLocal(err, "invalid_request", http.StatusBadRequest)
-	}
-	if !constant.IsMiniMaxH3Model(info.UpstreamModelName) {
-		return service.TaskErrorWrapperLocal(fmt.Errorf("MiniMax H3 does not support model %q", info.UpstreamModelName), "unsupported_model", http.StatusBadRequest)
-	}
-	if req.GenerateAudio != nil || req.Seed != nil || req.GuidanceScale != nil {
-		return service.TaskErrorWrapperLocal(fmt.Errorf("MiniMax H3 does not support generate_audio, seed, or guidance_scale"), "unsupported_parameter", http.StatusBadRequest)
-	}
-	if info.UpstreamModelName == GoldfishModelName {
-		req.NumInferenceSteps = nil
-		if req.Sampling != nil {
-			req.Sampling.NumInferenceSteps = nil
-		}
-	}
-	if req.Sampling != nil {
-		if req.Sampling.NumInferenceSteps != nil {
-			if req.NumInferenceSteps != nil && *req.NumInferenceSteps != *req.Sampling.NumInferenceSteps {
-				return service.TaskErrorWrapperLocal(fmt.Errorf("num_inference_steps conflicts with sampling.num_inference_steps"), "invalid_sampling", http.StatusBadRequest)
-			}
-			req.NumInferenceSteps = req.Sampling.NumInferenceSteps
-		}
-		if req.Sampling.Turbo != nil {
-			if req.Turbo != nil && *req.Turbo != *req.Sampling.Turbo {
-				return service.TaskErrorWrapperLocal(fmt.Errorf("turbo conflicts with sampling.turbo"), "invalid_sampling", http.StatusBadRequest)
-			}
-			req.Turbo = req.Sampling.Turbo
-		}
-		if req.Sampling.MomoFace != nil && *req.Sampling.MomoFace {
-			if req.LoraPreset != "" && req.LoraPreset != "momo_face" {
-				return service.TaskErrorWrapperLocal(fmt.Errorf("lora_preset conflicts with sampling.momo_face"), "invalid_sampling", http.StatusBadRequest)
-			}
-			req.LoraPreset = "momo_face"
-		}
-		if req.Sampling.MomoFaceStrength != nil {
-			if req.LoraStrength != nil && *req.LoraStrength != *req.Sampling.MomoFaceStrength {
-				return service.TaskErrorWrapperLocal(fmt.Errorf("lora_strength conflicts with sampling.momo_face_strength"), "invalid_sampling", http.StatusBadRequest)
-			}
-			req.LoraStrength = req.Sampling.MomoFaceStrength
-		}
-	}
-	if req.LoraStrength != nil && (*req.LoraStrength < 0 || *req.LoraStrength > 2) {
-		return service.TaskErrorWrapperLocal(fmt.Errorf("lora_strength must be between 0 and 2"), "invalid_lora_strength", http.StatusBadRequest)
-	}
-	if req.LoraPreset != "" && req.LoraPreset != "none" && req.LoraPreset != "momo_face" && req.LoraPreset != "aftermidnight" && req.LoraPreset != "hearmeman_hmcumshot" {
-		return service.TaskErrorWrapperLocal(fmt.Errorf("unsupported lora_preset %q", req.LoraPreset), "invalid_lora_preset", http.StatusBadRequest)
-	}
-	if info.UpstreamModelName == GoldfishModelName {
-		if req.Turbo != nil && *req.Turbo {
-			return service.TaskErrorWrapperLocal(fmt.Errorf("h3-goldfish uses fixed 8 inference steps and does not support turbo"), "invalid_turbo", http.StatusBadRequest)
-		}
-		req.NumInferenceSteps = common.GetPointer(goldfishFixedSteps)
-	}
-	if req.Resolution == "" {
-		req.Resolution = defaultResolution
-	}
-	upstreamRequest := buildVideoRequest(req, info.UpstreamModelName)
-	if code, err := validateVideoRequest(&upstreamRequest); err != nil {
-		return service.TaskErrorWrapperLocal(err, code, http.StatusBadRequest)
-	}
-
+	// H3 evolves independently from this gateway. Keep only the shared request
+	// shape and billing checks above; model capabilities and parameters belong
+	// to the upstream service.
 	info.Action = constant.TaskActionGenerate
-	c.Set("task_request", req)
 	return nil
 }
 
-func buildVideoRequest(req relaycommon.TaskSubmitReq, modelName string) VideoRequest {
-	content := make([]ContentItem, 0, len(req.Content))
-	for _, item := range req.Content {
-		upstreamItem := ContentItem{Type: item.Type}
-		if item.Text != "" {
-			text := item.Text
-			upstreamItem.Text = &text
-		}
-		if item.Role != "" {
-			role := item.Role
-			upstreamItem.Role = &role
-		}
-		switch item.Type {
-		case "image_url":
-			if item.ImageURL != nil {
-				upstreamItem.ImageURL = &URLValue{URL: item.ImageURL.URL}
-			}
-		case "video_url":
-			if item.VideoURL != nil {
-				upstreamItem.VideoURL = &URLValue{URL: item.VideoURL.URL}
-			}
-		case "audio_url":
-			if item.AudioURL != nil {
-				upstreamItem.AudioURL = &URLValue{URL: item.AudioURL.URL}
-			}
-		}
-		content = append(content, upstreamItem)
-	}
-	resolution := req.Resolution
-	if resolution == "" {
-		resolution = defaultResolution
-	}
-	ratio := req.Ratio
-	watermark := false
-	if req.Watermark != nil {
-		watermark = *req.Watermark
-	}
-	steps := req.NumInferenceSteps
-	if req.Turbo != nil && *req.Turbo && steps == nil {
-		steps = common.GetPointer(turboDefaultSteps)
-	}
-	return VideoRequest{
-		Model:             modelName,
-		Content:           content,
-		Resolution:        resolution,
-		Duration:          req.DurationSeconds(),
-		Ratio:             &ratio,
-		NumInferenceSteps: steps,
-		Turbo:             req.Turbo,
-		LoraPreset:        req.LoraPreset,
-		LoraStrength:      req.LoraStrength,
-		AIGCWatermark:     &watermark,
-	}
-}
-
-func validateVideoRequest(req *VideoRequest) (string, error) {
-	maxAllowedDuration := min(maxVideoDuration, relaycommon.MaxTaskDurationSeconds)
-	if req.Duration < minVideoDuration || req.Duration > maxAllowedDuration {
-		return "invalid_duration", fmt.Errorf("duration must be between %d and %d", minVideoDuration, maxAllowedDuration)
-	}
-	if req.Resolution != "384P" && req.Resolution != "480P" && req.Resolution != "768P" {
-		return "invalid_resolution", fmt.Errorf("resolution must be 384P, 480P, or 768P")
-	}
-	if req.CallbackURL != nil {
-		return "unsupported_callback_url", fmt.Errorf("callback_url is not supported")
-	}
-	if req.AIGCWatermark != nil && *req.AIGCWatermark {
-		return "unsupported_parameter", fmt.Errorf("MiniMax H3 only supports aigc_watermark=false")
-	}
-	if req.NumInferenceSteps != nil && (*req.NumInferenceSteps < minInferenceSteps || *req.NumInferenceSteps > maxInferenceSteps) {
-		return "invalid_num_inference_steps", fmt.Errorf("num_inference_steps must be between %d and %d", minInferenceSteps, maxInferenceSteps)
-	}
-	validRatios := map[string]bool{
-		"adaptive": true, "21:9": true, "16:9": true, "4:3": true,
-		"1:1": true, "3:4": true, "9:16": true,
-	}
-	ratio := ""
-	if req.Ratio != nil {
-		ratio = *req.Ratio
-	}
-	if ratio != "" && !validRatios[ratio] {
-		return "invalid_ratio", fmt.Errorf("unsupported ratio")
-	}
-
-	hasPrompt := false
-	hasFrame := false
-	hasReferenceImage := false
-	hasReferenceVideo := false
-	hasReferenceAudio := false
-	firstFrames := 0
-	lastFrames := 0
-	referenceImages := 0
-	referenceVideos := 0
-	referenceAudios := 0
-
-	for _, item := range req.Content {
-		role := ""
-		if item.Role != nil {
-			role = *item.Role
-		}
-		switch item.Type {
-		case "text":
-			if item.Text == nil || strings.TrimSpace(*item.Text) == "" {
-				continue
-			}
-			hasPrompt = true
-		case "image_url":
-			if item.ImageURL == nil || strings.TrimSpace(item.ImageURL.URL) == "" {
-				return "invalid_content", fmt.Errorf("image_url is required")
-			}
-			switch role {
-			case "", "first_frame":
-				hasFrame = true
-				firstFrames++
-			case "last_frame":
-				hasFrame = true
-				lastFrames++
-			case "reference_image":
-				hasReferenceImage = true
-				referenceImages++
-			default:
-				return "invalid_content", fmt.Errorf("invalid image role")
-			}
-		case "video_url":
-			if item.VideoURL == nil || strings.TrimSpace(item.VideoURL.URL) == "" || role != "reference_video" {
-				return "invalid_content", fmt.Errorf("invalid reference video")
-			}
-			hasReferenceVideo = true
-			referenceVideos++
-		case "audio_url":
-			if item.AudioURL == nil || strings.TrimSpace(item.AudioURL.URL) == "" || role != "reference_audio" {
-				return "invalid_content", fmt.Errorf("invalid reference audio")
-			}
-			hasReferenceAudio = true
-			referenceAudios++
-		default:
-			return "invalid_content", fmt.Errorf("unsupported content type")
-		}
-	}
-
-	if !hasPrompt {
-		return "invalid_content", fmt.Errorf("content must include a non-empty text item")
-	}
-	if firstFrames > 1 || lastFrames > 1 || referenceImages > 9 || referenceVideos > 3 || referenceAudios > 3 {
-		return "invalid_content", fmt.Errorf("content exceeds media count limits")
-	}
-	hasReference := hasReferenceImage || hasReferenceVideo || hasReferenceAudio
-	if hasFrame && hasReference {
-		return "invalid_content", fmt.Errorf("frame and reference inputs are mutually exclusive")
-	}
-	if hasReferenceAudio && !hasReferenceImage && !hasReferenceVideo {
-		return "invalid_content", fmt.Errorf("reference audio requires a reference image or video")
-	}
-	if !hasFrame && !hasReference && (ratio == "" || ratio == "adaptive") {
-		return "invalid_ratio", fmt.Errorf("text generation requires a non-adaptive ratio")
-	}
-	if hasFrame && ratio != "adaptive" {
-		return "invalid_ratio", fmt.Errorf("first_frame and last_frame generation requires ratio adaptive")
-	}
-	if req.Turbo != nil && *req.Turbo {
-		if req.NumInferenceSteps == nil || *req.NumInferenceSteps != turboDefaultSteps {
-			return "invalid_turbo", fmt.Errorf("turbo requires num_inference_steps to be %d", turboDefaultSteps)
-		}
-	}
-	return "", nil
-}
-
 func (a *TaskAdaptor) BuildRequestURL(info *relaycommon.RelayInfo) (string, error) {
+	if a.baseURL == "" {
+		return "", fmt.Errorf("local H3 upstream base URL is required")
+	}
+	if info.Action == constant.TaskActionContinuation && info.OriginTaskID != "" {
+		return a.baseURL + "/v2/video_generation/" + url.PathEscape(info.OriginTaskID) + "/continue", nil
+	}
 	// 二采沿用首遍任务的 latent，必须调用同一任务的专用 endpoint。
 	// 由 relay info 注入 origin task id，普通生成仍走 /v2/video_generation。
 	if info.Action == constant.TaskActionSecondSampling && info.OriginTaskID != "" {
@@ -337,11 +113,23 @@ func (a *TaskAdaptor) BuildRequestBody(c *gin.Context, info *relaycommon.RelayIn
 		}
 		return bytes.NewReader(data), nil
 	}
-	req, err := relaycommon.GetTaskRequest(c)
-	if err != nil {
+	if info.Action == constant.TaskActionContinuation {
+		value, exists := c.Get("continuation_request")
+		if !exists {
+			return nil, fmt.Errorf("continuation parameters are missing")
+		}
+		data, err := common.Marshal(value)
+		if err != nil {
+			return nil, err
+		}
+		return bytes.NewReader(data), nil
+	}
+	var request map[string]any
+	if err := common.UnmarshalBodyReusable(c, &request); err != nil {
 		return nil, err
 	}
-	data, err := common.Marshal(buildVideoRequest(req, info.UpstreamModelName))
+	request["model"] = info.UpstreamModelName
+	data, err := common.Marshal(request)
 	if err != nil {
 		return nil, err
 	}
@@ -518,11 +306,11 @@ func (a *TaskAdaptor) AdjustBillingOnCompleteChecked(task *model.Task, _ *relayc
 	}
 	var response QueryResponse
 	if err := common.Unmarshal(task.Data, &response); err != nil {
-		logger.LogWarn(context.Background(), fmt.Sprintf("MiniMax H3 task %s keeps its pre-consumed quota because completion usage could not be decoded: %v", task.TaskID, err))
+		logger.LogWarn(context.Background(), fmt.Sprintf("local H3 task %s keeps its pre-consumed quota because completion usage could not be decoded: %v", task.TaskID, err))
 		return 0, nil
 	}
 	if response.Task.Usage.TotalSeconds <= 0 {
-		logger.LogWarn(context.Background(), fmt.Sprintf("MiniMax H3 task %s keeps its pre-consumed quota because completion usage is unavailable", task.TaskID))
+		logger.LogWarn(context.Background(), fmt.Sprintf("local H3 task %s keeps its pre-consumed quota because completion usage is unavailable", task.TaskID))
 		return 0, nil
 	}
 
@@ -540,9 +328,5 @@ func (a *TaskAdaptor) AdjustBillingOnCompleteChecked(task *model.Task, _ *relayc
 func (a *TaskAdaptor) UseCompletionBilling() {}
 
 func normalizeBaseURL(baseURL string) string {
-	baseURL = strings.TrimRight(baseURL, "/")
-	if baseURL == "" || baseURL == legacyBaseURL {
-		return defaultBaseURL
-	}
-	return baseURL
+	return strings.TrimRight(baseURL, "/")
 }

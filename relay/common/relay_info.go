@@ -868,37 +868,38 @@ type TaskRelayInfo struct {
 }
 
 type TaskSubmitReq struct {
-	Prompt            string                 `json:"prompt"`
-	Model             string                 `json:"model,omitempty"`
-	Mode              string                 `json:"mode,omitempty"`
-	Image             string                 `json:"image,omitempty"`
-	Images            []string               `json:"images,omitempty"`
-	Video             any                    `json:"video,omitempty"`
-	Size              string                 `json:"size,omitempty"`
-	Resolution        string                 `json:"resolution,omitempty"`
-	AspectRatio       string                 `json:"aspect_ratio,omitempty"`
-	Ratio             string                 `json:"ratio,omitempty"`
-	Duration          int                    `json:"duration,omitempty"`
-	Seconds           string                 `json:"seconds,omitempty"`
-	InputReference    string                 `json:"input_reference,omitempty"`
-	FirstFrameURL     string                 `json:"first_frame_url,omitempty"`
-	LastFrameURL      string                 `json:"last_frame_url,omitempty"`
-	ReferenceImages   []string               `json:"reference_images,omitempty"`
-	ReferenceVideos   []string               `json:"reference_videos,omitempty"`
-	ReferenceAudios   []string               `json:"reference_audios,omitempty"`
-	Content           []VideoContentItem     `json:"content,omitempty"`
-	GenerateAudio     *bool                  `json:"generate_audio,omitempty"`
-	Watermark         *bool                  `json:"watermark,omitempty"`
-	NumInferenceSteps *int                   `json:"num_inference_steps,omitempty"`
-	Turbo             *bool                  `json:"turbo,omitempty"`
-	LoraPreset        string                 `json:"lora_preset,omitempty"`
-	LoraStrength      *float64               `json:"lora_strength,omitempty"`
-	Sampling          *VideoSampling         `json:"sampling,omitempty"`
-	Seed              *int                   `json:"seed,omitempty"`
-	GuidanceScale     *float64               `json:"guidance_scale,omitempty"`
-	Metadata          map[string]interface{} `json:"metadata,omitempty"`
-	durationSet       bool
-	secondsSet        bool
+	Prompt             string                 `json:"prompt"`
+	Model              string                 `json:"model,omitempty"`
+	Mode               string                 `json:"mode,omitempty"`
+	Image              string                 `json:"image,omitempty"`
+	Images             []string               `json:"images,omitempty"`
+	Video              any                    `json:"video,omitempty"`
+	Size               string                 `json:"size,omitempty"`
+	Resolution         string                 `json:"resolution,omitempty"`
+	AspectRatio        string                 `json:"aspect_ratio,omitempty"`
+	Ratio              string                 `json:"ratio,omitempty"`
+	Duration           int                    `json:"duration,omitempty"`
+	Seconds            string                 `json:"seconds,omitempty"`
+	InputReference     string                 `json:"input_reference,omitempty"`
+	FirstFrameURL      string                 `json:"first_frame_url,omitempty"`
+	LastFrameURL       string                 `json:"last_frame_url,omitempty"`
+	ReferenceImages    []string               `json:"reference_images,omitempty"`
+	ReferenceVideos    []string               `json:"reference_videos,omitempty"`
+	ReferenceAudios    []string               `json:"reference_audios,omitempty"`
+	Content            []VideoContentItem     `json:"content,omitempty"`
+	GenerateAudio      *bool                  `json:"generate_audio,omitempty"`
+	Watermark          *bool                  `json:"watermark,omitempty"`
+	NumInferenceSteps  *int                   `json:"num_inference_steps,omitempty"`
+	Turbo              *bool                  `json:"turbo,omitempty"`
+	LoraPreset         string                 `json:"lora_preset,omitempty"`
+	LoraStrength       *float64               `json:"lora_strength,omitempty"`
+	Sampling           *VideoSampling         `json:"sampling,omitempty"`
+	EnableContinuation *bool                  `json:"enable_continuation,omitempty"`
+	Seed               *int                   `json:"seed,omitempty"`
+	GuidanceScale      *float64               `json:"guidance_scale,omitempty"`
+	Metadata           map[string]interface{} `json:"metadata,omitempty"`
+	durationSet        bool
+	secondsSet         bool
 }
 
 // VideoSampling is the MiniMax H3 native sampling object. New API maps the
