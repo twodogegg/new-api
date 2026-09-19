@@ -13,6 +13,7 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	commonRelay "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relaykit/dto"
+	"gorm.io/gorm"
 )
 
 type TaskStatus string
@@ -54,6 +55,8 @@ type Task struct {
 	UpdatedAt  int64                 `json:"updated_at"`
 	TaskID     string                `json:"task_id" gorm:"type:varchar(191);index"` // 第三方id，不一定有/ song id\ Task id
 	Platform   constant.TaskPlatform `json:"platform" gorm:"type:varchar(30);index"` // 平台
+	ModelName  string                `json:"model_name" gorm:"type:varchar(191);index"`
+	Duration   int                   `json:"duration" gorm:"index"`
 	UserId     int                   `json:"user_id" gorm:"index"`
 	Group      string                `json:"group" gorm:"type:varchar(50)"` // 修正计费用
 	ChannelId  int                   `json:"channel_id" gorm:"index"`
@@ -284,6 +287,8 @@ type SyncTaskQueryParams struct {
 	Platform       constant.TaskPlatform
 	ChannelID      string
 	TaskID         string
+	ModelName      string
+	Duration       int
 	UserID         string
 	Action         string
 	Status         string
@@ -334,10 +339,60 @@ func InitTask(platform constant.TaskPlatform, relayInfo *commonRelay.RelayInfo) 
 		Progress:    "0%",
 		ChannelId:   relayInfo.ChannelId,
 		Platform:    platform,
+		ModelName:   properties.OriginModelName,
 		Properties:  properties,
 		PrivateData: privateData,
 	}
 	return t
+}
+
+func applyTaskListFilters(query *gorm.DB, queryParams SyncTaskQueryParams) *gorm.DB {
+	if queryParams.ModelName != "" {
+		query = query.Where("LOWER(model_name) LIKE LOWER(?)", "%"+queryParams.ModelName+"%")
+	}
+	if queryParams.Duration > 0 {
+		query = query.Where("duration = ?", queryParams.Duration)
+	}
+	return query
+}
+
+const taskListFieldsBackfillOption = "TaskListFieldsBackfillV1"
+
+func BackfillTaskListFields() error {
+	var count int64
+	if err := DB.Model(&Option{}).Where("key = ?", taskListFieldsBackfillOption).Count(&count).Error; err != nil || count > 0 {
+		return err
+	}
+
+	return DB.Transaction(func(tx *gorm.DB) error {
+		var tasks []Task
+		err := tx.Order("id").FindInBatches(&tasks, 1000, func(batchTx *gorm.DB, _ int) error {
+			for _, task := range tasks {
+				modelName := task.Properties.OriginModelName
+				if modelName == "" {
+					modelName = task.Properties.UpstreamModelName
+				}
+				duration := 0
+				if task.PrivateData.VideoRequest != nil {
+					duration = task.PrivateData.VideoRequest.Duration
+				}
+				if task.ModelName == modelName && task.Duration == duration {
+					continue
+				}
+				if err := batchTx.Model(&Task{}).Where("id = ?", task.ID).Updates(map[string]any{
+					"model_name": modelName,
+					"duration":   duration,
+				}).Error; err != nil {
+					return err
+				}
+			}
+			return nil
+		}).Error
+		if err != nil {
+			return err
+		}
+		return tx.Create(&Option{Key: taskListFieldsBackfillOption, Value: "true"}).Error
+	})
 }
 
 // getTokenTasks returns tasks owned by userId and issued with tokenId. New
@@ -351,6 +406,7 @@ func getTokenTasks(userId int, tokenId int, queryParams SyncTaskQueryParams) []*
 
 	query := DB.Where("user_id = ?", userId).
 		Where("(token_id = ? OR token_id = 0)", tokenId)
+	query = applyTaskListFilters(query, queryParams)
 	if queryParams.TaskID != "" {
 		query = query.Where("task_id = ?", queryParams.TaskID)
 	}
@@ -422,6 +478,7 @@ func TaskGetAllUserTask(userId int, startIdx int, num int, queryParams SyncTaskQ
 
 	// 初始化查询构建器
 	query := DB.Where("user_id = ?", userId)
+	query = applyTaskListFilters(query, queryParams)
 
 	if queryParams.TaskID != "" {
 		query = query.Where("task_id = ?", queryParams.TaskID)
@@ -458,6 +515,7 @@ func TaskGetAllTasks(startIdx int, num int, queryParams SyncTaskQueryParams) []*
 
 	// 初始化查询构建器
 	query := DB
+	query = applyTaskListFilters(query, queryParams)
 
 	// 添加过滤条件
 	if queryParams.ChannelID != "" {
@@ -686,6 +744,7 @@ type TaskQuotaUsage struct {
 func TaskCountAllTasks(queryParams SyncTaskQueryParams) int64 {
 	var total int64
 	query := DB.Model(&Task{})
+	query = applyTaskListFilters(query, queryParams)
 	if queryParams.ChannelID != "" {
 		query = query.Where("channel_id = ?", queryParams.ChannelID)
 	}
@@ -721,6 +780,7 @@ func TaskCountAllTasks(queryParams SyncTaskQueryParams) int64 {
 func TaskCountAllUserTask(userId int, queryParams SyncTaskQueryParams) int64 {
 	var total int64
 	query := DB.Model(&Task{}).Where("user_id = ?", userId)
+	query = applyTaskListFilters(query, queryParams)
 	if queryParams.TaskID != "" {
 		query = query.Where("task_id = ?", queryParams.TaskID)
 	}

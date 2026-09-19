@@ -37,6 +37,7 @@ import {
 } from '../dialogs/audio-preview-dialog'
 import { FailReasonDialog } from '../dialogs/fail-reason-dialog'
 import { TaskDetailsDialog } from '../dialogs/task-details-dialog'
+import { ModelBadge } from '../model-badge'
 import { useUsageLogsContext } from '../usage-logs-provider'
 import {
   createDurationColumn,
@@ -190,11 +191,28 @@ export function useTaskLogsColumns(isAdmin: boolean): ColumnDef<TaskLog>[] {
       },
       meta: { mobileTitle: true },
     },
+    {
+      accessorKey: 'model_name',
+      header: t('Model'),
+      cell: ({ row }) => {
+        const modelName = row.getValue('model_name') as string
+        return modelName ? <ModelBadge modelName={modelName} /> : '-'
+      },
+    },
     createDurationColumn<TaskLog>({
+      id: 'full_duration',
       submitTimeKey: 'submit_time',
       finishTimeKey: 'finish_time',
       unit: 'seconds',
-      headerLabel: t('Duration'),
+      headerLabel: t('Full Duration'),
+      warningThresholdSec: 300,
+    }),
+    createDurationColumn<TaskLog>({
+      id: 'actual_duration',
+      submitTimeKey: 'start_time',
+      finishTimeKey: 'finish_time',
+      unit: 'seconds',
+      headerLabel: t('Actual Duration'),
       warningThresholdSec: 300,
     }),
     {

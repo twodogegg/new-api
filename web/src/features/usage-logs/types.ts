@@ -68,6 +68,8 @@ export interface DrawingLogFilters extends CommonFilters {
  */
 export interface TaskLogFilters extends CommonFilters {
   taskId?: string
+  model?: string
+  duration?: string
 }
 
 /**
@@ -298,6 +300,8 @@ export interface TaskLog {
   user_id: number
   username?: string
   platform: string // suno, kling, runway, etc.
+  model_name?: string
+  duration?: number
   task_id: string
   action: string // MUSIC, LYRICS, GENERATE, TEXT_GENERATE, etc.
   channel_id: number
@@ -462,6 +466,8 @@ export interface GetTaskLogsParams {
   page_size?: number
   channel_id?: string
   task_id?: string
+  model_name?: string
+  duration?: number
   start_timestamp?: number
   end_timestamp?: number
 }

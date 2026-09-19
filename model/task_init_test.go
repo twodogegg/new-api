@@ -31,6 +31,16 @@ func TestInitTaskStoresVideoUpstreamKey(t *testing.T) {
 	}
 }
 
+func TestInitTaskStoresModelNameForTaskLogFiltering(t *testing.T) {
+	task := InitTask(constant.TaskPlatform("video"), &relaycommon.RelayInfo{
+		OriginModelName: "MiniMax-H3",
+		ChannelMeta:     &relaycommon.ChannelMeta{},
+		TaskRelayInfo:   &relaycommon.TaskRelayInfo{},
+	})
+
+	require.Equal(t, "MiniMax-H3", task.ModelName)
+}
+
 func TestOpenAIVideoCompletedAtOnlyForTerminalStatus(t *testing.T) {
 	for _, status := range []TaskStatus{TaskStatusQueued, TaskStatusInProgress} {
 		video := (&Task{Status: status, UpdatedAt: 123}).ToOpenAIVideo()

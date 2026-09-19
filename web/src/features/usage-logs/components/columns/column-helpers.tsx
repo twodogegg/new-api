@@ -20,6 +20,7 @@ import type { ColumnDef } from '@tanstack/react-table'
 import { Zap } from 'lucide-react'
 /* eslint-disable react-refresh/only-export-components */
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 import { DataTableColumnHeader } from '@/components/data-table'
 import { StatusBadge } from '@/components/status-badge'
@@ -103,6 +104,7 @@ export function createTimestampColumn<T>(config: {
  * Create a duration column - pill style matching common logs timing
  */
 export function createDurationColumn<T>(config: {
+  id?: string
   submitTimeKey: string
   finishTimeKey: string
   unit?: 'seconds' | 'milliseconds'
@@ -110,6 +112,7 @@ export function createDurationColumn<T>(config: {
   warningThresholdSec?: number
 }): ColumnDef<T> {
   const {
+    id = 'duration',
     submitTimeKey,
     finishTimeKey,
     unit = 'milliseconds',
@@ -118,11 +121,12 @@ export function createDurationColumn<T>(config: {
   } = config
 
   return {
-    id: 'duration',
+    id,
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title={headerLabel} />
     ),
-    cell: ({ row }) => {
+    cell: function DurationCell({ row }) {
+      const { t } = useTranslation()
       const log = row.original as Record<string, unknown>
       const duration = formatDuration(
         log[submitTimeKey] as number | undefined,
@@ -134,6 +138,7 @@ export function createDurationColumn<T>(config: {
         return <span className='text-muted-foreground/60 text-xs'>-</span>
       }
 
+      const seconds = Math.round(duration.durationSec)
       const variant =
         duration.durationSec > warningThresholdSec ? 'danger' : 'success'
 
@@ -148,7 +153,7 @@ export function createDurationColumn<T>(config: {
 
       return (
         <StatusBadge
-          label={`${duration.durationSec.toFixed(1)}s`}
+          label={formatDurationText(seconds, t)}
           variant={variant}
           size='sm'
           copyable={false}
@@ -158,6 +163,22 @@ export function createDurationColumn<T>(config: {
     },
     meta: { label: headerLabel },
   }
+}
+
+export function formatDurationText(
+  seconds: number,
+  t: (key: string) => string
+): string {
+  if (seconds < 60) return `${seconds}${t('seconds')}`
+
+  const minutes = Math.floor(seconds / 60)
+  const remainingSeconds = seconds % 60
+  if (minutes < 60) {
+    return `${minutes}${t('m')} ${remainingSeconds}${t('seconds')}`
+  }
+
+  const hours = Math.floor(minutes / 60)
+  return `${hours}${t('h')} ${minutes % 60}${t('m')} ${remainingSeconds}${t('seconds')}`
 }
 
 /**

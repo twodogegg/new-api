@@ -298,6 +298,9 @@ func migrateDB() error {
 	if err != nil {
 		return err
 	}
+	if err := BackfillTaskListFields(); err != nil {
+		common.SysError("failed to backfill task list fields: " + err.Error())
+	}
 	if err := BackfillImageLogImageCounts(); err != nil {
 		common.SysError("failed to backfill image log image counts: " + err.Error())
 	}

@@ -379,6 +379,9 @@ function TaskLogsCard<TData>({
   const taskIdCell = cells.get('task_id')
   const statusCell = cells.get('status')
   const submitTimeCell = cells.get('submit_time')
+  const modelCell = cells.get('model_name')
+  const fullDurationCell = cells.get('full_duration')
+  const actualDurationCell = cells.get('actual_duration')
 
   return (
     <div className='space-y-2.5'>
@@ -389,6 +392,9 @@ function TaskLogsCard<TData>({
 
       <div className='grid grid-cols-2 gap-1.5'>
         <SummaryField label={t('Submit Time')} cell={submitTimeCell} />
+        <SummaryField label={t('Model')} cell={modelCell} />
+        <SummaryField label={t('Full Duration')} cell={fullDurationCell} />
+        <SummaryField label={t('Actual Duration')} cell={actualDurationCell} />
         <SummaryField label={t('User')} cell={cells.get('user')} primaryOnly />
         <SummaryField
           label={t('Result')}

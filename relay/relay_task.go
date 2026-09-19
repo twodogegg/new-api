@@ -849,12 +849,22 @@ func TaskModel2Dto(task *model.Task) *dto.TaskDto {
 			data = redactVideoResponseBody(task.Data, task.TaskID)
 		}
 	}
+	modelName := task.ModelName
+	if modelName == "" {
+		modelName = task.Properties.OriginModelName
+	}
+	duration := task.Duration
+	if duration == 0 && task.PrivateData.VideoRequest != nil {
+		duration = task.PrivateData.VideoRequest.Duration
+	}
 	return &dto.TaskDto{
 		ID:         task.ID,
 		CreatedAt:  task.CreatedAt,
 		UpdatedAt:  task.UpdatedAt,
 		TaskID:     task.TaskID,
 		Platform:   string(task.Platform),
+		ModelName:  modelName,
+		Duration:   duration,
 		UserId:     task.UserId,
 		Group:      task.Group,
 		ChannelId:  task.ChannelId,

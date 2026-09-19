@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"errors"
 	"strconv"
 
 	"github.com/QuantumNous/new-api/common"
@@ -13,15 +14,34 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+func parseTaskDuration(c *gin.Context) (int, error) {
+	durationText := c.Query("duration")
+	if durationText == "" {
+		return 0, nil
+	}
+	duration, err := strconv.Atoi(durationText)
+	if err != nil || duration <= 0 {
+		common.ApiErrorMsg(c, "invalid duration")
+		return 0, errors.New("invalid duration")
+	}
+	return duration, nil
+}
+
 func GetAllTask(c *gin.Context) {
 	pageInfo := common.GetPageQuery(c)
 
 	startTimestamp, _ := strconv.ParseInt(c.Query("start_timestamp"), 10, 64)
 	endTimestamp, _ := strconv.ParseInt(c.Query("end_timestamp"), 10, 64)
 	// 解析其他查询参数
+	duration, err := parseTaskDuration(c)
+	if err != nil {
+		return
+	}
 	queryParams := model.SyncTaskQueryParams{
 		Platform:       constant.TaskPlatform(c.Query("platform")),
 		TaskID:         c.Query("task_id"),
+		ModelName:      c.Query("model_name"),
+		Duration:       duration,
 		Status:         c.Query("status"),
 		Action:         c.Query("action"),
 		StartTimestamp: startTimestamp,
@@ -44,9 +64,15 @@ func GetUserTask(c *gin.Context) {
 	startTimestamp, _ := strconv.ParseInt(c.Query("start_timestamp"), 10, 64)
 	endTimestamp, _ := strconv.ParseInt(c.Query("end_timestamp"), 10, 64)
 
+	duration, err := parseTaskDuration(c)
+	if err != nil {
+		return
+	}
 	queryParams := model.SyncTaskQueryParams{
 		Platform:       constant.TaskPlatform(c.Query("platform")),
 		TaskID:         c.Query("task_id"),
+		ModelName:      c.Query("model_name"),
+		Duration:       duration,
 		Status:         c.Query("status"),
 		Action:         c.Query("action"),
 		StartTimestamp: startTimestamp,
@@ -77,9 +103,15 @@ func GetTokenTask(c *gin.Context) {
 
 	startTimestamp, _ := strconv.ParseInt(c.Query("start_timestamp"), 10, 64)
 	endTimestamp, _ := strconv.ParseInt(c.Query("end_timestamp"), 10, 64)
+	duration, err := parseTaskDuration(c)
+	if err != nil {
+		return
+	}
 	queryParams := model.SyncTaskQueryParams{
 		Platform:       constant.TaskPlatform(c.Query("platform")),
 		TaskID:         c.Query("task_id"),
+		ModelName:      c.Query("model_name"),
+		Duration:       duration,
 		Status:         c.Query("status"),
 		Action:         c.Query("action"),
 		StartTimestamp: startTimestamp,

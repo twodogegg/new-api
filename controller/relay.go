@@ -609,6 +609,7 @@ func RelayTask(c *gin.Context) {
 				snapshot.Duration = int(task.PrivateData.BillingContext.OtherRatios["seconds"])
 			}
 			task.PrivateData.VideoRequest = snapshot
+			task.Duration = snapshot.Duration
 		}
 		task.Quota = result.Quota
 		task.Data = result.TaskData

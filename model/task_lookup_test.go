@@ -56,3 +56,21 @@ func TestTaskGetAllTokenTaskScopesByTokenAndSupportsLegacyRows(t *testing.T) {
 	succeeded.Status = "succeeded"
 	require.Len(t, TaskGetAllTokenTask(userID, tokenID, 0, 20, succeeded), 1)
 }
+
+func TestTaskListFiltersMatchModelAndGenerationDuration(t *testing.T) {
+	const userID = 702
+	tasks := []*Task{
+		{TaskID: "task-filter-match", UserId: userID, ModelName: "MiniMax-H3", Duration: 11},
+		{TaskID: "task-filter-model", UserId: userID, ModelName: "MiniMax-H3", Duration: 5},
+		{TaskID: "task-filter-duration", UserId: userID, ModelName: "other-model", Duration: 11},
+	}
+	for _, task := range tasks {
+		require.NoError(t, DB.Create(task).Error)
+	}
+
+	query := SyncTaskQueryParams{ModelName: "minimax", Duration: 11}
+	items := TaskGetAllUserTask(userID, 0, 20, query)
+	require.Len(t, items, 1)
+	require.Equal(t, "task-filter-match", items[0].TaskID)
+	require.Equal(t, int64(1), TaskCountAllUserTask(userID, query))
+}
