@@ -139,6 +139,7 @@ func ResolveOriginTask(c *gin.Context, info *relaycommon.RelayInfo) *dto.TaskErr
 			DITSteps         int     `json:"dit_steps"`
 			Scale            float64 `json:"scale"`
 			Redraw           string  `json:"redraw"`
+			Front            bool    `json:"front"`
 		}
 		body, err := io.ReadAll(c.Request.Body)
 		if err != nil {

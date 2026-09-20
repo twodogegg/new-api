@@ -66,6 +66,7 @@ func TestTaskAdaptorBuildsContinuationRequest(t *testing.T) {
 		"duration":            6,
 		"reference_mode":      "append",
 		"num_inference_steps": 20,
+		"front":               true,
 	})
 	info := &relaycommon.RelayInfo{TaskRelayInfo: &relaycommon.TaskRelayInfo{OriginTaskID: "first-task"}}
 	info.Action = constant.TaskActionContinuation
@@ -79,7 +80,7 @@ func TestTaskAdaptorBuildsContinuationRequest(t *testing.T) {
 	require.NoError(t, err)
 	data, err := io.ReadAll(body)
 	require.NoError(t, err)
-	require.JSONEq(t, `{"content":[{"type":"text","text":"人物走进咖啡馆"},{"type":"image_url","image_url":{"url":"https://example.com/cafe.png"},"role":"reference_image"}],"duration":6,"reference_mode":"append","num_inference_steps":20}`, string(data))
+	require.JSONEq(t, `{"content":[{"type":"text","text":"人物走进咖啡馆"},{"type":"image_url","image_url":{"url":"https://example.com/cafe.png"},"role":"reference_image"}],"duration":6,"reference_mode":"append","num_inference_steps":20,"front":true}`, string(data))
 }
 
 func TestTaskAdaptorOmitsModelFromSecondSamplingUpstreamRequest(t *testing.T) {
@@ -89,6 +90,7 @@ func TestTaskAdaptorOmitsModelFromSecondSamplingUpstreamRequest(t *testing.T) {
 		"dit_steps":         4,
 		"scale":             2.0,
 		"redraw":            "保真",
+		"front":             true,
 	})
 	info := &relaycommon.RelayInfo{
 		ChannelMeta:     &relaycommon.ChannelMeta{UpstreamModelName: ModelName},
@@ -100,7 +102,7 @@ func TestTaskAdaptorOmitsModelFromSecondSamplingUpstreamRequest(t *testing.T) {
 	require.NoError(t, err)
 	data, err := io.ReadAll(body)
 	require.NoError(t, err)
-	require.JSONEq(t, `{"target_resolution":"2K","dit_steps":4,"scale":2,"redraw":"保真"}`, string(data))
+	require.JSONEq(t, `{"target_resolution":"2K","dit_steps":4,"scale":2,"redraw":"保真","front":true}`, string(data))
 }
 
 func TestTaskAdaptorFetchesAndParsesSucceededTask(t *testing.T) {
@@ -345,6 +347,27 @@ func TestTaskAdaptorDoesNotInventH3Defaults(t *testing.T) {
 	data, err := io.ReadAll(requestBody)
 	require.NoError(t, err)
 	require.JSONEq(t, `{"model":"MiniMax-H3","content":[{"type":"text","text":"雨夜中的未来城市"}],"duration":5,"ratio":"16:9","turbo":true}`, string(data))
+}
+
+func TestTaskAdaptorAppliesChannelParamOverride(t *testing.T) {
+	c, info := newVideoContext(`{
+		"model":"MiniMax-H3",
+		"content":[{"type":"text","text":"雨夜中的未来城市"}],
+		"duration":5,
+		"ratio":"16:9"
+	}`)
+	defer common.CleanupBodyStorage(c)
+	info.ParamOverride = map[string]interface{}{"front": true}
+
+	adaptor := &TaskAdaptor{}
+	adaptor.Init(info)
+	require.Nil(t, adaptor.ValidateRequestAndSetAction(c, info))
+
+	requestBody, err := adaptor.BuildRequestBody(c, info)
+	require.NoError(t, err)
+	data, err := io.ReadAll(requestBody)
+	require.NoError(t, err)
+	require.JSONEq(t, `{"model":"MiniMax-H3","content":[{"type":"text","text":"雨夜中的未来城市"}],"duration":5,"ratio":"16:9","front":true}`, string(data))
 }
 
 func TestTaskAdaptorDoesNotRewriteGoldfishParameters(t *testing.T) {

@@ -88,6 +88,17 @@ func (a *TaskAdaptor) BuildRequestHeader(_ *gin.Context, req *http.Request, _ *r
 	return nil
 }
 
+func requestBodyWithChannelOverride(data []byte, info *relaycommon.RelayInfo) (io.Reader, error) {
+	if info.ChannelMeta != nil && len(info.ParamOverride) > 0 {
+		var err error
+		data, err = relaycommon.ApplyParamOverrideWithRelayInfo(data, info)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return bytes.NewReader(data), nil
+}
+
 func (a *TaskAdaptor) BuildRequestBody(c *gin.Context, info *relaycommon.RelayInfo) (io.Reader, error) {
 	if info.Action == constant.TaskActionSecondSampling {
 		value, exists := c.Get("second_sampling_request")
@@ -99,6 +110,7 @@ func (a *TaskAdaptor) BuildRequestBody(c *gin.Context, info *relaycommon.RelayIn
 			DITSteps         int     `json:"dit_steps"`
 			Scale            float64 `json:"scale"`
 			Redraw           string  `json:"redraw"`
+			Front            bool    `json:"front,omitempty"`
 		}{}
 		valueData, err := common.Marshal(value)
 		if err != nil {
@@ -111,7 +123,7 @@ func (a *TaskAdaptor) BuildRequestBody(c *gin.Context, info *relaycommon.RelayIn
 		if err != nil {
 			return nil, err
 		}
-		return bytes.NewReader(data), nil
+		return requestBodyWithChannelOverride(data, info)
 	}
 	if info.Action == constant.TaskActionContinuation {
 		value, exists := c.Get("continuation_request")
@@ -122,7 +134,7 @@ func (a *TaskAdaptor) BuildRequestBody(c *gin.Context, info *relaycommon.RelayIn
 		if err != nil {
 			return nil, err
 		}
-		return bytes.NewReader(data), nil
+		return requestBodyWithChannelOverride(data, info)
 	}
 	var request map[string]any
 	if err := common.UnmarshalBodyReusable(c, &request); err != nil {
@@ -133,7 +145,7 @@ func (a *TaskAdaptor) BuildRequestBody(c *gin.Context, info *relaycommon.RelayIn
 	if err != nil {
 		return nil, err
 	}
-	return bytes.NewReader(data), nil
+	return requestBodyWithChannelOverride(data, info)
 }
 
 func (a *TaskAdaptor) DoRequest(c *gin.Context, info *relaycommon.RelayInfo, requestBody io.Reader) (*http.Response, error) {
