@@ -366,7 +366,7 @@ func BackfillTaskListFields() error {
 
 	return DB.Transaction(func(tx *gorm.DB) error {
 		var tasks []Task
-		err := tx.Order("id").FindInBatches(&tasks, 1000, func(batchTx *gorm.DB, _ int) error {
+		err := tx.Select("id", "model_name", "duration", "properties", "private_data").Order("id").FindInBatches(&tasks, 50, func(batchTx *gorm.DB, _ int) error {
 			for _, task := range tasks {
 				modelName := task.Properties.OriginModelName
 				if modelName == "" {
