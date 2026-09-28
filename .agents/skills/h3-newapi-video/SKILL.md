@@ -1,6 +1,6 @@
 ---
 name: h3-newapi-video
-description: 经 New API 统一视频入口调用本地部署的 MiniMax-H3 及其 h3-goldfish、h3-singularity 模型（/v1/videos），支持文生、首尾帧、多参考、视频续接、查询、下载、取消与二次采样。用于用户指定经网关调用本地 H3 系列时。
+description: 经 New API 统一视频入口调用本地部署的 MiniMax-H3、h3-goldfish、h3-singularity 及 Singularity 质量/快速/战斗预设（/v1/videos），支持文生、首尾帧、多参考、视频续接、查询、下载、取消与二次采样。用于用户指定经网关调用本地 H3 系列时。
 metadata:
   short-description: 经 New API 网关调用 MiniMax-H3
 ---
@@ -13,9 +13,12 @@ metadata:
 
 ## 模型能力
 
-- `MiniMax-H3`（默认）：本地部署的 H3 原版底模 + FirstBlockCache 加速 + Sage Attention。
-- `h3-goldfish`（金鱼模型）：固定部署 8 步；底模为文生视频与参数生视频融合的混合模型，兼顾两者优点；使用 Sage Attention、MysticXXX LoRA（去油腻感 + NSFW）、8 步加速和去油腻感 LoRA。客户端是否传入、以及传入何种 `num_inference_steps`，都会被忽略并强制为 8；不支持 `turbo`。
-- `h3-singularity`（奇异模型）：底模为 `WarmBloodAban/Minimax-h3_Singularity`，是微调融合底模，支持 Ref2VA / I2V / T2V / V2V，改善远景脸、动态、运镜和清晰度；叠加 Motion Repair LoRA 提升动作连贯性，强度为 `0.7`。
+- `MiniMax-H3`（默认）：本地部署的 H3 原版底模 + FirstBlockCache 加速 + Sage Attention。可传 `--speed-mode full|normal|fast`：满血用 Mem Eff，正常再加 FirstBlockCache，极速加 Turbo LoRA 并走 8 步首采。
+- `h3-goldfish`（金鱼模型）：底模为文生视频与参数生视频融合的混合模型，固定保留 MysticXXX LoRA。旧请求不传 `--speed-mode` 时固定完整 8 步；可传 `--speed-mode full|normal|fast`，满血用 Mem Eff，正常加 FirstBlockCache，极速加 Turbo v4 LoRA 并从 12 步 sigma 中采前 8 步。
+- `h3-singularity`（奇异模型）：底模为 `WarmBloodAban/Minimax-h3_Singularity`。支持 Ref2VA；固定保留 Motion Repair（0.7）和空间物理 LoRA（0.3）。可传 `--speed-mode full|normal|fast`，三档都走 8+4 双采放大；满血用 Mem Eff，正常加 SolAttnMiniMax，极速再加 Turbo v4 LoRA，不叠 FirstBlockCache。
+- `h3-singularity-quality`（奇异质量版）：仅 Ref2VA。使用 Singularity v1.3、SageAttention 与 FirstBlockCache Fast；叠加 `natural_face_speech_h3_lora_v2_500`（0.55）、`camera_motion_h3_lora_v1_3000_pruned`（0.30）、`better_motion_h3_lora_v1_500`（0.20）和 `Motion_Repair`（0.15）。`--steps` 可选 1–50，省略时为 20；不支持客户端 `--turbo`。
+- `h3-singularity-fast`（奇异快速版）：仅 Ref2VA。使用 Singularity v1.3 Pruned、Mem Eff SageAttention、Pytorch attention backend、SolAttnMiniMax 和 Turbo v4 LoRA；首采为 beta 12 步中的前 8 步，二采放大 latent 后运行剩余 4 步。不传也无需传 `--turbo`。
+- `h3-singularity-combat`（奇异战斗版）：仅 Ref2VA。使用 Singularity v1.3、SageAttention、FirstBlockCache Fast 和 `H3_Combat_V2` LoRA（1.0）；采用 `res_multistep + simple`，默认 20 步，`--steps` 可选 1–50；不支持客户端 `--turbo`。
 
 ## 调用
 
@@ -27,7 +30,15 @@ export NEWAPI_VIDEO_KEY='实际网关令牌'
 h3-newapi-video create --prompt '雨夜城市，电影感，缓慢推进' --ratio 16:9 --resolution 480P --duration 6
 ```
 
-模型可选 `MiniMax-H3`（默认）、`h3-goldfish`（金鱼模型）和 `h3-singularity`（奇异模型）。`create` 默认显式传 `--resolution 480P`；本地上游首遍仅支持 `384P` / `480P` / `768P`，省略时网关按 `384P` 计费。`h3-goldfish` 始终使用 8 步，`--steps` 无论省略或传入任何值都会被忽略。需要本地素材时，先 `upload` 再 `file-url` 取 `url`，然后用该 `url` 调用 `create`；不要传 `mm_file://`、`asset://` 或 `file_*` ID。首尾帧、参考素材、轮询、取消、下载、续接和二次采样的具体参数见 [references/api.md](references/api.md)。二采 `second-sample` 默认 `--target-resolution 768P`，支持升到 `1080P` 或 `2K`。
+模型可选 `MiniMax-H3`（默认）、`h3-goldfish`、`h3-singularity`、`h3-singularity-quality`、`h3-singularity-fast` 和 `h3-singularity-combat`。基础模型 `MiniMax-H3`、`h3-goldfish`、`h3-singularity` 支持 `--speed-mode full|normal|fast`；其中奇异三档和独立 `h3-singularity-fast` 都是首采 8 步、二采 4 步。质量版和战斗版只接受 Ref2VA，需提供 `reference_image` 或 `reference_video`；省略 `--steps` 时为 20，传入可选 1–50。`create` 默认显式传 `--resolution 480P`；本地上游首遍仅支持 `384P` / `480P` / `768P`，省略时网关按 `384P` 计费。需要本地素材时，先 `upload` 再 `file-url` 取 `url`，然后用该 `url` 调用 `create`；不要传 `mm_file://`、`asset://` 或 `file_*` ID。首尾帧、参考素材、轮询、取消、下载、续接和二次采样的具体参数见 [references/api.md](references/api.md)。二采 `second-sample` 默认 `--target-resolution 768P`，支持升到 `1080P` 或 `2K`。
+
+```bash
+h3-newapi-video create \
+  --model h3-singularity-quality --steps 28 \
+  --prompt '参考人物在暖色电影灯光下缓慢转身，稳定推镜。' \
+  --ratio 16:9 --resolution 768P --duration 5 \
+  --media 'reference_image=https://media.example.com/person.png'
+```
 
 ## 视频续接
 
@@ -54,7 +65,6 @@ h3-newapi-video continue task_首段ID \
 
 - 提交生成、视频续接、取消任务和二次采样都会改变远端状态并可能计费；只有在用户明确要求生成、续接、取消或升清时执行。
 - 生成前检查模型、比例和素材组合；文生视频不能使用 `adaptive`，首尾帧模式必须使用 `adaptive`，且不能与多模态参考混用。
-- 当前本地 H3 上游不接受 `watermark` 字段；生成请求不要发送它。其他参数按 [references/api.md](references/api.md) 的实际调用约束处理。
 - 素材只接受公网 `http(s)` URL、Data URI，或经网关 `/v1/files` 上传后查询到的 `url`。参考图/视频/音频上限分别为 9/3/3，音频不能单独作为参考。
 - `{id}` 始终是网关公开任务 ID（创建响应中的 `id`），不是上游任务 ID。查询、下载、取消、续接和二次采样均使用该 ID；续接与二次采样都会创建新的公开任务 ID。
 - 二次采样只能针对成功任务。先 `query` 确认 `succeeded`，再调用 `second-sample`，请求体不需要 `model`。

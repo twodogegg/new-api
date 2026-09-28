@@ -94,20 +94,47 @@ def create(args, base, headers):
                 reject_local_refs(item[key]["url"])
     has_frames = any(item["role"] in {"first_frame", "last_frame"} for item in media)
     has_references = any(item["role"].startswith("reference_") for item in media)
+    has_visual_reference = any(item["role"] in {"reference_image", "reference_video"} for item in media)
     if args.ratio == "adaptive" and not media:
         raise SystemExit("文生视频不能使用 --ratio adaptive")
     if has_frames and (args.ratio != "adaptive" or has_references):
         raise SystemExit("首尾帧必须使用 adaptive，且不能与参考素材混用")
     if args.enable_continuation:
-        if args.model != "MiniMax-H3":
-            raise SystemExit("--enable-continuation 仅支持 MiniMax-H3")
+        if args.model not in {"MiniMax-H3", "h3-goldfish", "h3-singularity"}:
+            raise SystemExit("--enable-continuation 仅支持 MiniMax-H3、h3-goldfish、h3-singularity")
         if not any(item["role"] in {"reference_image", "reference_video"} for item in media):
             raise SystemExit("--enable-continuation 需要参考图片或参考视频")
     steps = args.steps
+    if args.speed_mode:
+        if args.model not in {"MiniMax-H3", "h3-goldfish", "h3-singularity"}:
+            raise SystemExit("--speed-mode 仅支持 MiniMax-H3、h3-goldfish、h3-singularity")
+        if args.turbo:
+            raise SystemExit("--speed-mode 不能与 --turbo 同时使用")
+        if args.model == "h3-singularity":
+            if steps is not None and steps != 8:
+                raise SystemExit("奇异三档首采固定 8 步；请省略 --steps 或传 --steps 8")
+            steps = 8
+    if args.model in {"h3-singularity-quality", "h3-singularity-fast", "h3-singularity-combat"}:
+        if not has_visual_reference:
+            raise SystemExit(f"{args.model} 仅支持 Ref2VA；请提供 reference_image 或 reference_video")
+        if has_frames:
+            raise SystemExit(f"{args.model} 不支持首帧或尾帧，请改用参考素材")
+        if args.turbo:
+            raise SystemExit(f"{args.model} 已内置固定加速配置，不能使用 --turbo")
+    if args.model in {"h3-singularity-quality", "h3-singularity-combat"}:
+        if steps is None:
+            steps = 20
+        if not 1 <= steps <= 50:
+            raise SystemExit(f"{args.model} 的 --steps 必须在 1～50")
+    if args.model == "h3-singularity-fast":
+        if steps is not None and steps != 8:
+            raise SystemExit("h3-singularity-fast 固定 8 步；请省略 --steps 或传 --steps 8")
+        steps = 8
     if args.model == "h3-goldfish":
         if args.turbo:
             raise SystemExit("h3-goldfish 固定使用 8 步，不能使用 --turbo")
-        steps = 8
+        if args.speed_mode is None:
+            steps = 8
     if args.turbo and steps is None:
         steps = 4
     if args.turbo and steps != 4:
@@ -119,6 +146,8 @@ def create(args, base, headers):
         "duration": args.duration,
         "ratio": args.ratio,
     }
+    if args.speed_mode:
+        body["speed_mode"] = args.speed_mode
     if steps is not None:
         body["num_inference_steps"] = steps
     if args.turbo:
@@ -193,11 +222,12 @@ def make_parser():
     file_url_parser.add_argument("task_id", help="file_* ID")
     create_parser = commands.add_parser("create", parents=[common])
     create_parser.add_argument("--prompt", required=True)
-    create_parser.add_argument("--model", choices=["MiniMax-H3", "h3-goldfish", "h3-singularity"], default="MiniMax-H3")
+    create_parser.add_argument("--model", choices=["MiniMax-H3", "h3-goldfish", "h3-singularity", "h3-singularity-quality", "h3-singularity-fast", "h3-singularity-combat"], default="MiniMax-H3")
     create_parser.add_argument("--resolution", choices=["384P", "480P", "768P"], default="480P")
-    create_parser.add_argument("--duration", type=int, choices=range(4, 16), default=6)
+    create_parser.add_argument("--duration", type=int, choices=range(4, 31), default=6)
     create_parser.add_argument("--ratio", default="16:9")
     create_parser.add_argument("--steps", type=int, default=None)
+    create_parser.add_argument("--speed-mode", choices=["full", "normal", "fast"])
     create_parser.add_argument("--turbo", action="store_true")
     create_parser.add_argument("--lora-preset", choices=["none", "momo_face", "aftermidnight", "hearmeman_hmcumshot"], default="none")
     create_parser.add_argument("--lora-strength", type=float)
@@ -226,7 +256,7 @@ def make_parser():
             item.add_argument("--redraw", default="保真")
         if name == "continue":
             item.add_argument("--prompt", required=True)
-            item.add_argument("--duration", type=int, choices=range(4, 16), required=True)
+            item.add_argument("--duration", type=int, choices=range(4, 31), required=True)
             item.add_argument("--reference-mode", choices=["inherit", "append", "replace"], default="inherit")
             item.add_argument("--steps", type=int, choices=range(1, 51))
             item.add_argument("--media", action="append", default=[], metavar="ROLE=URL")
