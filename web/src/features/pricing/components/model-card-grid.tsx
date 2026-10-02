@@ -87,7 +87,7 @@ export const ModelCardGrid = memo(function ModelCardGrid(
     <div className='space-y-4 sm:space-y-5'>
       <div
         ref={gridRef}
-        className='grid grid-cols-1 gap-3 sm:gap-4 md:grid-cols-2 xl:grid-cols-3'
+        className='grid grid-cols-1 gap-3 sm:gap-4 md:grid-cols-2 2xl:grid-cols-3'
       >
         {pagedModels.map((model) => (
           <div key={model.id ?? model.model_name} data-gsap-reveal>
