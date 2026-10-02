@@ -6871,6 +6871,8 @@
     "Upstream task plugins": "上流タスクプラグイン",
     "Used when a Task Plugin channel has no API address configured.": "タスクプラグインのチャネルに API アドレスが未設定の場合に使われます。",
     "v{{installed}} is installed but this source does not list it. Installing replaces it with v{{target}}.": "v{{installed}} がインストールされていますが、このソースには掲載されていません。インストールすると v{{target}} に置き換わります。",
-    "Video pricing must be converted manually.": "動画料金は手動で変換してください。"
+    "Video pricing must be converted manually.": "動画料金は手動で変換してください。",
+    "Media Pricing": "メディア課金",
+    "Per second": "秒あたり"
   }
 }

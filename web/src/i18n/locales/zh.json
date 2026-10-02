@@ -6871,6 +6871,8 @@
     "Upstream task plugins": "上游任务插件",
     "Used when a Task Plugin channel has no API address configured.": "任务插件渠道未填写 API 地址时使用此默认值。",
     "v{{installed}} is installed but this source does not list it. Installing replaces it with v{{target}}.": "当前已安装 v{{installed}}，但该源未列出此版本。安装将把它替换为 v{{target}}。",
-    "Video pricing must be converted manually.": "视频定价需手动转换。"
+    "Video pricing must be converted manually.": "视频定价需手动转换。",
+    "Media Pricing": "媒体计价",
+    "Per second": "按秒计费"
   }
 }

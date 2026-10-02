@@ -6871,6 +6871,8 @@
     "Upstream task plugins": "Plugin tác vụ thượng nguồn",
     "Used when a Task Plugin channel has no API address configured.": "Dùng khi kênh plugin tác vụ chưa được cấu hình địa chỉ API.",
     "v{{installed}} is installed but this source does not list it. Installing replaces it with v{{target}}.": "Đang cài v{{installed}} nhưng nguồn này không liệt kê phiên bản đó. Việc cài đặt sẽ thay thế nó bằng v{{target}}.",
-    "Video pricing must be converted manually.": "Cần chuyển đổi giá video thủ công."
+    "Video pricing must be converted manually.": "Cần chuyển đổi giá video thủ công.",
+    "Media Pricing": "Định giá phương tiện",
+    "Per second": "Theo giây"
   }
 }

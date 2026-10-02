@@ -6871,6 +6871,8 @@
     "Upstream task plugins": "Upstream task plugins",
     "Used when a Task Plugin channel has no API address configured.": "Used when a Task Plugin channel has no API address configured.",
     "v{{installed}} is installed but this source does not list it. Installing replaces it with v{{target}}.": "v{{installed}} is installed but this source does not list it. Installing replaces it with v{{target}}.",
-    "Video pricing must be converted manually.": "Video pricing must be converted manually."
+    "Video pricing must be converted manually.": "Video pricing must be converted manually.",
+    "Media Pricing": "Tarification média",
+    "Per second": "Par seconde"
   }
 }

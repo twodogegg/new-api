@@ -6871,6 +6871,8 @@
     "Upstream task plugins": "Плагины задач вышестоящего шлюза",
     "Used when a Task Plugin channel has no API address configured.": "Используется, если для канала плагина задач не задан адрес API.",
     "v{{installed}} is installed but this source does not list it. Installing replaces it with v{{target}}.": "Установлена версия v{{installed}}, но этот источник её не содержит. Установка заменит её на v{{target}}.",
-    "Video pricing must be converted manually.": "Тарифы видео необходимо преобразовать вручную."
+    "Video pricing must be converted manually.": "Тарифы видео необходимо преобразовать вручную.",
+    "Media Pricing": "Медиа-тарификация",
+    "Per second": "За секунду"
   }
 }
