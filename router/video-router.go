@@ -8,43 +8,39 @@ import (
 )
 
 func SetVideoRouter(router *gin.Engine) {
-	// Video proxy: accepts either session auth (dashboard) or token auth (API clients)
-	videoProxyRouter := router.Group("/v1")
-	videoProxyRouter.Use(middleware.RouteTag("relay"))
-	videoProxyRouter.Use(middleware.TokenOrUserAuth())
-	{
-		videoProxyRouter.GET("/videos/:task_id/content", controller.VideoProxy)
-	}
+	videoSharedRouter := router.Group("/v1")
+	videoSharedRouter.Use(middleware.RouteTag("relay"))
+	videoSharedRouter.Use(middleware.TokenAuth())
+	videoSharedRouter.Use(middleware.SystemPerformanceCheck())
+	videoSharedRouter.POST(
+		"/video/generations",
+		middleware.PinTaskPluginEndpoint(),
+		middleware.TaskPluginEndpointOnly(middleware.ModelRequestRateLimit()),
+		middleware.PrepareTaskPluginEndpoint(),
+		middleware.Distribute(),
+		func(c *gin.Context) {
+			controller.RelayTaskPluginEndpoint(c, controller.RelayTask)
+		},
+	)
+
+	// Video content proxy is registered by SetTaskPluginProtocolRouter
+	// (GET /v1/videos/:task_id/content -> controller.VideoProxy).
 
 	videoV1Router := router.Group("/v1")
 	videoV1Router.Use(middleware.RouteTag("relay"))
 	videoV1Router.Use(middleware.TokenAuth(), middleware.Distribute())
-	// The public video API has one request/response standard: Volcano/Seedance
-	// content[]. Legacy Sora and custom video-generation routes are not registered.
 	{
-		videoV1Router.POST("/videos", controller.RelayTask)
-		videoV1Router.POST("/videos/:task_id/continue", controller.RelayTask)
-		videoV1Router.POST("/videos/:task_id/second-sampling", controller.RelayTask)
-		videoV1Router.GET("/videos/:task_id", controller.RelayTaskFetch)
-		videoV1Router.DELETE("/videos/:task_id", controller.CancelVideoTask)
+		videoV1Router.GET("/video/generations/:task_id", controller.RelayTaskFetch)
+		videoV1Router.POST("/videos/:video_id/remix", controller.RelayTask)
 	}
 
-	klingV1Router := router.Group("/kling/v1")
-	klingV1Router.Use(middleware.RouteTag("relay"))
-	klingV1Router.Use(middleware.KlingRequestConvert(), middleware.TokenAuth(), middleware.Distribute())
+	// darl fork: extra unified-video endpoints on top of the OpenAI video
+	// protocol routes. POST /v1/videos, GET /v1/videos/:video_id and the
+	// content proxy are served by SetTaskPluginProtocolRouter. The wildcard
+	// name must stay :video_id to match the remix route on the same segment.
 	{
-		klingV1Router.POST("/videos/text2video", controller.RelayTask)
-		klingV1Router.POST("/videos/image2video", controller.RelayTask)
-		klingV1Router.GET("/videos/text2video/:task_id", controller.RelayTaskFetch)
-		klingV1Router.GET("/videos/image2video/:task_id", controller.RelayTaskFetch)
-	}
-
-	// Jimeng official API routes - direct mapping to official API format
-	jimengOfficialGroup := router.Group("jimeng")
-	jimengOfficialGroup.Use(middleware.RouteTag("relay"))
-	jimengOfficialGroup.Use(middleware.JimengRequestConvert(), middleware.TokenAuth(), middleware.Distribute())
-	{
-		// Maps to: /?Action=CVSync2AsyncSubmitTask&Version=2022-08-31 and /?Action=CVSync2AsyncGetResult&Version=2022-08-31
-		jimengOfficialGroup.POST("/", controller.RelayTask)
+		videoV1Router.POST("/videos/:video_id/continue", controller.RelayTask)
+		videoV1Router.POST("/videos/:video_id/second-sampling", controller.RelayTask)
+		videoV1Router.DELETE("/videos/:video_id", controller.CancelVideoTask)
 	}
 }

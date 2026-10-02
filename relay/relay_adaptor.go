@@ -1,10 +1,13 @@
 package relay
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 
 	"github.com/QuantumNous/new-api/constant"
+	pluginruntime "github.com/QuantumNous/new-api/pkg/jsplugin"
+	_ "github.com/QuantumNous/new-api/plugins"
 	"github.com/QuantumNous/new-api/relay/channel"
 	"github.com/QuantumNous/new-api/relay/channel/advancedcustom"
 	"github.com/QuantumNous/new-api/relay/channel/ali"
@@ -34,19 +37,10 @@ import (
 	"github.com/QuantumNous/new-api/relay/channel/siliconflow"
 	"github.com/QuantumNous/new-api/relay/channel/sub2api"
 	"github.com/QuantumNous/new-api/relay/channel/submodel"
-	taskali "github.com/QuantumNous/new-api/relay/channel/task/ali"
-	taskdoubao "github.com/QuantumNous/new-api/relay/channel/task/doubao"
-	taskGemini "github.com/QuantumNous/new-api/relay/channel/task/gemini"
-	"github.com/QuantumNous/new-api/relay/channel/task/hailuo"
 	hailuov2 "github.com/QuantumNous/new-api/relay/channel/task/hailuo_v2"
-	taskjimeng "github.com/QuantumNous/new-api/relay/channel/task/jimeng"
-	"github.com/QuantumNous/new-api/relay/channel/task/kling"
+	jspluginadaptor "github.com/QuantumNous/new-api/relay/channel/task/jsplugin"
 	"github.com/QuantumNous/new-api/relay/channel/task/maitoken"
 	"github.com/QuantumNous/new-api/relay/channel/task/notoken"
-	tasksora "github.com/QuantumNous/new-api/relay/channel/task/sora"
-	"github.com/QuantumNous/new-api/relay/channel/task/suno"
-	taskvertex "github.com/QuantumNous/new-api/relay/channel/task/vertex"
-	taskVidu "github.com/QuantumNous/new-api/relay/channel/task/vidu"
 	"github.com/QuantumNous/new-api/relay/channel/task/vp"
 	"github.com/QuantumNous/new-api/relay/channel/tencent"
 	"github.com/QuantumNous/new-api/relay/channel/vertex"
@@ -139,56 +133,169 @@ func GetAdaptor(apiType int) channel.Adaptor {
 }
 
 func GetTaskPlatform(c *gin.Context) constant.TaskPlatform {
-	return GetTaskPlatformForModel(c, "")
-}
-
-func GetTaskPlatformForModel(c *gin.Context, upstreamModel string) constant.TaskPlatform {
-	channelType := c.GetInt("channel_type")
-	if channelType == constant.ChannelTypeMiniMax && c.Request != nil && strings.HasPrefix(c.Request.URL.Path, "/v1/videos") {
-		return constant.TaskPlatformMiniMaxV2
+	if pluginKey := c.GetString("task_plugin_key"); pluginKey != "" {
+		return constant.TaskPlatform(pluginKey)
 	}
+	channelType := c.GetInt("channel_type")
 	if channelType > 0 {
+		// darl fork: MiniMax channels serve both the hailuo plugin (v1
+		// protocols) and the local H3 /v2 protocol. The unified video request
+		// path picks the local platform.
+		if channelType == constant.ChannelTypeMiniMax && c.Request != nil && strings.HasPrefix(c.Request.URL.Path, "/v1/videos") {
+			return constant.TaskPlatformMiniMaxV2
+		}
 		return constant.TaskPlatform(strconv.Itoa(channelType))
 	}
 	return constant.TaskPlatform(c.GetString("platform"))
 }
 
+// getLocalVideoTaskAdaptor resolves the darl-fork Go task adaptors that serve
+// the unified /v1/videos API on local channel types. These requests must not
+// be captured by the factory task plugins even when a plugin claims the model.
+func getLocalVideoTaskAdaptor(c *gin.Context) (constant.TaskPlatform, channel.TaskAdaptor, bool) {
+	if c == nil || c.Request == nil {
+		return "", nil, false
+	}
+	path := c.Request.URL.Path
+	if !strings.HasPrefix(path, "/v1/videos") {
+		return "", nil, false
+	}
+	isSubmit := path == "/v1/videos" ||
+		strings.HasSuffix(path, "/second-sampling") ||
+		strings.HasSuffix(path, "/continue")
+	if !isSubmit {
+		return "", nil, false
+	}
+	channelType := c.GetInt("channel_type")
+	switch channelType {
+	case constant.ChannelTypeMiniMax:
+		return constant.TaskPlatformMiniMaxV2, &hailuov2.TaskAdaptor{}, true
+	case constant.ChannelTypeMAIToken:
+		return constant.TaskPlatform(strconv.Itoa(channelType)), &maitoken.TaskAdaptor{}, true
+	case constant.ChannelTypeNoToken:
+		return constant.TaskPlatform(strconv.Itoa(channelType)), &notoken.TaskAdaptor{}, true
+	case constant.ChannelTypeVP:
+		return constant.TaskPlatform(strconv.Itoa(channelType)), &vp.TaskAdaptor{}, true
+	}
+	return "", nil, false
+}
+
+// clearTaskPluginPins drops pinned plugin context so the local adaptor's own
+// billing path (EstimateBilling / usage facts) runs instead of the pinned
+// plugin's schema.
+func clearTaskPluginPins(c *gin.Context) {
+	c.Set(pluginruntime.ContextKeyPinnedPlugin, pluginruntime.PinnedPlugin{})
+	c.Set(pluginruntime.ContextKeyPinnedEndpoint, pluginruntime.PinnedEndpoint{})
+}
+
 func GetTaskAdaptor(platform constant.TaskPlatform) channel.TaskAdaptor {
 	switch platform {
-	//case constant.APITypeAIProxyLibrary:
-	//	return &aiproxy.Adaptor{}
-	case constant.TaskPlatformSuno:
-		return &suno.TaskAdaptor{}
 	case constant.TaskPlatformMiniMaxV2:
 		return &hailuov2.TaskAdaptor{}
+	case constant.TaskPlatform(strconv.Itoa(constant.ChannelTypeMAIToken)):
+		return &maitoken.TaskAdaptor{}
+	case constant.TaskPlatform(strconv.Itoa(constant.ChannelTypeNoToken)):
+		return &notoken.TaskAdaptor{}
+	case constant.TaskPlatform(strconv.Itoa(constant.ChannelTypeVP)):
+		return &vp.TaskAdaptor{}
 	}
-	if channelType, err := strconv.ParseInt(string(platform), 10, 64); err == nil {
-		switch channelType {
-		case constant.ChannelTypeAli:
-			return &taskali.TaskAdaptor{}
-		case constant.ChannelTypeKling:
-			return &kling.TaskAdaptor{}
-		case constant.ChannelTypeJimeng:
-			return &taskjimeng.TaskAdaptor{}
-		case constant.ChannelTypeVertexAi:
-			return &taskvertex.TaskAdaptor{}
-		case constant.ChannelTypeVidu:
-			return &taskVidu.TaskAdaptor{}
-		case constant.ChannelTypeDoubaoVideo, constant.ChannelTypeVolcEngine:
-			return &taskdoubao.TaskAdaptor{}
-		case constant.ChannelTypeSora, constant.ChannelTypeOpenAI:
-			return &tasksora.TaskAdaptor{}
-		case constant.ChannelTypeMAIToken:
-			return &maitoken.TaskAdaptor{}
-		case constant.ChannelTypeNoToken:
-			return &notoken.TaskAdaptor{}
-		case constant.ChannelTypeVP:
-			return &vp.TaskAdaptor{}
-		case constant.ChannelTypeGemini:
-			return &taskGemini.TaskAdaptor{}
-		case constant.ChannelTypeMiniMax:
-			return &hailuo.TaskAdaptor{}
+	plugin, ok := ResolveTaskPluginForPlatform(pluginruntime.DefaultRegistry.Generation(), platform)
+	if !ok {
+		return nil
+	}
+	return jspluginadaptor.New(plugin)
+}
+
+var taskPluginKeys = map[constant.TaskPlatform]string{
+	constant.TaskPlatformSuno:                                            "sunoapi",
+	constant.TaskPlatform(strconv.Itoa(constant.ChannelTypeAli)):         "alibaba",
+	constant.TaskPlatform(strconv.Itoa(constant.ChannelTypeKling)):       "kling",
+	constant.TaskPlatform(strconv.Itoa(constant.ChannelTypeJimeng)):      "jimeng",
+	constant.TaskPlatform(strconv.Itoa(constant.ChannelTypeVidu)):        "vidu",
+	constant.TaskPlatform(strconv.Itoa(constant.ChannelTypeDoubaoVideo)): "doubao",
+	constant.TaskPlatform(strconv.Itoa(constant.ChannelTypeVolcEngine)):  "doubao",
+	constant.TaskPlatform(strconv.Itoa(constant.ChannelTypeGemini)):      "google",
+	constant.TaskPlatform(strconv.Itoa(constant.ChannelTypeMiniMax)):     "hailuo",
+	constant.TaskPlatform(strconv.Itoa(constant.ChannelTypeSora)):        "sora",
+	constant.TaskPlatform(strconv.Itoa(constant.ChannelTypeOpenAI)):      "sora",
+	constant.TaskPlatform(strconv.Itoa(constant.ChannelTypeVertexAi)):    "vertex-ai",
+}
+
+func ResolveTaskPluginForPlatform(generation *pluginruntime.RoutingGeneration, platform constant.TaskPlatform) (*pluginruntime.LoadedPlugin, bool) {
+	if generation == nil {
+		return nil, false
+	}
+	if key, ok := taskPluginKeys[platform]; ok {
+		if plugin, found := generation.Get(key); found {
+			return plugin, true
 		}
 	}
-	return nil
+	return generation.Get(string(platform))
+}
+
+// TaskPlatformUnavailableError explains why no adaptor serves the platform:
+// the task-plugin system is switched off, the resolved plugin is disabled,
+// or the platform simply names nothing. The distinction is user-actionable,
+// so it must survive into the client-facing message.
+func TaskPlatformUnavailableError(platform constant.TaskPlatform) (string, string) {
+	if !pluginruntime.DefaultRegistry.Enabled() {
+		return "task_plugin_system_disabled", "the task plugin system is disabled on this gateway"
+	}
+	key := string(platform)
+	if mapped, ok := taskPluginKeys[platform]; ok {
+		key = mapped
+	}
+	for _, meta := range pluginruntime.DefaultRegistry.Snapshot().Factory {
+		if meta.Key == key {
+			return "task_plugin_disabled", fmt.Sprintf("task plugin %q is disabled on this gateway", key)
+		}
+	}
+	return "invalid_api_platform", fmt.Sprintf("invalid api platform: %s", platform)
+}
+
+// getTaskAdaptorForRequest preserves the exact plugin object pinned by the
+// declarative or shared-endpoint router. Legacy task routes are pinned here
+// from one registry generation before the adaptor is returned.
+func getTaskAdaptorForRequest(c *gin.Context, platform constant.TaskPlatform) (constant.TaskPlatform, channel.TaskAdaptor) {
+	if c != nil {
+		// darl fork: local unified-video submissions resolve to the built-in
+		// Go adaptors before any plugin pin is consulted.
+		if localPlatform, localAdaptor, ok := getLocalVideoTaskAdaptor(c); ok {
+			clearTaskPluginPins(c)
+			return localPlatform, localAdaptor
+		}
+		if value, exists := c.Get(pluginruntime.ContextKeyPinnedPlugin); exists {
+			if pinned, ok := value.(pluginruntime.PinnedPlugin); ok && pinned.Plugin != nil {
+				platform = constant.TaskPlatform(pinned.Plugin.Meta.Key)
+				return platform, jspluginadaptor.New(pinned.Plugin)
+			}
+			return platform, nil
+		}
+		if value, exists := c.Get(pluginruntime.ContextKeyPinnedEndpoint); exists {
+			if pinned, ok := value.(pluginruntime.PinnedEndpoint); ok && pinned.Plugin != nil {
+				platform = constant.TaskPlatform(pinned.Plugin.Meta.Key)
+				return platform, jspluginadaptor.New(pinned.Plugin)
+			}
+			return platform, nil
+		}
+		if value, exists := c.Get(pluginruntime.ContextKeyPinnedRoute); exists {
+			if pinned, ok := value.(pluginruntime.PinnedRoute); ok && pinned.Plugin != nil {
+				platform = constant.TaskPlatform(pinned.Plugin.Meta.Key)
+				return platform, jspluginadaptor.New(pinned.Plugin)
+			}
+			return platform, nil
+		}
+	}
+	generation := pluginruntime.DefaultRegistry.Generation()
+	plugin, ok := ResolveTaskPluginForPlatform(generation, platform)
+	if !ok {
+		return platform, nil
+	}
+	if c != nil {
+		c.Set(pluginruntime.ContextKeyPinnedPlugin, pluginruntime.PinnedPlugin{
+			Generation: generation,
+			Plugin:     plugin,
+		})
+	}
+	return platform, jspluginadaptor.New(plugin)
 }

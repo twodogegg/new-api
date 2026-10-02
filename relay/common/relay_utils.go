@@ -202,7 +202,7 @@ func validateMultipartTaskRequest(c *gin.Context, info *RelayInfo, action string
 		Mode:     formData.Get("mode"),
 		Image:    formData.Get("image"),
 		Size:     formData.Get("size"),
-		Metadata: make(map[string]interface{}),
+		Metadata: make(map[string]any),
 	}
 
 	if durationStr := formData.Get("seconds"); durationStr != "" {
@@ -274,9 +274,9 @@ func ValidateMultipartDirect(c *gin.Context, info *RelayInfo) *dto.TaskError {
 		return taskErr
 	}
 
-	action := constant.TaskActionTextGenerate
+	action := constant.TaskActionTextToVideo
 	if hasInputReference {
-		action = constant.TaskActionGenerate
+		action = constant.TaskActionImageToVideo
 	}
 	if strings.HasPrefix(model, "sora-2") {
 
@@ -331,13 +331,11 @@ func ValidateVolcengineVideoRequest(c *gin.Context, info *RelayInfo) *dto.TaskEr
 		"sampling":            true,
 		"enable_continuation": true,
 	}
-	upstreamModelName := ""
 	channelType := 0
 	if info.ChannelMeta != nil {
-		upstreamModelName = info.ChannelMeta.UpstreamModelName
 		channelType = info.ChannelMeta.ChannelType
 	}
-	isMiniMaxVideo := channelType == constant.ChannelTypeMiniMax || constant.IsMiniMaxH3Model(upstreamModelName)
+	isMiniMaxVideo := channelType == constant.ChannelTypeMiniMax
 	if !isMiniMaxVideo {
 		for field := range fields {
 			if !allowedFields[field] {

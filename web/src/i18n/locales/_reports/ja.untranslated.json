@@ -9,10 +9,12 @@
   "Connect models, policies, and multimedia billing in one programmable layer.": "Connect models, policies, and multimedia billing in one programmable layer.",
   "Cost visible per request": "Cost visible per request",
   "Declare the policy": "Declare the policy",
+  "Doubao": "Doubao",
   "Every model has a route. Every route has a cost.": "Every model has a route. Every route has a cost.",
   "Failover without drama": "Failover without drama",
   "From intent to signal in three moves.": "From intent to signal in three moves.",
   "Give product teams one contract, operators one control room, and every request a reason.": "Give product teams one contract, operators one control room, and every request a reason.",
+  "Guidance Scale": "Guidance Scale",
   "Keep one integration while models and media formats keep changing.": "Keep one integration while models and media formats keep changing.",
   "Live routing": "Live routing",
   "MAI Token": "MAI Token",
@@ -26,11 +28,14 @@
   "Point your product at one stable endpoint and keep shipping.": "Point your product at one stable endpoint and keep shipping.",
   "Policy before provider": "Policy before provider",
   "Price, resolution, duration, and quality become routing signals.": "Price, resolution, duration, and quality become routing signals.",
+  "Responses WebSocket": "Responses WebSocket",
   "Route every AI request with intent": "Route every AI request with intent",
   "See latency, spend, and provider health before they become incidents.": "See latency, spend, and provider health before they become incidents.",
   "Set the model rules, fallback order, budgets, and access boundary.": "Set the model rules, fallback order, budgets, and access boundary.",
+  "SGLang": "SGLang",
   "The control plane for every AI request": "The control plane for every AI request",
   "The model layer changes every week. Your product contract should not.": "The model layer changes every week. Your product contract should not.",
   "Trace text, image, and video spend to the request that created it.": "Trace text, image, and video spend to the request that created it.",
-  "Watch the signal": "Watch the signal"
+  "Watch the signal": "Watch the signal",
+  "Zhipu GLM": "Zhipu GLM"
 }

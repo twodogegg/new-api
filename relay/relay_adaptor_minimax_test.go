@@ -21,11 +21,8 @@ func TestGetTaskPlatformUsesLocalH3ProtocolOnlyForVideos(t *testing.T) {
 	c.Set("channel_type", constant.ChannelTypeMiniMax)
 	c.Request = httptest.NewRequest("POST", "/v1/videos", nil)
 
-	require.Equal(t, string(constant.TaskPlatformMiniMaxV2), string(GetTaskPlatformForModel(c, hailuov2.ModelName)))
-	require.Equal(t, string(constant.TaskPlatformMiniMaxV2), string(GetTaskPlatformForModel(c, hailuov2.GoldfishModelName)))
-	require.Equal(t, string(constant.TaskPlatformMiniMaxV2), string(GetTaskPlatformForModel(c, hailuov2.SingularityModelName)))
-	require.Equal(t, string(constant.TaskPlatformMiniMaxV2), string(GetTaskPlatformForModel(c, "future-h3-model")))
+	require.Equal(t, string(constant.TaskPlatformMiniMaxV2), string(GetTaskPlatform(c)))
 
 	c.Request = httptest.NewRequest("POST", "/v1/chat/completions", nil)
-	require.Equal(t, "35", string(GetTaskPlatformForModel(c, "MiniMax-Hailuo-2.3")))
+	require.Equal(t, "35", string(GetTaskPlatform(c)))
 }

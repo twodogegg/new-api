@@ -7,6 +7,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/model"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
@@ -147,7 +148,7 @@ func TestCalculateTextQuotaSummaryUTF8BytesSkipsOpenRouterClaudeTokenAdjustments
 func TestAppendTextUsageBillingPathForLogUsesLocalPathForUTF8Bytes(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
-	other := map[string]interface{}{}
+	other := model.NewLogOther()
 	usage := &dto.Usage{
 		BillingUsage: dto.NewClaudeMessagesBillingUsage(&dto.ClaudeUsage{InputTokens: 100}),
 	}
@@ -156,7 +157,9 @@ func TestAppendTextUsageBillingPathForLogUsesLocalPathForUTF8Bytes(t *testing.T)
 		BillingMode: billing_setting.BillingModeUTF8Bytes,
 	}, usage)
 
-	adminInfo, ok := other["admin_info"].(map[string]interface{})
+	var decoded map[string]any
+	require.NoError(t, common.Unmarshal([]byte(other.JSONString()), &decoded))
+	adminInfo, ok := decoded["admin_info"].(map[string]any)
 	require.True(t, ok)
 	require.Equal(t, usageBillingPathLocal, adminInfo["usage_billing_path"])
 }

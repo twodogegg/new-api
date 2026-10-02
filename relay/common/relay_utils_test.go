@@ -106,7 +106,7 @@ func TestValidateMultipartDirectNormalizesImageField(t *testing.T) {
 	storedReq, err := GetTaskRequest(context)
 	require.NoError(t, err)
 	require.Equal(t, []string{"https://example.com/first.png"}, storedReq.Images)
-	require.Equal(t, constant.TaskActionGenerate, info.Action)
+	require.Equal(t, constant.TaskActionImageToVideo, info.Action)
 }
 
 func TestValidateVolcengineVideoRequestAcceptsCanonicalContent(t *testing.T) {
@@ -158,7 +158,7 @@ func TestValidateVolcengineVideoRequestAcceptsH3LoraFields(t *testing.T) {
 	context.Request = request
 	defer rootcommon.CleanupBodyStorage(context)
 
-	info := &RelayInfo{TaskRelayInfo: &TaskRelayInfo{}, ChannelMeta: &ChannelMeta{UpstreamModelName: constant.MiniMaxH3ModelName}}
+	info := &RelayInfo{TaskRelayInfo: &TaskRelayInfo{}, ChannelMeta: &ChannelMeta{ChannelType: constant.ChannelTypeMiniMax}}
 	taskErr := ValidateVolcengineVideoRequest(context, info)
 
 	require.Nil(t, taskErr)
@@ -183,7 +183,7 @@ func TestValidateVolcengineVideoRequestAcceptsH3Sampling(t *testing.T) {
 	context.Request = request
 	defer rootcommon.CleanupBodyStorage(context)
 
-	info := &RelayInfo{TaskRelayInfo: &TaskRelayInfo{}, ChannelMeta: &ChannelMeta{UpstreamModelName: constant.MiniMaxH3ModelName}}
+	info := &RelayInfo{TaskRelayInfo: &TaskRelayInfo{}, ChannelMeta: &ChannelMeta{ChannelType: constant.ChannelTypeMiniMax}}
 	require.Nil(t, ValidateVolcengineVideoRequest(context, info))
 	storedReq, err := GetTaskRequest(context)
 	require.NoError(t, err)
@@ -208,7 +208,7 @@ func TestValidateVolcengineVideoRequestAllowsNewH3Parameters(t *testing.T) {
 	context.Request = request
 	defer rootcommon.CleanupBodyStorage(context)
 
-	info := &RelayInfo{TaskRelayInfo: &TaskRelayInfo{}, ChannelMeta: &ChannelMeta{UpstreamModelName: constant.MiniMaxH3ModelName}}
+	info := &RelayInfo{TaskRelayInfo: &TaskRelayInfo{}, ChannelMeta: &ChannelMeta{ChannelType: constant.ChannelTypeMiniMax}}
 	require.Nil(t, ValidateVolcengineVideoRequest(context, info))
 }
 
@@ -389,7 +389,7 @@ func TestTaskDurationBounds(t *testing.T) {
 		})
 		t.Run(tt.name+" (basic task request)", func(t *testing.T) {
 			context, info := newContext(t, tt.body)
-			taskErr := ValidateBasicTaskRequest(context, info, constant.TaskActionGenerate)
+			taskErr := ValidateBasicTaskRequest(context, info, constant.TaskActionImageToVideo)
 			if tt.wantErr {
 				require.NotNil(t, taskErr)
 				require.Equal(t, http.StatusBadRequest, taskErr.StatusCode)

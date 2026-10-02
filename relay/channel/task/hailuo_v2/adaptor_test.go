@@ -21,11 +21,11 @@ func newVideoContext(body string) (*gin.Context, *relaycommon.RelayInfo) {
 	c.Request = httptest.NewRequest("POST", "/v1/videos", strings.NewReader(body))
 	c.Request.Header.Set("Content-Type", "application/json")
 	info := &relaycommon.RelayInfo{
-		ChannelMeta:     &relaycommon.ChannelMeta{ChannelBaseUrl: "http://h3.example"},
+		ChannelMeta:     &relaycommon.ChannelMeta{ChannelBaseUrl: "http://h3.example", ChannelType: constant.ChannelTypeMiniMax},
 		TaskRelayInfo:   &relaycommon.TaskRelayInfo{},
-		OriginModelName: ModelName,
+		OriginModelName: "MiniMax-H3",
 	}
-	info.UpstreamModelName = ModelName
+	info.UpstreamModelName = "MiniMax-H3"
 	return c, info
 }
 
@@ -34,16 +34,18 @@ func TestTaskAdaptorCreatesUnifiedPublicTaskAndKeepsUpstreamIDPrivate(t *testing
 	c, _ := gin.CreateTestContext(recorder)
 	info := &relaycommon.RelayInfo{
 		TaskRelayInfo:   &relaycommon.TaskRelayInfo{PublicTaskID: "task_public"},
-		OriginModelName: ModelName,
+		OriginModelName: "MiniMax-H3",
 	}
 	resp := &http.Response{Body: io.NopCloser(strings.NewReader(`{"task_id":"424010985738629"}`))}
 
-	upstreamID, _, taskErr := (&TaskAdaptor{}).DoResponse(c, resp, info)
+	parsed, taskErr := (&TaskAdaptor{}).ParseResponse(c, resp, info)
+	if taskErr != nil {
+		t.Fatalf("ParseResponse failed: %v", taskErr)
+	}
+	upstreamID := parsed.UpstreamTaskID
 
 	require.Nil(t, taskErr)
 	require.Equal(t, "424010985738629", upstreamID)
-	require.Contains(t, recorder.Body.String(), `"id":"task_public"`)
-	require.Contains(t, recorder.Body.String(), `"status":"queued"`)
 	require.NotContains(t, recorder.Body.String(), upstreamID)
 }
 
@@ -93,9 +95,9 @@ func TestTaskAdaptorOmitsModelFromSecondSamplingUpstreamRequest(t *testing.T) {
 		"front":             true,
 	})
 	info := &relaycommon.RelayInfo{
-		ChannelMeta:     &relaycommon.ChannelMeta{UpstreamModelName: ModelName},
+		ChannelMeta:     &relaycommon.ChannelMeta{UpstreamModelName: "MiniMax-H3"},
 		TaskRelayInfo:   &relaycommon.TaskRelayInfo{},
-		OriginModelName: ModelName,
+		OriginModelName: "MiniMax-H3",
 	}
 	info.Action = constant.TaskActionSecondSampling
 	body, err := (&TaskAdaptor{}).BuildRequestBody(c, info)
@@ -114,13 +116,13 @@ func TestTaskAdaptorFetchesAndParsesSucceededTask(t *testing.T) {
 	defer server.Close()
 
 	adaptor := &TaskAdaptor{}
-	resp, err := adaptor.FetchTask(server.URL, "secret", map[string]any{"task_id": "424010985738629"}, "")
+	resp, err := adaptor.FetchTask(server.URL, "secret", &model.Task{PrivateData: model.TaskPrivateData{UpstreamTaskID: "424010985738629"}}, "")
 	require.NoError(t, err)
 	defer resp.Body.Close()
 	body, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
 
-	result, err := adaptor.ParseTaskResult(body)
+	result, err := adaptor.ParseTaskResult(&model.Task{}, resp, body)
 
 	require.NoError(t, err)
 	require.Equal(t, string(model.TaskStatusSuccess), result.Status)
@@ -144,7 +146,7 @@ func TestTaskAdaptorCancelsTask(t *testing.T) {
 }
 
 func TestTaskAdaptorKeepsTaskPendingOnQueryError(t *testing.T) {
-	_, err := (&TaskAdaptor{}).ParseTaskResult([]byte(`{"type":"error","error":{"type":"rate_limit_error","message":"rate limit","http_code":"429"}}`))
+	_, err := (&TaskAdaptor{}).ParseTaskResult(&model.Task{}, nil, []byte(`{"type":"error","error":{"type":"rate_limit_error","message":"rate limit","http_code":"429"}}`))
 
 	require.Error(t, err)
 }
@@ -157,7 +159,7 @@ func TestTaskAdaptorReservesWorstCaseReferenceInputCost(t *testing.T) {
 	for i := 0; i < 6; i++ {
 		content = append(content, relaycommon.VideoContentItem{Type: "image_url", ImageURL: &relaycommon.VideoMediaURL{URL: "https://example.com/ref.png"}, Role: "reference_image"})
 	}
-	c.Set("task_request", relaycommon.TaskSubmitReq{Model: ModelName, Content: content, Resolution: "384P", Duration: 5, Ratio: "adaptive"})
+	c.Set("task_request", relaycommon.TaskSubmitReq{Model: "MiniMax-H3", Content: content, Resolution: "384P", Duration: 5, Ratio: "adaptive"})
 	info.PriceData.ModelPrice = 0.13
 
 	ratios := (&TaskAdaptor{}).EstimateBilling(c, info)
@@ -185,7 +187,7 @@ func TestTaskAdaptorConvertsFailedTaskToUnifiedVideo(t *testing.T) {
 		TaskID:     "task_public",
 		Status:     model.TaskStatusFailure,
 		Data:       []byte(`{"task":{"status":"failed","error":{"code":"1026","message":"sensitive content"}}}`),
-		Properties: model.Properties{OriginModelName: ModelName},
+		Properties: model.Properties{OriginModelName: "MiniMax-H3"},
 	}
 
 	data, err := (&TaskAdaptor{}).ConvertToOpenAIVideo(task)
@@ -245,7 +247,7 @@ func TestTaskAdaptorConvertsSucceededTaskToUnifiedVideo(t *testing.T) {
 		TaskID:     "task_public",
 		Status:     model.TaskStatusSuccess,
 		Data:       []byte(`{"task":{"status":"succeeded"}}`),
-		Properties: model.Properties{OriginModelName: ModelName},
+		Properties: model.Properties{OriginModelName: "MiniMax-H3"},
 	}
 
 	data, err := (&TaskAdaptor{}).ConvertToOpenAIVideo(task)
@@ -377,7 +379,7 @@ func TestTaskAdaptorDoesNotRewriteGoldfishParameters(t *testing.T) {
 	} {
 		gin.SetMode(gin.TestMode)
 		c, info := newVideoContext(body)
-		info.UpstreamModelName = GoldfishModelName
+		info.UpstreamModelName = "h3-goldfish"
 		defer common.CleanupBodyStorage(c)
 
 		adaptor := &TaskAdaptor{}
@@ -400,7 +402,7 @@ func TestTaskAdaptorAcceptsSingularityModel(t *testing.T) {
 		"duration":5,
 		"ratio":"16:9"
 	}`)
-	info.UpstreamModelName = SingularityModelName
+	info.UpstreamModelName = "h3-singularity"
 	defer common.CleanupBodyStorage(c)
 
 	adaptor := &TaskAdaptor{}
@@ -443,7 +445,7 @@ func TestTaskAdaptorParsesH3ProcessingProgress(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			result, err := (&TaskAdaptor{}).ParseTaskResult([]byte(`{"task":{"id":"upstream-task","status":"processing",` + test.progress + `"duration":10}}`))
+			result, err := (&TaskAdaptor{}).ParseTaskResult(&model.Task{}, nil, []byte(`{"task":{"id":"upstream-task","status":"processing",`+test.progress+`"duration":10}}`))
 
 			require.NoError(t, err)
 			require.Equal(t, string(model.TaskStatusInProgress), result.Status)
@@ -453,7 +455,7 @@ func TestTaskAdaptorParsesH3ProcessingProgress(t *testing.T) {
 }
 
 func TestTaskAdaptorParsesH3QueuedProgress(t *testing.T) {
-	result, err := (&TaskAdaptor{}).ParseTaskResult([]byte(`{
+	result, err := (&TaskAdaptor{}).ParseTaskResult(&model.Task{}, nil, []byte(`{
 		"task":{"id":"upstream-task","status":"queued","progress":{"stage":"queued","percent":0,"current_step":0,"total_steps":50}}
 	}`))
 
@@ -573,12 +575,4 @@ func TestTaskAdaptorDefersH3ExtensionValidationToUpstream(t *testing.T) {
 			require.Nil(t, adaptor.ValidateRequestAndSetAction(c, info))
 		})
 	}
-}
-
-func TestTaskAdaptorGetModelListIncludesH3Models(t *testing.T) {
-	models := (&TaskAdaptor{}).GetModelList()
-
-	require.Contains(t, models, ModelName)
-	require.Contains(t, models, GoldfishModelName)
-	require.Contains(t, models, SingularityModelName)
 }

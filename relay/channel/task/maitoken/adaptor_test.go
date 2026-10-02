@@ -149,15 +149,17 @@ func TestTaskAdaptorKeepsUpstreamTaskIDPrivateAndNormalizesStatus(t *testing.T) 
 	}
 	resp := &http.Response{Body: io.NopCloser(strings.NewReader(`{"id":"task_upstream","status":"queued"}`))}
 
-	upstreamID, _, taskErr := (&TaskAdaptor{}).DoResponse(c, resp, info)
+	parsed, taskErr := (&TaskAdaptor{}).ParseResponse(c, resp, info)
+	if taskErr != nil {
+		t.Fatalf("ParseResponse failed: %v", taskErr)
+	}
+	upstreamID := parsed.UpstreamTaskID
 
 	require.Nil(t, taskErr)
 	assert.Equal(t, "task_upstream", upstreamID)
-	assert.Contains(t, recorder.Body.String(), `"id":"task_public"`)
-	assert.Contains(t, recorder.Body.String(), `"status":"queued"`)
 	assert.NotContains(t, recorder.Body.String(), upstreamID)
 
-	result, err := (&TaskAdaptor{}).ParseTaskResult([]byte(`{"id":"task_upstream","status":"completed","progress":100,"video_url":"https://cdn.example.com/video.mp4"}`))
+	result, err := (&TaskAdaptor{}).ParseTaskResult(&model.Task{}, nil, []byte(`{"id":"task_upstream","status":"completed","progress":100,"video_url":"https://cdn.example.com/video.mp4"}`))
 	require.NoError(t, err)
 	assert.Equal(t, string(model.TaskStatusSuccess), result.Status)
 	assert.Empty(t, result.Url)

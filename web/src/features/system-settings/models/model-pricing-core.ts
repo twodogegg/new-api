@@ -18,7 +18,17 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import * as z from 'zod'
 
+import {
+  formatPricingAmount,
+  USD_PRICING_CURRENCY,
+  type PricingCurrency,
+} from '@/features/model-pricing/currency'
+import type {
+  CacheWriteMode,
+  LegacyBillingDetails,
+} from '@/features/model-pricing/pricing'
 import { combineBillingExpr } from '@/features/pricing/lib/billing-expr'
+import { formatBillingCondition } from '@/features/pricing/lib/billing-expression/condition-display'
 
 import { formatPricingNumber } from './pricing-format'
 
@@ -39,11 +49,7 @@ export type ModelPricingFormValues = z.infer<
   ReturnType<typeof createModelPricingSchema>
 >
 
-export type PricingMode =
-  | 'per-token'
-  | 'utf8_bytes'
-  | 'per-request'
-  | 'tiered_expr'
+export type PricingMode = 'per-token' | 'per-request' | 'tiered_expr'
 
 export type LaneKey =
   | 'completion'
@@ -54,6 +60,7 @@ export type LaneKey =
   | 'audioOutput'
 
 export type ModelRatioData = {
+  pluginBillingExpr?: Record<string, string>
   name: string
   price?: string
   ratio?: string
@@ -66,160 +73,14 @@ export type ModelRatioData = {
   billingMode?: PricingMode
   billingExpr?: string
   requestRuleExpr?: string
-  price1k?: string
-  price2k?: string
-  price4k?: string
-  priceMatrixJson?: string
-  videoPriceMatrixJson?: string
-  videoReferencePriceMatrixJson?: string
-  videoDefaultSeconds?: string
-  perRequestSubMode?: 'fixed' | 'per-resolution' | 'per-second'
 }
 
 export type PreviewRow = {
+  unit?: 'image' | 'none'
   key: string
   label: string
   value: string
   multiline?: boolean
-}
-
-export const numericDraftRegex = /^(\d+(\.\d*)?|\.\d*)?$/
-
-export const VIDEO_PRICE_TIERS = ['480p', '720p', '1080p', '4k', 'default']
-
-export function parseNumericJson(raw?: string | null): Record<string, string> {
-  if (!raw || !raw.trim()) return {}
-  try {
-    const parsed: unknown = JSON.parse(raw)
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      return {}
-    }
-    return Object.fromEntries(
-      Object.entries(parsed as Record<string, unknown>)
-        .filter(([, value]) => Number.isFinite(Number(value)))
-        .map(([key, value]) => [key, String(value)])
-    )
-  } catch {
-    return {}
-  }
-}
-
-export function serializeNumericPrices(prices: Record<string, string>): string {
-  const entries = Object.entries(prices)
-    .filter(([, value]) => value !== '' && Number.isFinite(Number(value)))
-    .map(([key, value]) => [key, Number(value)])
-  return entries.length > 0
-    ? JSON.stringify(Object.fromEntries(entries), null, 2)
-    : ''
-}
-
-/** Canonical image size tiers used by per-resolution billing. */
-export const IMAGE_SIZE_TIERS = ['1k', '2k', '4k'] as const
-export type ImageSizeTierKey = (typeof IMAGE_SIZE_TIERS)[number]
-
-/** Canonical image quality tiers used by the size × quality matrix. */
-export const IMAGE_QUALITY_TIERS = ['low', 'medium', 'high'] as const
-export type ImageQualityTierKey = (typeof IMAGE_QUALITY_TIERS)[number]
-
-/** Matrix cell key, e.g. "1k_high", plus optional "default". */
-export type ImageMatrixPriceKey =
-  | `${ImageSizeTierKey}_${ImageQualityTierKey}`
-  | 'default'
-
-export type ImageMatrixPrices = Record<ImageMatrixPriceKey, string>
-
-export const EMPTY_IMAGE_MATRIX_PRICES: ImageMatrixPrices = {
-  '1k_low': '',
-  '1k_medium': '',
-  '1k_high': '',
-  '2k_low': '',
-  '2k_medium': '',
-  '2k_high': '',
-  '4k_low': '',
-  '4k_medium': '',
-  '4k_high': '',
-  default: '',
-}
-
-export function imageMatrixCellKey(
-  size: ImageSizeTierKey,
-  quality: ImageQualityTierKey
-): ImageMatrixPriceKey {
-  return `${size}_${quality}`
-}
-
-/**
- * Parse stored price_matrix JSON into draft form values.
- * Unknown keys are ignored so sparse admin configs stay sparse.
- */
-export function parseImagePriceMatrixJson(
-  raw?: string | null
-): ImageMatrixPrices {
-  const next: ImageMatrixPrices = { ...EMPTY_IMAGE_MATRIX_PRICES }
-  if (!raw || !raw.trim()) return next
-
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(raw)
-  } catch {
-    return next
-  }
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    return next
-  }
-
-  for (const [rawKey, rawValue] of Object.entries(
-    parsed as Record<string, unknown>
-  )) {
-    const key = rawKey.toLowerCase().trim() as ImageMatrixPriceKey
-    if (!(key in EMPTY_IMAGE_MATRIX_PRICES)) continue
-    if (rawValue === '' || rawValue == null) continue
-    const num = Number(rawValue)
-    if (!Number.isFinite(num)) continue
-    next[key] = String(rawValue)
-  }
-  return next
-}
-
-/**
- * Serialize the visual matrix into price_matrix JSON for storage.
- * Empty cells are omitted so billing can fall back per-tier.
- */
-export function serializeImagePriceMatrix(prices: ImageMatrixPrices): string {
-  const matrix: Record<string, number> = {}
-  for (const [key, value] of Object.entries(prices)) {
-    if (value === '' || value == null) continue
-    const num = Number(value)
-    if (!Number.isFinite(num) || num < 0) continue
-    matrix[key] = num
-  }
-  if (Object.keys(matrix).length === 0) return ''
-  return JSON.stringify(matrix, null, 2)
-}
-
-/** Compact preview lines for filled matrix cells only. */
-export function formatImageMatrixPreview(
-  prices: ImageMatrixPrices,
-  t: (key: string) => string
-): string[] {
-  const qualityLabel: Record<ImageQualityTierKey, string> = {
-    low: t('Low'),
-    medium: t('Medium'),
-    high: t('High'),
-  }
-  const lines: string[] = []
-  for (const size of IMAGE_SIZE_TIERS) {
-    for (const quality of IMAGE_QUALITY_TIERS) {
-      const key = imageMatrixCellKey(size, quality)
-      const value = prices[key]
-      if (value === '') continue
-      lines.push(`${size.toUpperCase()} · ${qualityLabel[quality]}: $${value}`)
-    }
-  }
-  if (prices.default !== '') {
-    lines.push(`${t('Default')}: $${prices.default}`)
-  }
-  return lines
 }
 
 export const EMPTY_LANE_PRICES: Record<LaneKey, string> = {
@@ -365,24 +226,17 @@ export function buildPreviewRows(
   lanePrices: Record<LaneKey, string>,
   laneEnabled: Record<LaneKey, boolean>,
   t: (key: string) => string,
-  perRequestPricing?: {
-    subMode: 'fixed' | 'per-resolution' | 'per-second'
-    imagePrices: Record<'1K' | '2K' | '4K', string>
-    /** @deprecated prefer imageMatrixPrices; still accepted for callers */
-    imageMatrix?: string
-    imageMatrixPrices?: ImageMatrixPrices
-    videoPrices: Record<string, string>
-    videoReferencePrices: Record<string, string>
-    videoDefaultSeconds: string
-  }
+  currency: PricingCurrency = USD_PRICING_CURRENCY,
+  cacheWriteMode?: CacheWriteMode,
+  billingDetails?: LegacyBillingDetails
 ): PreviewRow[] {
   if (mode === 'tiered_expr') {
     const effectiveExpr = combineBillingExpr(billingExpr, requestRuleExpr)
     return [
-      { key: 'mode', label: 'BillingMode', value: 'tiered_expr' },
+      { key: 'mode', label: t('Pricing'), value: t('Expression') },
       {
         key: 'expr',
-        label: t('Expression'),
+        label: `${t('Expression')} (USD)`,
         value: effectiveExpr || t('Empty'),
         multiline: true,
       },
@@ -390,90 +244,55 @@ export function buildPreviewRows(
   }
 
   if (mode === 'per-request') {
-    if (perRequestPricing?.subMode === 'per-resolution') {
-      const rows: PreviewRow[] = (['1K', '2K', '4K'] as const).map((tier) => ({
-        key: `image-${tier}`,
-        label: `${tier} (${t('size only')})`,
-        value: perRequestPricing.imagePrices[tier]
-          ? `$${perRequestPricing.imagePrices[tier]}`
-          : t('Empty'),
-      }))
-      const matrixPrices =
-        perRequestPricing.imageMatrixPrices ??
-        parseImagePriceMatrixJson(perRequestPricing.imageMatrix)
-      const matrixLines = formatImageMatrixPreview(matrixPrices, t)
-      if (matrixLines.length > 0) {
-        rows.push({
-          key: 'image-matrix',
-          label: t('Size × quality'),
-          value: matrixLines.join('\n'),
-          multiline: true,
-        })
-      }
-      return rows
-    }
-
-    if (perRequestPricing?.subMode === 'per-second') {
-      const rows: PreviewRow[] = [
-        ...['480p', '720p', '1080p', '4k', 'default'].map((tier) => ({
-          key: `video-${tier}`,
-          label: tier.toUpperCase(),
-          value: perRequestPricing.videoPrices[tier] || t('Empty'),
-        })),
-        {
-          key: 'video-default-seconds',
-          label: t('Default seconds'),
-          value: perRequestPricing.videoDefaultSeconds || t('Empty'),
-        },
-      ]
-      const referencePrices = Object.entries(
-        perRequestPricing.videoReferencePrices
-      ).filter(([, price]) => price !== '')
-      if (referencePrices.length > 0) {
-        rows.push({
-          key: 'video-reference-prices',
-          label: t('Reference Video'),
-          value: referencePrices
-            .map(([tier, price]) => `${tier}: $${price}`)
-            .join('\n'),
-          multiline: true,
-        })
-      }
-      return rows
-    }
-
     return [
       {
         key: 'price',
-        label: 'ModelPrice',
-        value: values.price || t('Empty'),
+        label: billingDetails?.image_count
+          ? t('Price per image')
+          : t('Fixed price'),
+        ...(billingDetails?.image_count ? { unit: 'image' as const } : {}),
+        value: values.price
+          ? formatPricingAmount(values.price, currency)
+          : t('Empty'),
       },
+      ...pricingAdjustmentRows(billingDetails, t),
     ]
   }
 
-  if (mode === 'utf8_bytes') {
-    return [
-      { key: 'mode', label: 'BillingMode', value: 'utf8_bytes' },
-      {
-        key: 'inputPrice',
-        label: t('Input price'),
-        value: promptPrice ? `$${promptPrice}` : t('Empty'),
-      },
-    ]
+  let audioInputValue =
+    laneEnabled.audioInput && lanePrices.audioInput
+      ? formatPricingAmount(lanePrices.audioInput, currency)
+      : t('Empty')
+  let audioOutputValue =
+    laneEnabled.audioOutput && lanePrices.audioOutput
+      ? formatPricingAmount(lanePrices.audioOutput, currency)
+      : t('Empty')
+  if (billingDetails?.audio_input_price !== undefined) {
+    audioInputValue = formatPricingAmount(
+      billingDetails.audio_input_price,
+      currency
+    )
   }
-
-  return [
+  if (billingDetails?.audio_output_price !== undefined) {
+    audioOutputValue = formatPricingAmount(
+      billingDetails.audio_output_price,
+      currency
+    )
+  }
+  const rows: PreviewRow[] = [
     {
       key: 'inputPrice',
       label: t('Input price'),
-      value: promptPrice ? `$${promptPrice}` : t('Empty'),
+      value: promptPrice
+        ? formatPricingAmount(promptPrice, currency)
+        : t('Empty'),
     },
     {
       key: 'completion',
       label: t('Completion price'),
       value:
         laneEnabled.completion && lanePrices.completion
-          ? `$${lanePrices.completion}`
+          ? formatPricingAmount(lanePrices.completion, currency)
           : t('Empty'),
     },
     {
@@ -481,15 +300,18 @@ export function buildPreviewRows(
       label: t('Cache read price'),
       value:
         laneEnabled.cache && lanePrices.cache
-          ? `$${lanePrices.cache}`
+          ? formatPricingAmount(lanePrices.cache, currency)
           : t('Empty'),
     },
     {
       key: 'createCache',
-      label: t('Cache write price'),
+      label:
+        cacheWriteMode === 'claude_ttl'
+          ? t('Cache Creation (5m)')
+          : t('Cache write price'),
       value:
         laneEnabled.createCache && lanePrices.createCache
-          ? `$${lanePrices.createCache}`
+          ? formatPricingAmount(lanePrices.createCache, currency)
           : t('Empty'),
     },
     {
@@ -497,24 +319,78 @@ export function buildPreviewRows(
       label: t('Image input price'),
       value:
         laneEnabled.image && lanePrices.image
-          ? `$${lanePrices.image}`
+          ? formatPricingAmount(lanePrices.image, currency)
           : t('Empty'),
     },
     {
       key: 'audio',
       label: t('Audio input price'),
-      value:
-        laneEnabled.audioInput && lanePrices.audioInput
-          ? `$${lanePrices.audioInput}`
-          : t('Empty'),
+      value: audioInputValue,
     },
     {
       key: 'audioCompletion',
       label: t('Audio output price'),
-      value:
-        laneEnabled.audioOutput && lanePrices.audioOutput
-          ? `$${lanePrices.audioOutput}`
-          : t('Empty'),
+      value: audioOutputValue,
     },
   ]
+  if (
+    cacheWriteMode === 'claude_ttl' &&
+    laneEnabled.createCache &&
+    lanePrices.createCache
+  ) {
+    rows.splice(4, 0, {
+      key: 'createCache1h',
+      label: t('Cache create (1h) price'),
+      value: formatPricingAmount(
+        Number(lanePrices.createCache) * (6 / 3.75),
+        currency
+      ),
+    })
+  }
+  const showCacheWrite = cacheWriteMode
+    ? cacheWriteMode !== 'none'
+    : hasValue(values.createCacheRatio)
+  const imageRatio = toNumberOrNull(values.imageRatio) ?? 1
+  const cacheRatio = toNumberOrNull(values.cacheRatio) ?? 1
+  return [
+    ...rows.filter(
+      (row) =>
+        (row.key !== 'image' || imageRatio !== 1) &&
+        (row.key !== 'cache' || cacheRatio !== 1) &&
+        (row.key !== 'createCache' || showCacheWrite)
+    ),
+    ...pricingAdjustmentRows(billingDetails, t),
+  ]
+}
+
+export function pricingAdjustmentRows(
+  details: LegacyBillingDetails | undefined,
+  t: (key: string) => string
+): PreviewRow[] {
+  const rows: PreviewRow[] = []
+  if (details?.audio_text_branches) {
+    rows.push({
+      key: 'audioTextBranches',
+      label: t('Pricing'),
+      value: t('Audio and text-only requests keep their respective pricing.'),
+      unit: 'none',
+    })
+  }
+  if (details?.image_count) {
+    rows.push({
+      key: 'imageCount',
+      label: t('Image count'),
+      value: t('Reserve requested images; settle returned images.'),
+      unit: 'none',
+    })
+  }
+  for (const [index, rule] of (details?.request_rules ?? []).entries()) {
+    rows.push({
+      key: `adjustment-${index}`,
+      label: formatBillingCondition(rule.condition, t) || rule.condition,
+      value: `× ${rule.multiplier}`,
+      unit: 'none',
+    })
+  }
+  return rows
 }

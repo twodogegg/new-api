@@ -61,7 +61,13 @@ const (
 	ChannelTypeMAIToken       = 61
 	ChannelTypeNoToken        = 62
 	ChannelTypeVP             = 63
-	ChannelTypeDummy          // this one is only for count, do not add any channel after this
+	// darl fork: upstream assigns TaskPlugin/VLLM/SGLang to 61-63, which
+	// collide with the local channel types below that already exist in
+	// deployed databases. Upstream's three are renumbered instead.
+	ChannelTypeTaskPlugin = 64
+	ChannelTypeVLLM       = 65
+	ChannelTypeSGLang     = 66
+	ChannelTypeDummy      // this one is only for count, do not add any channel after this
 
 )
 
@@ -86,6 +92,8 @@ func IsUnifiedVideoTask(channelType int, platform TaskPlatform) bool {
 	return channelType != ChannelTypeMiniMax || platform == TaskPlatformMiniMaxV2
 }
 
+// ChannelBaseURLs 保存各渠道类型的内置默认 Base URL。
+// 非空值会通过 /api/channel/default_base_urls 下发到前端，作为渠道表单的 API 地址占位提示。
 var ChannelBaseURLs = []string{
 	"",                                    // 0
 	"https://api.openai.com",              // 1
@@ -151,6 +159,16 @@ var ChannelBaseURLs = []string{
 	"https://api.mai-token.com",                 //61
 	"https://notoken.pro",                       //62
 	"https://vp.735678.xyz",                     //63
+	"",                                          //64
+	"",                                          //65
+	"",                                          //66
+}
+
+func GetChannelBaseURL(channelType int) string {
+	if channelType < 0 || channelType >= len(ChannelBaseURLs) {
+		return ""
+	}
+	return ChannelBaseURLs[channelType]
 }
 
 var ChannelTypeNames = map[int]string{
@@ -204,7 +222,7 @@ var ChannelTypeNames = map[int]string{
 	ChannelTypeJimeng:         "Jimeng",
 	ChannelTypeVidu:           "Vidu",
 	ChannelTypeSubmodel:       "Submodel",
-	ChannelTypeDoubaoVideo:    "DoubaoVideo",
+	ChannelTypeDoubaoVideo:    "Doubao",
 	ChannelTypeSora:           "Sora",
 	ChannelTypeReplicate:      "Replicate",
 	ChannelTypeCodex:          "ChatGPT Subscription (Codex)",
@@ -214,6 +232,9 @@ var ChannelTypeNames = map[int]string{
 	ChannelTypeMAIToken:       "MAI Token",
 	ChannelTypeNoToken:        "NoToken",
 	ChannelTypeVP:             "VP",
+	ChannelTypeTaskPlugin:     "Task Plugin",
+	ChannelTypeVLLM:           "vLLM",
+	ChannelTypeSGLang:         "SGLang",
 }
 
 func GetChannelTypeName(channelType int) string {
@@ -245,4 +266,14 @@ var ChannelSpecialBases = map[string]ChannelSpecialBase{
 		ClaudeBaseURL: "https://ark.cn-beijing.volces.com/api/coding",
 		OpenAIBaseURL: "https://ark.cn-beijing.volces.com/api/coding/v3",
 	},
+}
+
+// IsAdvancedCustomChannel includes named channels backed by route presets.
+func IsAdvancedCustomChannel(channelType int) bool {
+	switch channelType {
+	case ChannelTypeAdvancedCustom, ChannelTypeVLLM, ChannelTypeSGLang:
+		return true
+	default:
+		return false
+	}
 }

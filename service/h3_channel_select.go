@@ -49,12 +49,13 @@ func getSatisfiedChannel(param *RetryParam, group string, retry int) (*model.Cha
 		}
 	}
 
-	fallback, err := model.GetRandomSatisfiedChannel(group, param.ModelName, retry, param.RequestPath)
+	filters := GetChannelConstraints(param.Ctx).Filters
+	fallback, err := model.GetRandomSatisfiedChannel(group, param.ModelName, retry, filters)
 	if err != nil || fallback == nil || !isUnifiedVideo || fallback.Type != constant.ChannelTypeMiniMax {
 		return fallback, err
 	}
 
-	channels, err := model.GetAllSatisfiedChannels(group, param.ModelName, param.RequestPath)
+	channels, err := model.GetAllSatisfiedChannels(group, param.ModelName, filters)
 	if err != nil {
 		return nil, err
 	}

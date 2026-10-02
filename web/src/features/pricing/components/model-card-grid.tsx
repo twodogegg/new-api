@@ -18,12 +18,13 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useQuery } from '@tanstack/react-query'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { memo, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
 import { getPerfMetricsSummary } from '@/features/performance-metrics/api'
 import { useGsapReveal } from '@/hooks/use-gsap-reveal'
+import { requireServerSuccess } from '@/lib/server-error-message'
 
 import { DEFAULT_PRICING_PAGE_SIZE, DEFAULT_TOKEN_UNIT } from '../constants'
 import type { PricingModel, TokenUnit } from '../types'
@@ -40,7 +41,9 @@ export interface ModelCardGridProps {
   selectedGroup?: string
 }
 
-export function ModelCardGrid(props: ModelCardGridProps) {
+export const ModelCardGrid = memo(function ModelCardGrid(
+  props: ModelCardGridProps
+) {
   const { t } = useTranslation()
   const [page, setPage] = useState(1)
   const pageSize = DEFAULT_PRICING_PAGE_SIZE
@@ -50,7 +53,7 @@ export function ModelCardGrid(props: ModelCardGridProps) {
 
   const perfQuery = useQuery({
     queryKey: ['perf-metrics-summary', 24],
-    queryFn: () => getPerfMetricsSummary(24),
+    queryFn: async () => requireServerSuccess(await getPerfMetricsSummary(24)),
     staleTime: 60 * 1000,
     retry: false,
   })
@@ -67,7 +70,11 @@ export function ModelCardGrid(props: ModelCardGridProps) {
   const perfMap = useMemo(() => {
     const map = new Map<string, ModelPerfBadgeData>()
     for (const model of perfQuery.data?.data?.models ?? []) {
-      map.set(model.model_name, model)
+      map.set(model.model_name, {
+        ...model,
+        window_start: perfQuery.data?.data.window_start,
+        window_end: perfQuery.data?.data.window_end,
+      })
     }
     return map
   }, [perfQuery.data])
@@ -80,7 +87,7 @@ export function ModelCardGrid(props: ModelCardGridProps) {
     <div className='space-y-4 sm:space-y-5'>
       <div
         ref={gridRef}
-        className='grid grid-cols-1 gap-3 sm:gap-4 md:grid-cols-2 2xl:grid-cols-3'
+        className='grid grid-cols-1 gap-3 sm:gap-4 md:grid-cols-2 xl:grid-cols-3'
       >
         {pagedModels.map((model) => (
           <div key={model.id ?? model.model_name} data-gsap-reveal>
@@ -136,4 +143,4 @@ export function ModelCardGrid(props: ModelCardGridProps) {
       )}
     </div>
   )
-}
+})

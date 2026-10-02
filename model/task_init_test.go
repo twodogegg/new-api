@@ -41,15 +41,13 @@ func TestInitTaskStoresModelNameForTaskLogFiltering(t *testing.T) {
 	require.Equal(t, "MiniMax-H3", task.ModelName)
 }
 
-func TestOpenAIVideoCompletedAtOnlyForTerminalStatus(t *testing.T) {
-	for _, status := range []TaskStatus{TaskStatusQueued, TaskStatusInProgress} {
+func TestOpenAIVideoCompletedAtOnlyForSuccess(t *testing.T) {
+	for _, status := range []TaskStatus{TaskStatusQueued, TaskStatusInProgress, TaskStatusFailure} {
 		video := (&Task{Status: status, UpdatedAt: 123}).ToOpenAIVideo()
 		assert.Zero(t, video.CompletedAt)
 	}
-	for _, status := range []TaskStatus{TaskStatusSuccess, TaskStatusFailure} {
-		video := (&Task{Status: status, UpdatedAt: 123}).ToOpenAIVideo()
-		assert.Equal(t, int64(123), video.CompletedAt)
-	}
+	video := (&Task{Status: TaskStatusSuccess, UpdatedAt: 123}).ToOpenAIVideo()
+	assert.Equal(t, int64(123), video.CompletedAt)
 }
 
 func TestFailedTaskDoesNotExposeFailureReasonAsVideoURL(t *testing.T) {

@@ -233,15 +233,15 @@ func (a *TaskAdaptor) DoRequest(c *gin.Context, info *relaycommon.RelayInfo, req
 	return channel.DoTaskApiRequest(a, c, info, requestBody)
 }
 
-func (a *TaskAdaptor) DoResponse(c *gin.Context, resp *http.Response, info *relaycommon.RelayInfo) (string, []byte, *taskdto.TaskError) {
+func (a *TaskAdaptor) ParseResponse(c *gin.Context, resp *http.Response, info *relaycommon.RelayInfo) (*channel.TaskSubmitResponse, *taskdto.TaskError) {
 	responseBody, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return "", nil, service.TaskErrorWrapper(err, "read_response_body_failed", http.StatusInternalServerError)
+		return nil, service.TaskErrorWrapper(err, "read_response_body_failed", http.StatusInternalServerError)
 	}
 	_ = resp.Body.Close()
 	var upstream responseTask
 	if err := common.Unmarshal(responseBody, &upstream); err != nil {
-		return "", nil, service.TaskErrorWrapper(err, "unmarshal_response_body_failed", http.StatusBadGateway)
+		return nil, service.TaskErrorWrapper(err, "unmarshal_response_body_failed", http.StatusBadGateway)
 	}
 	upstreamID := upstream.ID
 	if upstreamID == "" {
@@ -254,17 +254,17 @@ func (a *TaskAdaptor) DoResponse(c *gin.Context, resp *http.Response, info *rela
 		}
 	}
 	if upstreamID == "" {
-		return "", nil, service.TaskErrorWrapperLocal(fmt.Errorf("VP upstream task id is empty"), "invalid_response", http.StatusBadGateway)
+		return nil, service.TaskErrorWrapperLocal(fmt.Errorf("VP upstream task id is empty"), "invalid_response", http.StatusBadGateway)
 	}
-	video := dto.NewVolcengineVideoTask()
-	video.ID = info.PublicTaskID
-	c.JSON(http.StatusOK, video)
-	return upstreamID, responseBody, nil
+	return &channel.TaskSubmitResponse{
+		UpstreamTaskID: upstreamID,
+		TaskData:       responseBody,
+	}, nil
 }
 
-func (a *TaskAdaptor) FetchTask(baseURL, key string, body map[string]any, proxy string) (*http.Response, error) {
-	taskID, ok := body["task_id"].(string)
-	if !ok || taskID == "" {
+func (a *TaskAdaptor) FetchTask(baseURL, key string, task *model.Task, proxy string) (*http.Response, error) {
+	taskID := task.GetUpstreamTaskID()
+	if taskID == "" {
 		return nil, fmt.Errorf("invalid task_id")
 	}
 	req, err := http.NewRequest(http.MethodGet, normalizeBaseURL(baseURL)+"/v1/videos/"+url.PathEscape(taskID), nil)
@@ -280,7 +280,7 @@ func (a *TaskAdaptor) FetchTask(baseURL, key string, body map[string]any, proxy 
 	return client.Do(req)
 }
 
-func (a *TaskAdaptor) ParseTaskResult(respBody []byte) (*relaycommon.TaskInfo, error) {
+func (a *TaskAdaptor) ParseTaskResult(task *model.Task, resp *http.Response, respBody []byte) (*relaycommon.TaskInfo, error) {
 	var response responseTask
 	if err := common.Unmarshal(respBody, &response); err != nil {
 		return nil, fmt.Errorf("unmarshal VP task result failed: %w", err)

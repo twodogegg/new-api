@@ -17,14 +17,18 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { zodResolver } from '@hookform/resolvers/zod'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { AlertTriangle, Save } from 'lucide-react'
 import {
   forwardRef,
   useCallback,
   useEffect,
   useImperativeHandle,
+  useId,
   useMemo,
+  useRef,
   useState,
+  type ReactNode,
 } from 'react'
 import { useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
@@ -48,11 +52,7 @@ import {
   FormMessage,
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupInput,
-} from '@/components/ui/input-group'
+import { InputGroup, InputGroupAddon } from '@/components/ui/input-group'
 import {
   Sheet,
   SheetContent,
@@ -61,32 +61,47 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import {
+  previewModelPricing,
+  previewModelPricingConversion,
+  type ModelPricingPluginVariant,
+} from '@/features/model-pricing/api'
+import {
+  getSitePricingCurrency,
+  isValidPricingCurrency,
+  USD_PRICING_CURRENCY,
+} from '@/features/model-pricing/currency'
+import { pricingFromDraft, pricingRow } from '@/features/model-pricing/pricing'
+import { PricingAmountInput } from '@/features/model-pricing/pricing-amount-input'
+import {
+  PricingConversionDialog,
+  type PricingConversionPreview,
+} from '@/features/model-pricing/pricing-conversion-dialog'
+import { PricingCurrencySelector } from '@/features/model-pricing/pricing-currency-selector'
+import { usePricingData } from '@/features/pricing/hooks/use-pricing-data'
+import { combineBillingExpr } from '@/features/pricing/lib/billing-expr'
+import { pluginExpressionsEqual } from '@/features/pricing/lib/plugin-pricing'
+import {
+  createDefaultTaskVisualConfig,
+  generateTaskExprFromConfig,
+} from '@/features/pricing/lib/task-expr'
+import type { BillingUsageSchema } from '@/features/pricing/types'
+import { useDebounce } from '@/hooks/use-debounce'
+import { handleServerError } from '@/lib/handle-server-error'
 import { cn } from '@/lib/utils'
+import { usePricingPreferencesStore } from '@/stores/pricing-preferences-store'
+import { useSystemConfigStore } from '@/stores/system-config-store'
 
 import {
-  EMPTY_IMAGE_MATRIX_PRICES,
   EMPTY_LANE_ENABLED,
   EMPTY_LANE_PRICES,
-  IMAGE_QUALITY_TIERS,
-  IMAGE_SIZE_TIERS,
   buildPreviewRows,
   createInitialLaneState,
   createModelPricingSchema,
   hasValue,
-  imageMatrixCellKey,
   laneConfigs,
-  numericDraftRegex,
-  parseImagePriceMatrixJson,
-  parseNumericJson,
   ratioFieldByLane,
-  serializeImagePriceMatrix,
-  serializeNumericPrices,
   toNumberOrNull,
-  VIDEO_PRICE_TIERS,
-  type ImageMatrixPriceKey,
-  type ImageMatrixPrices,
-  type ImageQualityTierKey,
-  type ImageSizeTierKey,
   type LaneKey,
   type ModelPricingFormValues,
   type ModelRatioData,
@@ -94,6 +109,8 @@ import {
 } from './model-pricing-core'
 import { PriceInput, PriceLane } from './model-pricing-inputs'
 import { formatPricingNumber } from './pricing-format'
+import { TaskPluginPricingEditor } from './task-plugin-pricing-editor'
+import { TaskUsagePricingEditor } from './task-usage-pricing-editor'
 import { TieredPricingEditor } from './tiered-pricing-editor'
 
 export type { ModelRatioData } from './model-pricing-core'
@@ -104,6 +121,9 @@ type ModelPricingSheetProps = {
   editData?: ModelRatioData | null
   onSave?: () => void | Promise<void>
   isSaving?: boolean
+  usageSchema?: BillingUsageSchema
+  pluginVariants?: ModelPricingPluginVariant[]
+  onDirtyChange?: (dirty: boolean) => void
 }
 
 type ModelPricingEditorPanelProps = Omit<
@@ -111,17 +131,30 @@ type ModelPricingEditorPanelProps = Omit<
   'open' | 'onOpenChange'
 > & {
   className?: string
+  embedded?: boolean
+  scrollHeader?: ReactNode
 }
 
 export type ModelPricingEditorPanelHandle = {
   commitDraft: () => Promise<ModelRatioData | null>
 }
 
+const DEFAULT_TOKEN_BILLING_EXPR = 'tier("base", p * 0 + c * 0)'
+
 export const ModelPricingSheet = forwardRef<
   ModelPricingEditorPanelHandle,
   ModelPricingSheetProps
 >(function ModelPricingSheet(
-  { open, onOpenChange, editData, onSave, isSaving },
+  {
+    open,
+    onOpenChange,
+    editData,
+    onSave,
+    isSaving,
+    usageSchema,
+    pluginVariants,
+    onDirtyChange,
+  },
   ref
 ) {
   const { t } = useTranslation()
@@ -141,6 +174,9 @@ export const ModelPricingSheet = forwardRef<
         <ModelPricingEditorPanel
           ref={ref}
           editData={editData}
+          usageSchema={usageSchema}
+          pluginVariants={pluginVariants}
+          onDirtyChange={onDirtyChange}
           onSave={onSave}
           isSaving={isSaving}
           className='h-full rounded-none border-0'
@@ -154,11 +190,33 @@ export const ModelPricingEditorPanel = forwardRef<
   ModelPricingEditorPanelHandle,
   ModelPricingEditorPanelProps
 >(function ModelPricingEditorPanel(
-  { editData, className, onSave, isSaving },
+  {
+    editData,
+    className,
+    onSave,
+    isSaving,
+    usageSchema,
+    pluginVariants,
+    onDirtyChange,
+    embedded = false,
+    scrollHeader,
+  },
   ref
 ) {
   const { t } = useTranslation()
-  const [pricingMode, setPricingMode] = useState<PricingMode>('per-token')
+  const promptPriceId = useId()
+  const formElementRef = useRef<HTMLFormElement>(null)
+  const currencyConfig = useSystemConfigStore((state) => state.config.currency)
+  const preference = usePricingPreferencesStore((state) => state.currency)
+  const siteCurrency = useMemo(
+    () => getSitePricingCurrency(currencyConfig),
+    [currencyConfig]
+  )
+  const currency =
+    preference === 'site' && isValidPricingCurrency(siteCurrency)
+      ? siteCurrency
+      : USD_PRICING_CURRENCY
+  const [pricingMode, setPricingMode] = useState<PricingMode>('tiered_expr')
   const [promptPrice, setPromptPrice] = useState('')
   const [lanePrices, setLanePrices] = useState<Record<LaneKey, string>>({
     ...EMPTY_LANE_PRICES,
@@ -166,24 +224,43 @@ export const ModelPricingEditorPanel = forwardRef<
   const [laneEnabled, setLaneEnabled] = useState<Record<LaneKey, boolean>>({
     ...EMPTY_LANE_ENABLED,
   })
-  const [billingExpr, setBillingExpr] = useState('')
+  const [billingExpr, setBillingExpr] = useState(DEFAULT_TOKEN_BILLING_EXPR)
+  const [conversionReason, setConversionReason] = useState('')
+  const [wasConverted, setWasConverted] = useState(false)
+  const conversionGeneration = useRef(0)
+  const [conversionPreview, setConversionPreview] =
+    useState<PricingConversionPreview | null>(null)
+  const conversion = useMutation({
+    mutationFn: previewModelPricingConversion,
+    meta: { errorToast: false },
+  })
   const [requestRuleExpr, setRequestRuleExpr] = useState('')
-  const [editorReloadToken, setEditorReloadToken] = useState(0)
-  const [perRequestSubMode, setPerRequestSubMode] = useState<
-    'fixed' | 'per-resolution' | 'per-second'
-  >('fixed')
-  const [price1k, setPrice1k] = useState('')
-  const [price2k, setPrice2k] = useState('')
-  const [price4k, setPrice4k] = useState('')
-  const [imageMatrixPrices, setImageMatrixPrices] = useState<ImageMatrixPrices>(
-    { ...EMPTY_IMAGE_MATRIX_PRICES }
-  )
-  const [videoPrices, setVideoPrices] = useState<Record<string, string>>({})
-  const [videoReferencePrices, setVideoReferencePrices] = useState<
+  const [pluginExpressions, setPluginExpressions] = useState<
     Record<string, string>
   >({})
-  const [videoDefaultSeconds, setVideoDefaultSeconds] = useState('5')
+  const [editorReloadToken, setEditorReloadToken] = useState(0)
+  const autoSwitchedForRef = useRef<string | null>(null)
   const isEditMode = !!editData
+  const hasLegacyPricing =
+    editData &&
+    [
+      editData.price,
+      editData.ratio,
+      editData.completionRatio,
+      editData.cacheRatio,
+      editData.createCacheRatio,
+      editData.imageRatio,
+      editData.audioRatio,
+      editData.audioCompletionRatio,
+    ].some(hasValue)
+  let initialPricingMode: PricingMode = 'tiered_expr'
+  if (editData?.billingMode !== 'tiered_expr' && hasLegacyPricing) {
+    initialPricingMode = hasValue(editData?.price) ? 'per-request' : 'per-token'
+  }
+  const initialBillingExpr =
+    editData?.billingExpr ||
+    (initialPricingMode === 'tiered_expr' ? DEFAULT_TOKEN_BILLING_EXPR : '')
+  const { models: pricingModels } = usePricingData()
 
   const form = useForm<ModelPricingFormValues>({
     resolver: zodResolver(createModelPricingSchema(t)),
@@ -199,8 +276,83 @@ export const ModelPricingEditorPanel = forwardRef<
       audioCompletionRatio: '',
     },
   })
+  const watchedValues = form.watch()
+  let previewRequest = ''
+  if (pricingMode === 'per-token' && watchedValues.name.trim()) {
+    try {
+      previewRequest = JSON.stringify({
+        model_name: watchedValues.name.trim(),
+        pricing: pricingFromDraft({
+          ...watchedValues,
+          billingMode: 'per-token',
+        }),
+      })
+    } catch {
+      // Incomplete numeric input is validated by the editor before saving.
+    }
+  }
+  const debouncedPreviewRequest = useDebounce(previewRequest, 250)
+  const pricePreview = useQuery({
+    queryKey: ['model-pricing-preview', debouncedPreviewRequest],
+    queryFn: () => previewModelPricing(JSON.parse(debouncedPreviewRequest)),
+    enabled:
+      Boolean(debouncedPreviewRequest) &&
+      debouncedPreviewRequest === previewRequest,
+    retry: false,
+    refetchOnWindowFocus: false,
+    meta: { errorToast: false },
+  })
+  const effectivePreview =
+    previewRequest === debouncedPreviewRequest ? pricePreview.data : undefined
+  const usageSchemaByModel = useMemo(
+    () =>
+      new Map(
+        pricingModels.map((model) => [
+          model.model_name,
+          model.billing_usage_schema,
+        ])
+      ),
+    [pricingModels]
+  )
+  const usageExamplesByModel = useMemo(
+    () =>
+      new Map(
+        pricingModels.map((model) => [
+          model.model_name,
+          model.billing_usage_examples,
+        ])
+      ),
+    [pricingModels]
+  )
+  const taskUsageSchema =
+    usageSchema ??
+    pluginVariants?.find((variant) => !variant.stale)?.usage_schema ??
+    usageSchemaByModel.get(watchedValues.name.trim())
+  const taskUsageExamples =
+    usageExamplesByModel.get(watchedValues.name.trim()) ??
+    pluginVariants?.find((variant) => !variant.stale)?.usage_examples
+  const defaultTaskBillingExpr = useMemo(
+    () =>
+      taskUsageSchema
+        ? generateTaskExprFromConfig(
+            createDefaultTaskVisualConfig(taskUsageSchema),
+            taskUsageSchema
+          )
+        : '',
+    [taskUsageSchema]
+  )
+  const resolvedBillingExpr =
+    taskUsageSchema &&
+    (!billingExpr || billingExpr === DEFAULT_TOKEN_BILLING_EXPR)
+      ? defaultTaskBillingExpr
+      : billingExpr
 
   useEffect(() => {
+    conversionGeneration.current += 1
+    setConversionReason('')
+    setPluginExpressions(editData?.pluginBillingExpr ?? {})
+    setWasConverted(false)
+    setConversionPreview(null)
     const nextLaneState = createInitialLaneState(editData)
 
     if (editData) {
@@ -215,29 +367,9 @@ export const ModelPricingEditorPanel = forwardRef<
         audioRatio: editData.audioRatio || '',
         audioCompletionRatio: editData.audioCompletionRatio || '',
       })
-      let nextPricingMode: PricingMode = 'per-token'
-      if (editData.billingMode === 'tiered_expr') {
-        nextPricingMode = 'tiered_expr'
-      } else if (editData.billingMode === 'utf8_bytes') {
-        nextPricingMode = 'utf8_bytes'
-      } else if (editData.billingMode === 'per-request') {
-        nextPricingMode = 'per-request'
-      }
-      setPricingMode(nextPricingMode)
-      setBillingExpr(editData.billingExpr || '')
+      setPricingMode(initialPricingMode)
+      setBillingExpr(initialBillingExpr)
       setRequestRuleExpr(editData.requestRuleExpr || '')
-      setPerRequestSubMode(editData.perRequestSubMode || 'fixed')
-      setPrice1k(editData.price1k || '')
-      setPrice2k(editData.price2k || '')
-      setPrice4k(editData.price4k || '')
-      setImageMatrixPrices(
-        parseImagePriceMatrixJson(editData.priceMatrixJson || '')
-      )
-      setVideoPrices(parseNumericJson(editData.videoPriceMatrixJson))
-      setVideoReferencePrices(
-        parseNumericJson(editData.videoReferencePriceMatrixJson)
-      )
-      setVideoDefaultSeconds(editData.videoDefaultSeconds || '5')
     } else {
       form.reset({
         name: '',
@@ -250,24 +382,50 @@ export const ModelPricingEditorPanel = forwardRef<
         audioRatio: '',
         audioCompletionRatio: '',
       })
-      setPricingMode('per-token')
-      setBillingExpr('')
+      setPricingMode('tiered_expr')
+      setBillingExpr(DEFAULT_TOKEN_BILLING_EXPR)
       setRequestRuleExpr('')
-      setPerRequestSubMode('fixed')
-      setPrice1k('')
-      setPrice2k('')
-      setPrice4k('')
-      setImageMatrixPrices({ ...EMPTY_IMAGE_MATRIX_PRICES })
-      setVideoPrices({})
-      setVideoReferencePrices({})
-      setVideoDefaultSeconds('5')
     }
 
     setPromptPrice(nextLaneState.promptPrice)
     setLanePrices(nextLaneState.prices)
     setLaneEnabled(nextLaneState.enabled)
     setEditorReloadToken((token) => token + 1)
-  }, [editData, form])
+    autoSwitchedForRef.current = null
+  }, [editData, form, initialPricingMode, initialBillingExpr])
+
+  useEffect(() => {
+    if (!editData) return
+    if (editData.billingMode === 'tiered_expr') return
+    if (editData.price || editData.ratio) return
+
+    const schema = taskUsageSchema
+    if (!schema || Object.keys(schema).length === 0) return
+    if (autoSwitchedForRef.current === editData.name) return
+
+    setPricingMode('tiered_expr')
+    autoSwitchedForRef.current = editData.name
+  }, [editData, taskUsageSchema])
+
+  useEffect(() => {
+    onDirtyChange?.(
+      form.formState.isDirty ||
+        pricingMode !== initialPricingMode ||
+        billingExpr !== initialBillingExpr ||
+        requestRuleExpr !== (editData?.requestRuleExpr ?? '') ||
+        !pluginExpressionsEqual(pluginExpressions, editData?.pluginBillingExpr)
+    )
+  }, [
+    onDirtyChange,
+    form.formState.isDirty,
+    pricingMode,
+    billingExpr,
+    requestRuleExpr,
+    editData,
+    initialPricingMode,
+    initialBillingExpr,
+    pluginExpressions,
+  ])
 
   const setFormValue = (field: keyof ModelPricingFormValues, value: string) => {
     form.setValue(field, value, {
@@ -326,13 +484,11 @@ export const ModelPricingEditorPanel = forwardRef<
   }
 
   const handlePromptPriceChange = (value: string) => {
-    if (!numericDraftRegex.test(value)) return
     setPromptPrice(value)
     syncLaneRatios(value, lanePrices, laneEnabled)
   }
 
   const handleLanePriceChange = (lane: LaneKey, value: string) => {
-    if (!numericDraftRegex.test(value)) return
     const nextLanePrices = { ...lanePrices, [lane]: value }
     setLanePrices(nextLanePrices)
 
@@ -382,63 +538,51 @@ export const ModelPricingEditorPanel = forwardRef<
   }
 
   const handleModeChange = (value: string) => {
+    conversionGeneration.current += 1
+    setConversionReason('')
     const nextMode = value as PricingMode
     setPricingMode(nextMode)
     if (nextMode === 'tiered_expr' && !billingExpr) {
-      setBillingExpr('tier("base", p * 0 + c * 0)')
+      setBillingExpr(defaultTaskBillingExpr || DEFAULT_TOKEN_BILLING_EXPR)
     }
   }
 
-  const watchedValues = form.watch()
-
-  const previewRows = useMemo(
-    () =>
-      buildPreviewRows(
-        watchedValues,
-        pricingMode,
-        billingExpr,
-        requestRuleExpr,
-        promptPrice,
-        lanePrices,
-        laneEnabled,
-        t,
-        {
-          subMode: perRequestSubMode,
-          imagePrices: {
-            '1K': price1k,
-            '2K': price2k,
-            '4K': price4k,
-          },
-          imageMatrixPrices,
-          videoPrices,
-          videoReferencePrices,
-          videoDefaultSeconds,
-        }
-      ),
-    [
-      billingExpr,
-      imageMatrixPrices,
-      laneEnabled,
-      lanePrices,
-      perRequestSubMode,
-      price1k,
-      price2k,
-      price4k,
-      pricingMode,
+  const previewRows = useMemo(() => {
+    let previewLanes = {
       promptPrice,
-      requestRuleExpr,
-      t,
-      videoDefaultSeconds,
-      videoReferencePrices,
-      videoPrices,
+      prices: lanePrices,
+      enabled: laneEnabled,
+    }
+    if (pricingMode === 'per-token' && effectivePreview) {
+      previewLanes = createInitialLaneState(
+        pricingRow(watchedValues.name, effectivePreview.effective)
+      )
+    }
+    return buildPreviewRows(
       watchedValues,
-    ]
-  )
-
-  const setImageMatrixCell = (key: ImageMatrixPriceKey, value: string) => {
-    if (!numericDraftRegex.test(value)) return
-    setImageMatrixPrices((current) => ({ ...current, [key]: value }))
-  }
+      pricingMode,
+      resolvedBillingExpr,
+      requestRuleExpr,
+      previewLanes.promptPrice,
+      previewLanes.prices,
+      previewLanes.enabled,
+      t,
+      currency,
+      effectivePreview?.cacheWriteMode,
+      effectivePreview?.billingDetails
+    )
+  }, [
+    resolvedBillingExpr,
+    laneEnabled,
+    lanePrices,
+    pricingMode,
+    promptPrice,
+    requestRuleExpr,
+    t,
+    watchedValues,
+    currency,
+    effectivePreview,
+  ])
 
   const warnings = useMemo(() => {
     const nextWarnings: string[] = []
@@ -488,6 +632,24 @@ export const ModelPricingEditorPanel = forwardRef<
   const validatePricingValues = useCallback(() => {
     if (
       pricingMode === 'per-token' &&
+      ((toNumberOrNull(promptPrice) === 0 &&
+        laneConfigs.some(
+          ({ key }) =>
+            laneEnabled[key] && (toNumberOrNull(lanePrices[key]) ?? 0) > 0
+        )) ||
+        (toNumberOrNull(lanePrices.audioInput) === 0 &&
+          laneEnabled.audioOutput &&
+          (toNumberOrNull(lanePrices.audioOutput) ?? 0) > 0))
+    ) {
+      form.setError('ratio', {
+        message: t(
+          'Use expression pricing when a dependent price is non-zero and its base price is zero.'
+        ),
+      })
+      return false
+    }
+    if (
+      pricingMode === 'per-token' &&
       toNumberOrNull(promptPrice) === null &&
       laneConfigs.some(
         ({ key }) => laneEnabled[key] && hasValue(lanePrices[key])
@@ -517,11 +679,13 @@ export const ModelPricingEditorPanel = forwardRef<
     (values: ModelPricingFormValues) => {
       const data: ModelRatioData = {
         name: values.name.trim(),
+        ...(editData?.pluginBillingExpr ||
+        pluginVariants?.length ||
+        Object.keys(pluginExpressions).length
+          ? { pluginBillingExpr: pluginExpressions }
+          : {}),
         billingMode: pricingMode,
-        price:
-          pricingMode === 'per-request' && perRequestSubMode === 'fixed'
-            ? values.price || ''
-            : '',
+        price: values.price || '',
         ratio: values.ratio || '',
         cacheRatio: values.cacheRatio || '',
         createCacheRatio: values.createCacheRatio || '',
@@ -529,53 +693,111 @@ export const ModelPricingEditorPanel = forwardRef<
         imageRatio: values.imageRatio || '',
         audioRatio: values.audioRatio || '',
         audioCompletionRatio: values.audioCompletionRatio || '',
-        perRequestSubMode:
-          pricingMode === 'per-request' ? perRequestSubMode : undefined,
-      }
-
-      if (
-        pricingMode === 'per-request' &&
-        perRequestSubMode === 'per-resolution'
-      ) {
-        data.price1k = price1k
-        data.price2k = price2k
-        data.price4k = price4k
-        data.priceMatrixJson = serializeImagePriceMatrix(imageMatrixPrices)
-      }
-
-      if (pricingMode === 'per-request' && perRequestSubMode === 'per-second') {
-        data.videoPriceMatrixJson = serializeNumericPrices(videoPrices)
-        data.videoReferencePriceMatrixJson =
-          serializeNumericPrices(videoReferencePrices)
-        data.videoDefaultSeconds = videoDefaultSeconds || '5'
       }
 
       if (pricingMode === 'tiered_expr') {
-        data.billingExpr = billingExpr
+        data.billingExpr = resolvedBillingExpr
         data.requestRuleExpr = requestRuleExpr
       }
 
       return data
     },
     [
-      billingExpr,
-      imageMatrixPrices,
-      perRequestSubMode,
-      price1k,
-      price2k,
-      price4k,
       pricingMode,
       requestRuleExpr,
-      videoDefaultSeconds,
-      videoReferencePrices,
-      videoPrices,
+      resolvedBillingExpr,
+      pluginExpressions,
+      editData,
+      pluginVariants,
     ]
   )
+
+  const convertPricing = async () => {
+    if (
+      conversion.isPending ||
+      conversionPreview ||
+      billingExpr.trim() ||
+      pricingMode === 'tiered_expr'
+    ) {
+      return
+    }
+    if (!(await form.trigger()) || !validatePricingValues()) return
+    const draft = buildSubmitData(form.getValues())
+    const generation = ++conversionGeneration.current
+    setConversionReason('')
+    try {
+      const pricing = pricingFromDraft(draft)
+      const result = await conversion.mutateAsync({
+        model_name: draft.name,
+        pricing,
+      })
+      if (generation !== conversionGeneration.current) return
+      const current = buildSubmitData(form.getValues())
+      if (
+        current.name !== draft.name ||
+        JSON.stringify(pricingFromDraft(current)) !== JSON.stringify(pricing)
+      ) {
+        setConversionReason(
+          'Prices changed while preparing the conversion. Try again.'
+        )
+        return
+      }
+      if (result.unsupported_reason) {
+        setConversionReason(result.unsupported_reason)
+        return
+      }
+      if (!result.expression || !result.effective) {
+        throw new Error(t('Failed to prepare pricing conversion'))
+      }
+      setConversionPreview({
+        modelName: draft.name,
+        effective: result.effective,
+        expression: result.expression,
+        draftFingerprint: JSON.stringify(draft),
+        cacheWriteMode: result.cache_write_mode,
+        billingDetails: result.billing_details,
+      })
+    } catch (error) {
+      handleServerError(error, t('Failed to prepare pricing conversion'))
+    }
+  }
+
+  const applyConversion = () => {
+    if (!conversionPreview) return
+    setConversionPreview(null)
+    if (
+      billingExpr.trim() ||
+      pricingMode === 'tiered_expr' ||
+      JSON.stringify(buildSubmitData(form.getValues())) !==
+        conversionPreview.draftFingerprint
+    ) {
+      setConversionReason(
+        'Prices changed while preparing the conversion. Try again.'
+      )
+      return
+    }
+    setBillingExpr(conversionPreview.expression)
+    setWasConverted(true)
+    setPricingMode('tiered_expr')
+    setEditorReloadToken((token) => token + 1)
+  }
 
   useImperativeHandle(
     ref,
     () => ({
       commitDraft: async () => {
+        if (
+          formElementRef.current?.querySelector('[data-billing-invalid="true"]')
+        ) {
+          return null
+        }
+        const amounts =
+          formElementRef.current?.querySelectorAll<HTMLInputElement>(
+            'input[data-pricing-amount]'
+          )
+        if (amounts && [...amounts].some((input) => !input.reportValidity())) {
+          return null
+        }
         const isValid = await form.trigger()
         if (!isValid || !validatePricingValues()) return null
         return buildSubmitData(form.getValues())
@@ -584,34 +806,69 @@ export const ModelPricingEditorPanel = forwardRef<
     [form, validatePricingValues, buildSubmitData]
   )
 
+  const expressionEditor = taskUsageSchema ? (
+    <TaskUsagePricingEditor
+      currency={currency}
+      key={`${editorReloadToken}:${watchedValues.name}`}
+      billingExpr={resolvedBillingExpr}
+      requestRuleExpr={requestRuleExpr}
+      usageSchema={taskUsageSchema}
+      usageExamples={taskUsageExamples}
+      onBillingExprChange={setBillingExpr}
+      onRequestRuleExprChange={setRequestRuleExpr}
+    />
+  ) : (
+    <TieredPricingEditor
+      currency={currency}
+      key={editorReloadToken}
+      modelName={watchedValues.name}
+      billingExpr={billingExpr}
+      requestRuleExpr={requestRuleExpr}
+      onBillingExprChange={setBillingExpr}
+      onRequestRuleExprChange={setRequestRuleExpr}
+    />
+  )
+
   const showActions = Boolean(onSave)
 
   return (
     <div
       className={cn(
-        'bg-background flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border',
+        'bg-background flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border',
         className
       )}
     >
-      <div className='border-b p-4'>
-        <div className='flex flex-wrap items-start justify-between gap-3'>
-          <div className='min-w-0'>
-            <h3 className='truncate text-base font-medium'>
-              {isEditMode ? t('Edit model pricing') : t('Add model pricing')}
-            </h3>
+      {!embedded && (
+        <div className='border-b p-4'>
+          <div className='flex flex-wrap items-start justify-between gap-3'>
+            <div className='min-w-0'>
+              <h3 className='truncate text-base font-medium'>
+                {isEditMode ? t('Edit model pricing') : t('Add model pricing')}
+              </h3>
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       <Form {...form}>
         <form
+          ref={formElementRef}
           onSubmit={(event) => event.preventDefault()}
           className='flex min-h-0 flex-1 flex-col'
           autoComplete='off'
         >
-          <div className='min-h-0 flex-1 overflow-y-auto p-4 pb-6'>
-            <div className='grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(220px,260px)]'>
-              <FieldGroup>
+          <div
+            role='region'
+            aria-label={
+              isEditMode ? t('Edit model pricing') : t('Add model pricing')
+            }
+            className='@container/pricing-editor min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 pb-6'
+          >
+            {scrollHeader && (
+              <div className='mb-4 space-y-3'>{scrollHeader}</div>
+            )}
+            <div className='grid min-w-0 items-start gap-4 @min-[960px]/pricing-editor:grid-cols-[minmax(0,1fr)_260px]'>
+              <FieldGroup className='min-w-0'>
                 {warnings.length > 0 && (
                   <Alert variant='destructive'>
                     <AlertTriangle data-icon='inline-start' />
@@ -625,64 +882,183 @@ export const ModelPricingEditorPanel = forwardRef<
                   </Alert>
                 )}
 
-                <FormField
-                  control={form.control}
-                  name='name'
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>{t('Model name')}</FormLabel>
-                      <FormControl>
-                        <Input
-                          placeholder={t('gpt-4')}
-                          {...field}
-                          disabled={isEditMode}
-                        />
-                      </FormControl>
-                      <FormDescription>
-                        {t(
-                          'The exact model identifier as used in API requests.'
-                        )}
-                      </FormDescription>
-                      <FormMessage />
-                    </FormItem>
+                {!embedded && (
+                  <FormField
+                    control={form.control}
+                    name='name'
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>{t('Model name')}</FormLabel>
+                        <FormControl>
+                          <Input
+                            placeholder={t('gpt-4')}
+                            {...field}
+                            disabled={isEditMode}
+                          />
+                        </FormControl>
+                        <FormDescription>
+                          {t(
+                            'The exact model identifier as used in API requests.'
+                          )}
+                        </FormDescription>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                )}
+
+                <PricingCurrencySelector siteCurrency={siteCurrency} />
+
+                <TaskPluginPricingEditor
+                  key={`${editorReloadToken}:${watchedValues.name}`}
+                  variants={pluginVariants ?? []}
+                  expressions={pluginExpressions}
+                  onChange={setPluginExpressions}
+                  modelExpression={combineBillingExpr(
+                    resolvedBillingExpr,
+                    requestRuleExpr
                   )}
-                />
-
-                <Tabs
-                  value={pricingMode}
-                  onValueChange={handleModeChange}
-                  className='gap-4'
+                  modelBillingMode={
+                    pricingMode === 'tiered_expr' ? 'tiered_expr' : 'ratio'
+                  }
+                  currency={currency}
                 >
-                  <TabsList className='grid w-full grid-cols-4'>
-                    <TabsTrigger value='per-token'>
-                      {t('Per-token')}
-                    </TabsTrigger>
-                    <TabsTrigger value='utf8_bytes'>
-                      {t('UTF-8 bytes')}
-                    </TabsTrigger>
-                    <TabsTrigger value='per-request'>
-                      {t('Per-request')}
-                    </TabsTrigger>
-                    <TabsTrigger value='tiered_expr'>
-                      {t('Expression')}
-                    </TabsTrigger>
-                  </TabsList>
+                  <Tabs
+                    key={editorReloadToken}
+                    value={pricingMode}
+                    onValueChange={handleModeChange}
+                    className='gap-4'
+                  >
+                    <TabsList className='grid w-full grid-cols-3'>
+                      <TabsTrigger value='tiered_expr'>
+                        {t('Expression')}
+                      </TabsTrigger>
+                      <TabsTrigger value='per-token'>
+                        {t('Per-token (deprecated)')}
+                      </TabsTrigger>
+                      <TabsTrigger value='per-request'>
+                        {t('Per-request (deprecated)')}
+                      </TabsTrigger>
+                    </TabsList>
 
-                  <TabsContent value='per-token' className='pt-0'>
-                    <FieldGroup className='gap-5'>
-                      <Field>
-                        <FieldLabel>{t('Input price')}</FieldLabel>
-                        <PriceInput
-                          value={promptPrice}
-                          placeholder='3'
-                          onChange={handlePromptPriceChange}
-                        />
-                        <FieldDescription>
-                          {t('USD price per 1M input tokens.')}
-                        </FieldDescription>
-                      </Field>
+                    {pricingMode !== 'tiered_expr' && (
+                      <Alert className='border-amber-500/40 bg-amber-500/10 p-4 text-amber-900 dark:text-amber-100'>
+                        <AlertTriangle aria-hidden='true' className='size-5' />
+                        <AlertDescription className='space-y-3 text-sm text-inherit'>
+                          <p className='font-medium'>
+                            {t(
+                              'Legacy pricing is deprecated. Convert the current prices to an expression draft, then save to apply it.'
+                            )}
+                          </p>
+                          <Button
+                            type='button'
+                            className='w-full sm:w-auto'
+                            disabled={
+                              conversion.isPending ||
+                              Boolean(billingExpr.trim())
+                            }
+                            onClick={() => void convertPricing()}
+                          >
+                            {conversion.isPending
+                              ? t('Preparing conversion...')
+                              : t('Convert to expression')}
+                          </Button>
+                          {billingExpr.trim() && (
+                            <p>
+                              {t(
+                                'An expression draft already exists. Open the Expression tab to keep editing it.'
+                              )}
+                            </p>
+                          )}
+                          {conversionReason && (
+                            <p role='status'>{t(conversionReason)}</p>
+                          )}
+                        </AlertDescription>
+                      </Alert>
+                    )}
+                    {(pricingMode !== 'tiered_expr' || wasConverted) && (
+                      <p className='text-muted-foreground text-xs'>
+                        {t(
+                          'After conversion, expression reservation and rounding rules apply. Effective unit prices are preserved; individual rounded charges may differ.'
+                        )}
+                      </p>
+                    )}
 
-                      <div className='grid gap-3 sm:grid-cols-[repeat(auto-fit,minmax(400px,1fr))]'>
+                    <TabsContent
+                      value='per-token'
+                      className='@container/pricing-fields min-w-0 pt-0'
+                    >
+                      {taskUsageSchema &&
+                        Object.keys(taskUsageSchema).length > 0 && (
+                          <Alert className='mb-4'>
+                            <AlertDescription className='flex flex-col gap-3 text-xs'>
+                              <p>
+                                {t(
+                                  'This is a task model billed by usage (e.g. seconds, resolution). Prices entered here act as a per-call base rate, not per-token prices.'
+                                )}
+                              </p>
+                              <p>
+                                {t(
+                                  'Tip: after configuring one model, select others in the table and use bulk copy.'
+                                )}
+                              </p>
+                              <Button
+                                type='button'
+                                variant='outline'
+                                size='sm'
+                                className='w-fit'
+                                onClick={() => handleModeChange('tiered_expr')}
+                              >
+                                {t('Configure task pricing')}
+                              </Button>
+                            </AlertDescription>
+                          </Alert>
+                        )}
+                      <p className='text-muted-foreground mb-3 text-xs'>
+                        {embedded && (
+                          <>
+                            {t('{{currency}} price per 1M tokens.', {
+                              currency: currency.label,
+                            })}{' '}
+                          </>
+                        )}
+                        {t(
+                          'Unset legacy prices use the billing engine defaults.'
+                        )}
+                      </p>
+                      <div
+                        className={cn(
+                          'grid min-w-0 gap-3',
+                          embedded && '@min-[560px]/pricing-fields:grid-cols-2'
+                        )}
+                      >
+                        <Field
+                          className={cn(
+                            'min-w-0',
+                            embedded && 'rounded-lg border p-3'
+                          )}
+                        >
+                          <FieldLabel htmlFor={promptPriceId}>
+                            {t('Input price')}
+                          </FieldLabel>
+                          <FieldDescription
+                            id={`${promptPriceId}-description`}
+                            className={embedded ? 'text-xs' : undefined}
+                          >
+                            {t('{{currency}} price per 1M input tokens.', {
+                              currency: currency.label,
+                            })}
+                          </FieldDescription>
+                          <PriceInput
+                            currency={currency}
+                            id={promptPriceId}
+                            aria-describedby={`${promptPriceId}-description`}
+                            value={promptPrice}
+                            placeholder='3'
+                            onChange={handlePromptPriceChange}
+                          />
+                        </Field>
+
                         {laneConfigs.map((lane) => {
                           const disabled =
                             lane.key === 'audioOutput' &&
@@ -690,13 +1066,22 @@ export const ModelPricingEditorPanel = forwardRef<
                               !hasValue(lanePrices.audioInput))
                           return (
                             <PriceLane
+                              currency={currency}
                               key={lane.key}
+                              compact={embedded}
                               title={t(lane.titleKey)}
                               description={t(lane.descriptionKey)}
                               placeholder={lane.placeholder}
                               value={lanePrices[lane.key]}
                               enabled={laneEnabled[lane.key]}
                               disabled={disabled}
+                              disabledReason={
+                                disabled
+                                  ? t(
+                                      'Audio output price requires an audio input price.'
+                                    )
+                                  : undefined
+                              }
                               onEnabledChange={(checked) =>
                                 handleLaneToggle(lane.key, checked)
                               }
@@ -707,379 +1092,94 @@ export const ModelPricingEditorPanel = forwardRef<
                           )
                         })}
                       </div>
-                    </FieldGroup>
-                  </TabsContent>
+                    </TabsContent>
 
-                  <TabsContent value='utf8_bytes' className='pt-0'>
-                    <FieldGroup className='gap-5'>
-                      <Field>
-                        <FieldLabel>{t('Input price')}</FieldLabel>
-                        <PriceInput
-                          value={promptPrice}
-                          placeholder='15'
-                          onChange={handlePromptPriceChange}
-                        />
-                        <FieldDescription>
-                          {t('USD price per 1M UTF-8 input bytes.')}
-                        </FieldDescription>
-                      </Field>
-                    </FieldGroup>
-                  </TabsContent>
-
-                  <TabsContent value='per-request' className='pt-0'>
-                    <FieldGroup className='gap-5'>
-                      <div className='flex flex-wrap gap-2'>
-                        {(
-                          [
-                            ['fixed', 'Fixed price'],
-                            ['per-resolution', 'Per-resolution'],
-                            ['per-second', 'Per-second'],
-                          ] as const
-                        ).map(([value, label]) => (
-                          <Button
-                            key={value}
-                            type='button'
-                            size='sm'
-                            variant={
-                              perRequestSubMode === value
-                                ? 'default'
-                                : 'outline'
-                            }
-                            onClick={() => setPerRequestSubMode(value)}
-                          >
-                            {t(label)}
-                          </Button>
-                        ))}
-                      </div>
-
-                      {perRequestSubMode === 'fixed' && (
+                    <TabsContent value='per-request' className='pt-0'>
+                      <FieldGroup className='gap-5'>
                         <FormField
                           control={form.control}
                           name='price'
                           render={({ field }) => (
                             <FormItem className='contents'>
                               <Field>
-                                <FieldLabel>{t('Fixed price')}</FieldLabel>
-                                <FormControl>
-                                  <InputGroup>
-                                    <InputGroupAddon>$</InputGroupAddon>
-                                    <InputGroupInput
-                                      inputMode='decimal'
-                                      placeholder='0.01'
+                                <FormLabel>{t('Fixed price')}</FormLabel>
+                                <InputGroup className='has-[[data-pricing-error]]:h-auto has-[[data-pricing-error]]:flex-wrap'>
+                                  <InputGroupAddon>
+                                    {currency.symbol}
+                                  </InputGroupAddon>
+                                  <FormControl>
+                                    <PricingAmountInput
                                       {...field}
-                                      onChange={(event) => {
-                                        const value = event.target.value
-                                        if (numericDraftRegex.test(value)) {
-                                          field.onChange(value)
-                                        }
-                                      }}
+                                      value={field.value ?? ''}
+                                      currency={currency}
+                                      grouped
+                                      placeholder='0.01'
+                                      onChange={field.onChange}
                                     />
-                                    <InputGroupAddon align='inline-end'>
-                                      {t('per request')}
-                                    </InputGroupAddon>
-                                  </InputGroup>
-                                </FormControl>
-                                <FieldDescription>
+                                  </FormControl>
+                                  <InputGroupAddon align='inline-end'>
+                                    {t('per request')}
+                                  </InputGroupAddon>
+                                </InputGroup>
+                                <FormDescription>
                                   {t(
-                                    'Cost in USD per request, regardless of tokens used.'
+                                    'Cost in {{currency}} per request, regardless of tokens used.',
+                                    { currency: currency.label }
                                   )}
-                                </FieldDescription>
+                                </FormDescription>
                                 <FormMessage />
                               </Field>
                             </FormItem>
                           )}
                         />
-                      )}
+                      </FieldGroup>
+                    </TabsContent>
 
-                      {perRequestSubMode === 'per-resolution' && (
-                        <FieldGroup className='gap-4'>
-                          <FieldDescription>
-                            {t(
-                              'Charge a flat price per image by size tier (1K / 2K / 4K) and optional quality (low / medium / high). Request pixel sizes such as 1024x1024 are auto-classified into these tiers. Leave a cell empty to fall back: size×quality → size-only → default → built-in price.'
-                            )}
-                          </FieldDescription>
-                          <div className='space-y-2'>
-                            <FieldLabel>
-                              {t('Size-only fallback (no quality)')}
-                            </FieldLabel>
-                            <FieldDescription>
-                              {t(
-                                'Used when the request omits quality, or when the matching size×quality cell is empty.'
-                              )}
-                            </FieldDescription>
-                            <div className='grid gap-3 sm:grid-cols-3'>
-                              {[
-                                {
-                                  label: '1K',
-                                  value: price1k,
-                                  setValue: setPrice1k,
-                                },
-                                {
-                                  label: '2K',
-                                  value: price2k,
-                                  setValue: setPrice2k,
-                                },
-                                {
-                                  label: '4K',
-                                  value: price4k,
-                                  setValue: setPrice4k,
-                                },
-                              ].map(({ label, value, setValue }) => (
-                                <Field key={label}>
-                                  <FieldLabel>{label}</FieldLabel>
-                                  <InputGroup>
-                                    <InputGroupAddon>$</InputGroupAddon>
-                                    <InputGroupInput
-                                      inputMode='decimal'
-                                      value={value}
-                                      onChange={(event) => {
-                                        if (
-                                          numericDraftRegex.test(
-                                            event.target.value
-                                          )
-                                        ) {
-                                          setValue(event.target.value)
-                                        }
-                                      }}
-                                    />
-                                    <InputGroupAddon align='inline-end'>
-                                      {t('/ img')}
-                                    </InputGroupAddon>
-                                  </InputGroup>
-                                </Field>
-                              ))}
-                            </div>
-                          </div>
-                          <div className='space-y-2'>
-                            <FieldLabel>
-                              {t('Price matrix (size × quality)')}
-                            </FieldLabel>
-                            <FieldDescription>
-                              {t(
-                                'Optional. Fill only the tiers you need. Empty cells use the fallbacks above.'
-                              )}
-                            </FieldDescription>
-                            <div className='overflow-x-auto rounded-md border'>
-                              <table className='w-full min-w-[320px] border-collapse text-sm'>
-                                <thead>
-                                  <tr className='bg-muted/40'>
-                                    <th className='text-muted-foreground px-2 py-2 text-left font-medium'>
-                                      {t('Size')}
-                                    </th>
-                                    {(
-                                      [
-                                        ['low', 'Low'],
-                                        ['medium', 'Medium'],
-                                        ['high', 'High'],
-                                      ] as const
-                                    ).map(([quality, labelKey]) => (
-                                      <th
-                                        key={quality}
-                                        className='text-muted-foreground px-2 py-2 text-left font-medium'
-                                      >
-                                        {t(labelKey)}
-                                      </th>
-                                    ))}
-                                  </tr>
-                                </thead>
-                                <tbody>
-                                  {IMAGE_SIZE_TIERS.map((size) => (
-                                    <tr key={size} className='border-t'>
-                                      <td className='px-2 py-2 font-medium uppercase'>
-                                        {size}
-                                      </td>
-                                      {IMAGE_QUALITY_TIERS.map((quality) => {
-                                        const key = imageMatrixCellKey(
-                                          size as ImageSizeTierKey,
-                                          quality as ImageQualityTierKey
-                                        )
-                                        return (
-                                          <td key={key} className='px-2 py-1.5'>
-                                            <InputGroup>
-                                              <InputGroupAddon>
-                                                $
-                                              </InputGroupAddon>
-                                              <InputGroupInput
-                                                inputMode='decimal'
-                                                aria-label={`${size} ${quality}`}
-                                                value={imageMatrixPrices[key]}
-                                                onChange={(event) =>
-                                                  setImageMatrixCell(
-                                                    key,
-                                                    event.target.value
-                                                  )
-                                                }
-                                              />
-                                            </InputGroup>
-                                          </td>
-                                        )
-                                      })}
-                                    </tr>
-                                  ))}
-                                  <tr className='border-t'>
-                                    <td className='px-2 py-2 font-medium'>
-                                      {t('Default')}
-                                    </td>
-                                    <td
-                                      className='px-2 py-1.5'
-                                      colSpan={IMAGE_QUALITY_TIERS.length}
-                                    >
-                                      <InputGroup>
-                                        <InputGroupAddon>$</InputGroupAddon>
-                                        <InputGroupInput
-                                          inputMode='decimal'
-                                          aria-label={t('Default')}
-                                          value={imageMatrixPrices.default}
-                                          onChange={(event) =>
-                                            setImageMatrixCell(
-                                              'default',
-                                              event.target.value
-                                            )
-                                          }
-                                        />
-                                        <InputGroupAddon align='inline-end'>
-                                          {t('/ img')}
-                                        </InputGroupAddon>
-                                      </InputGroup>
-                                    </td>
-                                  </tr>
-                                </tbody>
-                              </table>
-                            </div>
-                          </div>
-                        </FieldGroup>
-                      )}
-
-                      {perRequestSubMode === 'per-second' && (
-                        <FieldGroup className='gap-4'>
-                          <FieldDescription>
-                            {t(
-                              'Charge USD per second of generated video, by output resolution. Leave a tier empty to fall back to the default price. Default seconds is used for pre-charge when the request omits duration.'
-                            )}
-                          </FieldDescription>
-                          <div className='grid gap-3 sm:grid-cols-3'>
-                            {VIDEO_PRICE_TIERS.map((key) => (
-                              <Field key={key}>
-                                <FieldLabel>
-                                  {t(key === 'default' ? 'Default' : key)}
-                                </FieldLabel>
-                                <InputGroup>
-                                  <InputGroupAddon>$</InputGroupAddon>
-                                  <InputGroupInput
-                                    inputMode='decimal'
-                                    value={videoPrices[key] || ''}
-                                    onChange={(event) => {
-                                      const value = event.target.value
-                                      if (!numericDraftRegex.test(value)) {
-                                        return
-                                      }
-                                      setVideoPrices((current) => ({
-                                        ...current,
-                                        [key]: value,
-                                      }))
-                                    }}
-                                  />
-                                  <InputGroupAddon align='inline-end'>
-                                    {t('/ sec')}
-                                  </InputGroupAddon>
-                                </InputGroup>
-                              </Field>
-                            ))}
-                          </div>
-                          <Field>
-                            <FieldLabel>{t('Default seconds')}</FieldLabel>
-                            <Input
-                              inputMode='numeric'
-                              value={videoDefaultSeconds}
-                              onChange={(event) => {
-                                const value = event.target.value
-                                if (value === '' || /^\d+$/.test(value)) {
-                                  setVideoDefaultSeconds(value)
-                                }
-                              }}
-                            />
-                          </Field>
-                          <FieldGroup className='gap-4 rounded-lg border p-4'>
-                            <div>
-                              <FieldLabel>
-                                {t('Reference Video')}
-                              </FieldLabel>
-                              <FieldDescription>
-                                {t('Per-second video pricing by output resolution')}
-                              </FieldDescription>
-                            </div>
-                            <div className='grid gap-3 sm:grid-cols-3'>
-                              {VIDEO_PRICE_TIERS.map((key) => (
-                                <Field key={key}>
-                                  <FieldLabel>
-                                    {t(key === 'default' ? 'Default' : key)}
-                                  </FieldLabel>
-                                  <InputGroup>
-                                    <InputGroupAddon>$</InputGroupAddon>
-                                    <InputGroupInput
-                                      inputMode='decimal'
-                                      value={videoReferencePrices[key] || ''}
-                                      onChange={(event) => {
-                                        const value = event.target.value
-                                        if (!numericDraftRegex.test(value)) {
-                                          return
-                                        }
-                                        setVideoReferencePrices((current) => ({
-                                          ...current,
-                                          [key]: value,
-                                        }))
-                                      }}
-                                    />
-                                    <InputGroupAddon align='inline-end'>
-                                      {t('/ sec')}
-                                    </InputGroupAddon>
-                                  </InputGroup>
-                                </Field>
-                              ))}
-                            </div>
-                          </FieldGroup>
-                        </FieldGroup>
-                      )}
-                    </FieldGroup>
-                  </TabsContent>
-
-                  <TabsContent value='tiered_expr' className='pt-0'>
-                    <FieldGroup className='gap-5'>
-                      <TieredPricingEditor
-                        key={editorReloadToken}
-                        modelName={watchedValues.name}
-                        billingExpr={billingExpr}
-                        requestRuleExpr={requestRuleExpr}
-                        onBillingExprChange={setBillingExpr}
-                        onRequestRuleExprChange={setRequestRuleExpr}
-                      />
-                    </FieldGroup>
-                  </TabsContent>
-                </Tabs>
+                    <TabsContent value='tiered_expr' className='pt-0'>
+                      <FieldGroup className='gap-5'>
+                        {expressionEditor}
+                      </FieldGroup>
+                    </TabsContent>
+                  </Tabs>
+                </TaskPluginPricingEditor>
               </FieldGroup>
 
-              <aside className='bg-muted/20 sticky top-0 rounded-lg border'>
+              <aside
+                aria-label={t('Preview')}
+                className='bg-muted/20 min-w-0 rounded-lg border @min-[960px]/pricing-editor:sticky @min-[960px]/pricing-editor:top-0'
+              >
                 <div className='border-b px-3 py-2'>
                   <div className='text-sm font-medium'>{t('Preview')}</div>
                 </div>
                 <div className='divide-y'>
-                  {previewRows.map((row) => (
-                    <div key={row.key} className='grid gap-1 px-3 py-2.5'>
-                      <span className='text-muted-foreground text-xs'>
-                        {row.label}
-                      </span>
-                      <span
-                        className={cn(
-                          'min-w-0 text-sm',
-                          row.multiline
-                            ? 'font-mono text-xs leading-5 break-words whitespace-pre-wrap'
-                            : 'truncate'
-                        )}
-                      >
-                        {row.value}
-                      </span>
-                    </div>
-                  ))}
+                  {pricingMode === 'per-token' && !effectivePreview && (
+                    <p
+                      className='text-muted-foreground px-3 py-2 text-xs'
+                      role='status'
+                    >
+                      {pricePreview.isError
+                        ? t('Failed to load model pricing')
+                        : t('Loading...')}
+                    </p>
+                  )}
+                  {(pricingMode !== 'per-token' || effectivePreview) &&
+                    previewRows.map((row) => (
+                      <div key={row.key} className='grid gap-1 px-3 py-2.5'>
+                        <span className='text-muted-foreground text-xs'>
+                          {row.label}
+                        </span>
+                        <span
+                          className={cn(
+                            'min-w-0 text-sm',
+                            row.multiline
+                              ? 'font-mono text-xs leading-5 break-words whitespace-pre-wrap'
+                              : 'truncate'
+                          )}
+                        >
+                          {row.value}
+                        </span>
+                      </div>
+                    ))}
                 </div>
               </aside>
             </div>
@@ -1103,6 +1203,18 @@ export const ModelPricingEditorPanel = forwardRef<
           )}
         </form>
       </Form>
+      {conversionPreview && (
+        <PricingConversionDialog
+          preview={conversionPreview}
+          currency={currency}
+          onCancel={() => {
+            conversionGeneration.current += 1
+            setConversionPreview(null)
+            setConversionReason('')
+          }}
+          onConfirm={applyConversion}
+        />
+      )}
     </div>
   )
 })

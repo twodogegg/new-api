@@ -8,33 +8,47 @@ const (
 	TaskPlatformMiniMaxV2               = "minimax-video-v2"
 )
 
-const MiniMaxH3ModelName = "MiniMax-H3"
-
-// MiniMaxH3GoldfishModelName is an alias for an H3 extension deployment
-// that shares the same public request format as MiniMax-H3.
-const MiniMaxH3GoldfishModelName = "h3-goldfish"
-
-// MiniMaxH3SingularityModelName is an alias for the Singularity H3 deployment.
-const MiniMaxH3SingularityModelName = "h3-singularity"
-
-func IsMiniMaxH3Model(modelName string) bool {
-	return modelName == MiniMaxH3ModelName ||
-		modelName == MiniMaxH3GoldfishModelName ||
-		modelName == MiniMaxH3SingularityModelName
-}
-
 const (
 	SunoActionMusic  = "MUSIC"
 	SunoActionLyrics = "LYRICS"
 
+	TaskActionImageToVideo     = "image_to_video"
+	TaskActionTextToVideo      = "text_to_video"
+	TaskActionFirstTailToVideo = "first_tail_to_video"
+	TaskActionReferenceToVideo = "reference_to_video"
+	TaskActionRemix            = "remix"
+	TaskActionSecondSampling   = "secondSampling"
+	TaskActionContinuation     = "continuation"
+
+	// Legacy action names still written by the local Go task adaptors.
+	// Persisted rows are mapped to the canonical vocabulary by
+	// NormalizeTaskAction.
 	TaskActionGenerate          = "generate"
 	TaskActionTextGenerate      = "textGenerate"
 	TaskActionFirstTailGenerate = "firstTailGenerate"
 	TaskActionReferenceGenerate = "referenceGenerate"
-	TaskActionRemix             = "remixGenerate"
-	TaskActionSecondSampling    = "secondSampling"
-	TaskActionContinuation      = "continuation"
 )
+
+var legacyTaskActionAliases = map[string]string{
+	"generate":          TaskActionImageToVideo,
+	"textGenerate":      TaskActionTextToVideo,
+	"firstTailGenerate": TaskActionFirstTailToVideo,
+	"referenceGenerate": TaskActionReferenceToVideo,
+	"remixGenerate":     TaskActionRemix,
+}
+
+// TaskPluginEnabled is the master switch for the whole task-plugin system.
+// When disabled, factory and override plugins both stop serving.
+var TaskPluginEnabled = true
+
+// NormalizeTaskAction maps persisted legacy action names to the canonical task
+// action vocabulary. Unknown platform-specific actions pass through unchanged.
+func NormalizeTaskAction(action string) string {
+	if canonical, ok := legacyTaskActionAliases[action]; ok {
+		return canonical
+	}
+	return action
+}
 
 var SunoModel2Action = map[string]string{
 	"suno_music":  SunoActionMusic,

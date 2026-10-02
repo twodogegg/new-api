@@ -19,29 +19,31 @@ For commercial licensing, please contact support@quantumnous.com
 import { useTranslation } from 'react-i18next'
 
 import { StatusBadge, type StatusVariant } from '@/components/status-badge'
+import { cn } from '@/lib/utils'
 
+import { getBillingModeLabelKey } from '../lib/billing-mode'
 import { isDynamicPricingModel } from '../lib/dynamic-price'
-import { isTokenBasedModel, isUTF8BytesModel } from '../lib/model-helpers'
+import { isUTF8BytesModel } from '../lib/model-helpers'
 import type { PricingModel } from '../types'
 
 interface ModelBillingModeBadgeProps {
   model: PricingModel
+  appearance?: 'default' | 'caption'
   className?: string
 }
 
 export function ModelBillingModeBadge(props: ModelBillingModeBadgeProps) {
   const { t } = useTranslation()
-  let label = t('Per Request')
+  const labelKey = getBillingModeLabelKey(props.model)
+  const label = t(labelKey)
+  const isCaption = props.appearance === 'caption'
   let variant: StatusVariant = 'purple'
 
   if (isDynamicPricingModel(props.model)) {
-    label = t('Dynamic Pricing')
     variant = 'warning'
   } else if (isUTF8BytesModel(props.model)) {
-    label = t('UTF-8 bytes')
     variant = 'info'
-  } else if (isTokenBasedModel(props.model)) {
-    label = t('Token-based')
+  } else if (labelKey === 'Token-based') {
     variant = 'info'
   }
 
@@ -49,9 +51,10 @@ export function ModelBillingModeBadge(props: ModelBillingModeBadgeProps) {
     <StatusBadge
       label={label}
       variant={variant}
+      type={isCaption ? 'text' : undefined}
       copyable={false}
       size='sm'
-      className={props.className}
+      className={cn(isCaption && 'text-xs font-normal', props.className)}
     />
   )
 }

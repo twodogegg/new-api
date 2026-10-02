@@ -144,7 +144,7 @@ func TestTaskAdaptorUsesNoTokenTaskEndpoints(t *testing.T) {
 	}))
 	defer server.Close()
 
-	response, err := adaptor.FetchTask(server.URL, "secret", map[string]any{"task_id": "task_123"}, "")
+	response, err := adaptor.FetchTask(server.URL, "secret", &model.Task{PrivateData: model.TaskPrivateData{UpstreamTaskID: "task_123"}}, "")
 	require.NoError(t, err)
 	defer response.Body.Close()
 	_, err = io.ReadAll(response.Body)
@@ -152,7 +152,7 @@ func TestTaskAdaptorUsesNoTokenTaskEndpoints(t *testing.T) {
 }
 
 func TestTaskAdaptorParsesNoTokenResultAndConvertsVideo(t *testing.T) {
-	result, err := (&TaskAdaptor{}).ParseTaskResult([]byte(`{
+	result, err := (&TaskAdaptor{}).ParseTaskResult(&model.Task{}, nil, []byte(`{
 		"id":"task_upstream",
 		"status":"succeeded",
 		"content":{"video_url":"https://cdn.example.com/output.mp4"}
