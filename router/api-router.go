@@ -319,6 +319,13 @@ func SetApiRouter(router *gin.Engine) {
 		logRoute.GET("/self", middleware.UserAuth(), controller.GetUserLogs)
 		logRoute.GET("/self/search", middleware.UserAuth(), middleware.SearchRateLimit(), controller.SearchUserLogs)
 
+		// darl fork: image generation logs with on-demand media retrieval.
+		imageLogRoute := apiRouter.Group("/image-logs")
+		imageLogRoute.GET("/", middleware.AdminAuth(), controller.GetAllImageLogs)
+		imageLogRoute.GET("/self", middleware.UserAuth(), controller.GetUserImageLogs)
+		imageLogRoute.GET("/:id", middleware.UserAuth(), controller.GetImageLogDetail)
+		imageLogRoute.GET("/:id/images/:kind/:index", middleware.UserAuth(), controller.GetImageLogImage)
+
 		systemTaskRoute := apiRouter.Group("/system-task")
 		systemTaskRoute.Use(middleware.RootAuth())
 		{
@@ -371,6 +378,10 @@ func SetApiRouter(router *gin.Engine) {
 			taskRoute.GET("/self", middleware.UserAuth(), controller.GetUserTask)
 			taskRoute.GET("", middleware.AdminAuth(), controller.GetAllTask)
 			taskRoute.GET("/:task_id/artifacts", middleware.UserAuth(), controller.GetDashboardTaskArtifacts)
+			// darl fork: token-scoped task list and admin task detail. The
+			// wildcard name must stay :task_id to match the artifacts route.
+			taskRoute.GET("/token", middleware.CORS(), middleware.CriticalRateLimit(), middleware.TokenAuthReadOnly(), controller.GetTokenTask)
+			taskRoute.GET("/:task_id/detail", middleware.AdminAuth(), controller.GetTaskDetail)
 		}
 
 		vendorRoute := apiRouter.Group("/vendors")

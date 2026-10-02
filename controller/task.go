@@ -491,7 +491,7 @@ func GetTokenTask(c *gin.Context) {
 }
 
 func GetTaskDetail(c *gin.Context) {
-	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	id, err := strconv.ParseInt(c.Param("task_id"), 10, 64)
 	if err != nil || id <= 0 {
 		common.ApiErrorMsg(c, "invalid task id")
 		return
