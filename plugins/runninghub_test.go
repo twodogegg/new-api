@@ -3,6 +3,7 @@ package plugins_test
 import (
 	"net/http"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
@@ -90,6 +91,27 @@ func TestRunningHubVideoSubmission(t *testing.T) {
 	assert.Equal(t, map[string]any{"taskId": "2108562974439596034"}, query["body"])
 	assert.Equal(t, "Bearer test-vendor-key", query["headers"].(map[string]any)["Authorization"])
 	assert.NotContains(t, query["body"], "apiKey")
+
+	// RunningHub documents no prompt length cap; preserve long UTF-16 input.
+	prompt := strings.Repeat("猫🐈", 3000)
+	for _, tc := range []struct {
+		megapixels float64
+		upstream   string
+	}{{0.1, "0.1"}, {1, "1"}} {
+		decoded, err := plugin.Engine.CallPath(t.Context(), "protocols", []string{"openai_video", "decodeRequest"}, map[string]any{
+			"model": "runninghub-minimax-h3", "body": map[string]any{"kind": "json", "value": map[string]any{
+				"prompt": prompt, "megapixels": tc.megapixels,
+			}},
+		})
+		require.NoError(t, err)
+		value, err := plugin.Engine.Call(t.Context(), "buildSubmitRequest", map[string]any{
+			"baseUrl": "https://www.runninghub.cn", "apiKey": "test-vendor-key", "requestBody": alibabaObject(t, decoded)["requestBody"],
+		})
+		require.NoError(t, err)
+		nodes := alibabaObject(t, value)["body"].(map[string]any)["nodeInfoList"].([]any)
+		assert.Equal(t, prompt, nodes[0].(map[string]any)["fieldValue"])
+		assert.Equal(t, tc.upstream, nodes[1].(map[string]any)["fieldValue"])
+	}
 }
 
 func TestRunningHubRejectsInvalidInputBeforeSubmission(t *testing.T) {
@@ -99,6 +121,8 @@ func TestRunningHubRejectsInvalidInputBeforeSubmission(t *testing.T) {
 		field string
 		value any
 	}{
+		{"blank prompt", "prompt", " \n\t"},
+		{"non-string prompt", "prompt", 123},
 		{"duration too low", "seconds", 0},
 		{"duration too high", "seconds", relaycommon.MaxTaskDurationSeconds + 1},
 		{"fractional duration", "seconds", 4.5},
@@ -110,7 +134,8 @@ func TestRunningHubRejectsInvalidInputBeforeSubmission(t *testing.T) {
 		{"URL instead of uploaded file", "reference_images", []any{"https://example.com/image.jpg"}},
 		{"local file instead of uploaded file", "reference_images", []any{"../image.jpg"}},
 		{"too many references", "reference_images", []any{"1.jpg", "2.jpg", "3.jpg", "4.jpg", "5.jpg", "6.jpg", "7.jpg"}},
-		{"resolution too large", "megapixels", 17},
+		{"resolution too small", "megapixels", 0.09},
+		{"resolution too large", "megapixels", 1.1},
 		{"upscale too large", "upscale", 3},
 		{"unknown aspect ratio", "aspect_ratio", "adaptive"},
 	} {

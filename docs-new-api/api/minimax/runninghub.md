@@ -21,9 +21,9 @@ curl 'https://api.darl.cn/v1/videos' \
 | 字段 | 默认值 | 约束 |
 | --- | --- | --- |
 | `model` | — | 必填，`runninghub-minimax-h3` |
-| `prompt` | — | 必填，非空，最多 7,000 个 UTF-16 代码单元 |
+| `prompt` | — | 必填，非空字符串 |
 | `seconds` | `10` | 整数，4–15 秒，也接受数字字符串 |
-| `megapixels` | `0.2` | 首遍生成分辨率，0.1–16 MP |
+| `megapixels` | `0.2` | 首遍生成分辨率，0.1–1 MP |
 | `aspect_ratio` | `16:9` | `1:1`、`2:3`、`3:2`、`3:4`、`4:3`、`9:16`、`16:9`、`21:9` |
 | `upscale` | `1` | 工作流二采倍率，接入范围 1–2；不改变秒数单价 |
 | `reference_images` | `[]` | 最多 6 个 RunningHub 上传返回的 `fileName`，按顺序对应 `<Picture 1>` 至 `<Picture 6>` |

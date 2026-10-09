@@ -17,7 +17,7 @@ export const meta = {
   key: "runninghub-h3",
   name: "RunningHub H3",
   icon: "text:RH",
-  version: "1.0.0",
+  version: "1.0.1",
   author: { name: "new-api" },
   description: { en: "MiniMax H3 video generation via RunningHub", zh: "通过 RunningHub 工作流生成 MiniMax H3 视频" },
   baseUrl: "https://www.runninghub.cn",
@@ -53,7 +53,6 @@ function videoRequest(body) {
     if (!fields.includes(key)) throw new Error("Unsupported RunningHub H3 field: " + key);
   }
   if (typeof body.prompt !== "string" || !body.prompt.trim()) throw new Error("prompt is required");
-  if (body.prompt.length > 7000) throw new Error("prompt must not exceed 7000 characters");
   // The H3 workflow generates 4–15 seconds. Reject before usage reservation;
   // no raw node overrides can bypass the value used for billing.
   const seconds = numberField(body.seconds, 10, "seconds", 4, 15);
@@ -64,7 +63,7 @@ function videoRequest(body) {
   return {
     prompt: body.prompt,
     seconds: seconds,
-    megapixels: numberField(body.megapixels, 0.2, "megapixels", 0.1, 16),
+    megapixels: numberField(body.megapixels, 0.2, "megapixels", 0.1, 1),
     aspect_ratio: aspectRatio,
     upscale: numberField(body.upscale, 1, "upscale", 1, 2),
     reference_images: fileNames(body.reference_images, 6, "reference_images"),
