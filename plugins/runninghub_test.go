@@ -6,11 +6,14 @@ import (
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	taskplugin "github.com/QuantumNous/new-api/relay/channel/task/jsplugin"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	kitdto "github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/billing_setting"
 	"github.com/stretchr/testify/assert"
@@ -28,6 +31,20 @@ func newRunningHubPlugin(t *testing.T) *jsplugin.LoadedPlugin {
 
 func TestRunningHubVideoSubmission(t *testing.T) {
 	plugin := newRunningHubPlugin(t)
+	channel := &model.Channel{Type: constant.ChannelTypeTaskPlugin}
+	channel.SetSetting(kitdto.ChannelSettings{TaskPluginKey: plugin.Meta.Key})
+	filters := []dto.ChannelFilter{
+		{Kind: dto.FilterRequestPath, RequestPath: "/v1/videos", TaskPluginKey: plugin.Meta.Key},
+		{Kind: dto.FilterTaskPluginIdentity, TaskPluginKey: plugin.Meta.Key},
+	}
+	allowed, _ := model.ChannelSatisfiesFilters(channel, "runninghub-minimax-h3", filters)
+	require.True(t, allowed, "the video path must admit its bound task plugin")
+	channel.SetSetting(kitdto.ChannelSettings{TaskPluginKey: "different-provider"})
+	allowed, _ = model.ChannelSatisfiesFilters(channel, "runninghub-minimax-h3", filters)
+	assert.False(t, allowed, "the path exemption must not admit another provider")
+	filters[0].TaskPluginKey = ""
+	allowed, _ = model.ChannelSatisfiesFilters(channel, "runninghub-minimax-h3", filters)
+	assert.False(t, allowed, "unclaimed video requests must still use a unified-video channel")
 	decoded, err := plugin.Engine.CallPath(t.Context(), "protocols", []string{"openai_video", "decodeRequest"}, map[string]any{
 		"model": "client-alias", "upstreamModel": "runninghub-minimax-h3",
 		"body": map[string]any{"kind": "json", "value": map[string]any{

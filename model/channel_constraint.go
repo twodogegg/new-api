@@ -93,9 +93,9 @@ func channelMatchesFilter(ch *Channel, modelName string, filter dto.ChannelFilte
 		if filter.RequestPath == "" {
 			return true
 		}
-		if filter.RequestPath == "/v1/videos" && !constant.IsUnifiedVideoChannel(ch.Type) {
-			// darl fork: the unified /v1/videos protocol is only served by the
-			// local video channel types.
+		if filter.RequestPath == "/v1/videos" && filter.TaskPluginKey == "" && !constant.IsUnifiedVideoChannel(ch.Type) {
+			// Claimed video endpoints use the plugin identity filter; unclaimed
+			// requests require a local unified-video adaptor.
 			return false
 		}
 		if !constant.IsAdvancedCustomChannel(ch.Type) {
