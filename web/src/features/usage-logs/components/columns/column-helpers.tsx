@@ -31,6 +31,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip'
 import { formatTimestampToDate, formatTokens } from '@/lib/format'
+import { translateServerText } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
 
 import { formatDuration } from '../../lib/format'
@@ -231,7 +232,11 @@ export function createFailReasonColumn<T>(config: {
       <DataTableColumnHeader column={column} title={headerLabel} />
     ),
     cell: function FailReasonCell({ row }) {
-      const failReason = row.getValue(accessorKey) as string
+      const { t } = useTranslation()
+      const failReason = translateServerText(
+        t,
+        row.getValue(accessorKey) as string
+      )
       const [dialogOpen, setDialogOpen] = useState(false)
 
       if (!failReason) {
