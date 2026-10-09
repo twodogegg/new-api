@@ -17,13 +17,14 @@ export const meta = {
   key: "runninghub-h3",
   name: "RunningHub H3",
   icon: "text:RH",
-  version: "1.0.1",
+  version: "1.1.1",
   author: { name: "new-api" },
   description: { en: "MiniMax H3 video generation via RunningHub", zh: "通过 RunningHub 工作流生成 MiniMax H3 视频" },
   baseUrl: "https://www.runninghub.cn",
   models: ["runninghub-minimax-h3"],
   fetchMode: "per_task",
   auth: "api_key",
+  routes: [{ method: "POST", path: "/runninghub/v1/uploads", type: "submit", bodyTypes: ["multipart"], decode: "upload", render: "uploaded" }],
   protocols: ["openai_video"],
   usageSchema: {
     seconds: { type: "number", unit: "second", description: { en: "Video generation unit price", zh: "视频生成单价" } },
@@ -82,7 +83,34 @@ function videoURL(data) {
   return "";
 }
 
+function referenceFile(ctx, value, mediaType) {
+  if (!value || !value.startsWith("task_")) return value;
+  const task = (ctx.originTasks || []).find(function (candidate) {
+    return candidate.taskId === value;
+  });
+  if (!task || task.action !== "material_upload" || task.status !== "SUCCESS" || !task.data || task.data.mediaType !== mediaType)
+    throw new Error("Reference must be a successful RunningHub " + mediaType + " upload");
+  const fileName = fileNames([task.data.fileName], 1, "reference")[0];
+  // Bind to the actual credential as well as the channel: multi-key channels
+  // and credential rotation must never submit another account's fileName.
+  const tag = utils.hmacSHA256(ctx.baseUrl.replace(/\/+$/, "") + ":" + fileName, ctx.apiKey);
+  if (task.data.credentialTag !== tag) throw new Error("Upload credential changed; upload the reference again using this channel");
+  return fileName;
+}
+
 export function buildSubmitRequest(ctx) {
+  if (ctx.action === "material_upload") {
+    return {
+      url: ctx.baseUrl.replace(/\/+$/, "") + "/task/openapi/upload",
+      method: "POST",
+      bodyType: "multipart",
+      parts: [
+        { name: "apiKey", value: ctx.apiKey },
+        { name: "fileType", value: "input" },
+        { name: "file", fileRef: ctx.requestBody.fileRef, filename: ctx.requestBody.filename },
+      ],
+    };
+  }
   const request = videoRequest(ctx.requestBody);
   const nodes = [
     { nodeId: "263", fieldName: "text", fieldValue: request.prompt },
@@ -91,9 +119,11 @@ export function buildSubmitRequest(ctx) {
     { nodeId: "259", fieldName: "value", fieldValue: String(request.seconds) },
     { nodeId: "283", fieldName: "value", fieldValue: String(request.upscale) },
   ];
-  for (let i = 0; i < IMAGE_NODES.length; i++) nodes.push({ nodeId: IMAGE_NODES[i], fieldName: "image", fieldValue: request.reference_images[i] || "None" });
-  for (let i = 0; i < AUDIO_NODES.length; i++) nodes.push({ nodeId: AUDIO_NODES[i], fieldName: "audio", fieldValue: request.reference_audio[i] || "None" });
-  nodes.push({ nodeId: "27", fieldName: "video", fieldValue: request.reference_video || "None" });
+  for (let i = 0; i < IMAGE_NODES.length; i++)
+    nodes.push({ nodeId: IMAGE_NODES[i], fieldName: "image", fieldValue: referenceFile(ctx, request.reference_images[i], "image") || "None" });
+  for (let i = 0; i < AUDIO_NODES.length; i++)
+    nodes.push({ nodeId: AUDIO_NODES[i], fieldName: "audio", fieldValue: referenceFile(ctx, request.reference_audio[i], "audio") || "None" });
+  nodes.push({ nodeId: "27", fieldName: "video", fieldValue: referenceFile(ctx, request.reference_video, "video") || "None" });
   return {
     url: ctx.baseUrl.replace(/\/+$/, "") + "/task/openapi/ai-app/run",
     method: "POST",
@@ -105,6 +135,20 @@ export function buildSubmitRequest(ctx) {
 export function parseSubmitResponse(ctx, response) {
   const body = response.body;
   if (!body || body.code !== 0) throw new Error("RunningHub rejected the submission (code " + String(body && body.code) + ")");
+  if (ctx.action === "material_upload") {
+    const fileName = fileNames([body.data && body.data.fileName], 1, "upload result")[0];
+    return {
+      taskId: ctx.publicTaskId,
+      taskData: {
+        fileName: fileName,
+        filename: ctx.requestBody.filename,
+        mediaType: ctx.requestBody.mediaType,
+        credentialTag: utils.hmacSHA256(ctx.baseUrl.replace(/\/+$/, "") + ":" + fileName, ctx.apiKey),
+      },
+      state: { seconds: 0 },
+      immediate: { status: "SUCCESS", progress: "100%" },
+    };
+  }
   const id = body.data && body.data.taskId;
   if (typeof id !== "string" || !/^\d+$/.test(id)) throw new Error("RunningHub did not return a valid taskId");
   return {
@@ -134,11 +178,13 @@ export function parseTaskResult(_ctx, body) {
 }
 
 export function extractUsage(ctx) {
+  if (ctx.action === "material_upload") return { seconds: 0 };
   return { seconds: videoRequest(ctx.requestBody).seconds };
 }
 
 export function extractUsageOnComplete(task, result) {
   if (!task || !task.state || !result || result.status !== "SUCCESS") return null;
+  if (task.action === "material_upload") return { seconds: 0 };
   // taskCostTime is GPU execution time, not output video duration. Retain the
   // submitted duration even when RunningHub reports costs or render timings.
   return { seconds: numberField(task.state.seconds, undefined, "seconds", 4, 15) };
@@ -154,11 +200,65 @@ export function buildContentRequest(ctx) {
   return { url: url, method: ctx.clientRequest.method, credentialless: true };
 }
 
+export const native = {
+  upload: function (ctx) {
+    if (!ctx.body || ctx.body.kind !== "multipart") throw new Error("Upload requires multipart/form-data");
+    const fields = ctx.body.fields;
+    if (!fields.model || fields.model.length !== 1 || fields.model[0] !== "runninghub-minimax-h3") throw new Error("model must be runninghub-minimax-h3");
+    for (const field of Object.keys(fields)) {
+      if (field !== "model") throw new Error("Unsupported upload field: " + field);
+    }
+    const files = ctx.body.files;
+    if (files.length !== 1 || files[0].field !== "file" || files[0].size <= 0) throw new Error("Upload exactly one non-empty file in the file field");
+    const file = files[0];
+    let mediaType = (file.mimeType || "").split("/")[0];
+    if (!file.mimeType || file.mimeType === "application/octet-stream" || file.mimeType === "application/ogg") {
+      const extension = file.filename.split(".").pop().toLowerCase();
+      const extensions = {
+        jpg: "image",
+        jpeg: "image",
+        png: "image",
+        webp: "image",
+        gif: "image",
+        mp3: "audio",
+        wav: "audio",
+        aac: "audio",
+        m4a: "audio",
+        ogg: "audio",
+        mp4: "video",
+        mov: "video",
+        webm: "video",
+      };
+      mediaType = extensions[extension];
+    }
+    if (!["image", "audio", "video"].includes(mediaType)) throw new Error("Upload an image, audio or video file");
+    return {
+      kind: "submit",
+      model: fields.model[0],
+      action: "material_upload",
+      requestBody: { fileRef: file.ref, filename: file.filename, mediaType: mediaType },
+    };
+  },
+  uploaded: function (_ctx, task) {
+    return { id: task.task_id, object: "runninghub.upload", filename: task.data.filename, media_type: task.data.mediaType };
+  },
+};
+
 export const protocols = {
   openai_video: {
     decodeRequest: function (ctx) {
-      if (!ctx.body || ctx.body.kind !== "json") throw new Error("JSON body required; upload reference files to RunningHub first");
-      return { kind: "submit", model: ctx.model, action: "video_generation", requestBody: videoRequest(ctx.body.value) };
+      if (!ctx.body || ctx.body.kind !== "json") throw new Error("JSON body required; upload reference files first");
+      const request = videoRequest(ctx.body.value);
+      const references = request.reference_images.concat(request.reference_audio, request.reference_video ? [request.reference_video] : []);
+      return {
+        kind: "submit",
+        model: ctx.model,
+        action: "video_generation",
+        requestBody: request,
+        originTaskIds: references.filter(function (reference) {
+          return reference.startsWith("task_");
+        }),
+      };
     },
     render: function (_ctx, task) {
       const output = { object: "video" };

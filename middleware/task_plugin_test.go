@@ -213,6 +213,38 @@ export function parseTaskResult() { return {status: "SUCCESS"}; }
 	router.ServeHTTP(recorder, request)
 
 	assert.Equal(t, http.StatusUnsupportedMediaType, recorder.Code)
+
+	source := `
+export const meta = {apiVersion:1,key:"native-upload-test",name:"Upload",version:"1.0.0",author:{name:"Test"},models:["m"],fetchMode:"per_task",routes:[{method:"POST",path:"/vendor/uploads",type:"submit",bodyTypes:["multipart"],decode:"upload",render:"uploaded"}]};
+export const native = {upload:function(ctx){
+  if (ctx.body.kind !== "multipart" || ctx.body.fields.caption[0] !== "hello" || ctx.body.files[0].ref !== "request_file:media") throw new Error("bad multipart");
+  return {kind:"submit",model:"m",action:"material_upload",requestBody:{fileRef:ctx.body.files[0].ref}};
+},uploaded:function(ctx,task){return task;}};
+export function buildSubmitRequest(){return {url:"https://example.com"}} export function parseSubmitResponse(){return {taskId:"one"}} export function buildQueryRequest(){return {url:"https://example.com"}} export function parseTaskResult(){return {status:"SUCCESS"}}
+`
+	uploadPlugin := compileTaskRoutePlugin(t, source)
+	uploadRouter := gin.New()
+	uploadRouter.POST("/vendor/uploads", pinTaskPluginRoute(uploadPlugin, 0), PrepareTaskPluginRoute(), func(c *gin.Context) {
+		assert.Equal(t, "m", c.GetString("resolved_task_model"))
+		assert.Equal(t, map[string]any{"fileRef": "request_file:media"}, c.MustGet("task_request"))
+		c.Status(http.StatusNoContent)
+	})
+	uploadRequest := httptest.NewRequest(http.MethodPost, "/vendor/uploads", bytes.NewReader(body.Bytes()))
+	uploadRequest.Header.Set("Content-Type", writer.FormDataContentType())
+	uploadRecorder := httptest.NewRecorder()
+	uploadRouter.ServeHTTP(uploadRecorder, uploadRequest)
+	assert.Equal(t, http.StatusNoContent, uploadRecorder.Code)
+	jsonRequest := httptest.NewRequest(http.MethodPost, "/vendor/uploads", strings.NewReader(`{"model":"m"}`))
+	jsonRequest.Header.Set("Content-Type", "application/json")
+	jsonRecorder := httptest.NewRecorder()
+	uploadRouter.ServeHTTP(jsonRecorder, jsonRequest)
+	assert.Equal(t, http.StatusUnsupportedMediaType, jsonRecorder.Code)
+	for _, declaration := range []string{`[]`, `["multipart","multipart"]`, `["form"]`, `null`} {
+		_, err := jsplugin.NewRegistry().Register(strings.Replace(source, `["multipart"]`, declaration, 1), jsplugin.Options{})
+		require.Error(t, err)
+	}
+	_, err = jsplugin.NewRegistry().Register(strings.Replace(source, `bodyTypes:["multipart"]`, `bodyTypes:["multipart"],models:["m"]`, 1), jsplugin.Options{})
+	require.Error(t, err)
 }
 
 func TestPrepareTaskPluginRouteModelScope(t *testing.T) {

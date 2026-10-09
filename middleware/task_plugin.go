@@ -91,7 +91,7 @@ func PrepareTaskPluginRoute() gin.HandlerFunc {
 		}
 		bodyObject, _ := requestContext.Body.(map[string]any)
 		bodyKind, _ := bodyObject["kind"].(string)
-		if pinned.Route.Type == pluginruntime.RouteTypeQuery && bodyKind != string(pluginruntime.BodyNone) || pinned.Route.Type != pluginruntime.RouteTypeQuery && bodyKind != string(pluginruntime.BodyJSON) {
+		if !pinned.Route.AcceptsBody(pluginruntime.BodyKind(bodyKind)) {
 			logger.LogWarn(
 				c,
 				common.LogText("task_plugin subsystem=route event=prepare_rejected generation=%d plugin=%q stage=request_decode reason=body_kind_mismatch body_kind=%q",
@@ -100,6 +100,9 @@ func PrepareTaskPluginRoute() gin.HandlerFunc {
 					bodyKind),
 			)
 			detail := "this route requires a JSON body"
+			if len(pinned.Route.BodyTypes) > 0 {
+				detail = "this route accepts body types: " + strings.Join(pinned.Route.BodyTypes, ", ")
+			}
 			if pinned.Route.Type == pluginruntime.RouteTypeQuery {
 				detail = "unsupported request body for this operation"
 			}

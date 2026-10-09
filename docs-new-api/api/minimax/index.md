@@ -2,7 +2,7 @@
 
 MiniMax H3 通过 New API 的统一视频入口调用，实际生成由本地部署的 H3 上游完成，并非 MiniMax 官方服务。New API 负责鉴权、模型映射、任务归属和计费安全；本页参数约束以本地 H3 上游协议为准。
 
-RunningHub 工作流接入使用独立模型 `runninghub-minimax-h3`，见 [RunningHub MiniMax H3](./runninghub)。
+RunningHub 工作流接入使用独立模型 `runninghub-minimax-h3`，见 [RunningHub MiniMax H3](./runninghub) 与 [素材上传接口](./runninghub-uploads)。
 
 ## 接口说明
 

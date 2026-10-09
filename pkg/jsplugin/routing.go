@@ -40,6 +40,18 @@ type Route struct {
 	// canonical top-level "model" body field before any JS hook runs; empty
 	// means unrestricted. Must be a subset of meta.models.
 	Models []string `json:"models,omitempty"`
+	// BodyTypes opts submit/dynamic routes into multipart input. Omitted means JSON.
+	BodyTypes []string `json:"bodyTypes,omitempty"`
+}
+
+func (r Route) AcceptsBody(kind BodyKind) bool {
+	if r.Type == RouteTypeQuery {
+		return kind == BodyNone
+	}
+	if len(r.BodyTypes) == 0 {
+		return kind == BodyJSON
+	}
+	return slices.Contains(r.BodyTypes, string(kind))
 }
 
 // ProtocolClaim is one entry of meta.protocols. Models narrows the protocol's
@@ -790,6 +802,21 @@ func validateRoute(route *Route) error {
 	}
 	if strings.TrimSpace(route.Action) != route.Action {
 		return fmt.Errorf("plugin route %s %s action must not have surrounding whitespace", route.Method, route.Path)
+	}
+	if len(route.BodyTypes) > 0 {
+		if route.Type == RouteTypeQuery {
+			return fmt.Errorf("query route %s %s must not declare bodyTypes", route.Method, route.Path)
+		}
+		seen := make(map[string]bool, len(route.BodyTypes))
+		for _, kind := range route.BodyTypes {
+			if kind != string(BodyJSON) && kind != string(BodyMultipart) || seen[kind] {
+				return fmt.Errorf("route bodyTypes must contain unique json or multipart values")
+			}
+			seen[kind] = true
+		}
+		if len(route.Models) > 0 && seen[string(BodyMultipart)] {
+			return fmt.Errorf("route models requires JSON-only input; validate multipart models in the decoder")
+		}
 	}
 	if len(route.Models) > 0 {
 		if route.Type == RouteTypeQuery {

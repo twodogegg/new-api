@@ -1776,7 +1776,7 @@ func decodeRoutes(value any) ([]Route, error) {
 		}
 		for key := range object {
 			switch key {
-			case "method", "path", "type", "action", "decode", "render", "taskIdParam", "models", "retainResult":
+			case "method", "path", "type", "action", "decode", "render", "taskIdParam", "models", "retainResult", "bodyTypes":
 			default:
 				return nil, fmt.Errorf("plugin meta route %d has unknown field %q", index, key)
 			}
@@ -1820,6 +1820,14 @@ func decodeRoutes(value any) ([]Route, error) {
 				return nil, fmt.Errorf("plugin meta route %d retainResult must be a boolean", index)
 			}
 			route.RetainResult = &retain
+		}
+		if _, exists := object["bodyTypes"]; exists {
+			if route.BodyTypes, err = strictStringSlice(object, "bodyTypes"); err != nil {
+				return nil, err
+			}
+			if len(route.BodyTypes) == 0 {
+				return nil, fmt.Errorf("plugin meta route %d bodyTypes must not be empty", index)
+			}
 		}
 		routes = append(routes, route)
 	}

@@ -26,11 +26,11 @@ curl 'https://api.darl.cn/v1/videos' \
 | `megapixels` | `0.2` | 首遍生成分辨率，0.1–1 MP |
 | `aspect_ratio` | `16:9` | `1:1`、`2:3`、`3:2`、`3:4`、`4:3`、`9:16`、`16:9`、`21:9` |
 | `upscale` | `1` | 工作流二采倍率，接入范围 1–2；不改变秒数单价 |
-| `reference_images` | `[]` | 最多 6 个 RunningHub 上传返回的 `fileName`，按顺序对应 `<Picture 1>` 至 `<Picture 6>` |
-| `reference_audio` | `[]` | 最多 3 个 RunningHub 上传返回的音频 `fileName` |
-| `reference_video` | 空 | 一个 RunningHub 上传返回的视频 `fileName` |
+| `reference_images` | `[]` | 最多 6 个网关上传返回的素材 `id`（兼容原有 RunningHub `fileName`），按顺序对应 `<Picture 1>` 至 `<Picture 6>` |
+| `reference_audio` | `[]` | 最多 3 个网关音频素材 `id`（兼容原有 RunningHub `fileName`） |
+| `reference_video` | 空 | 一个网关视频素材 `id`（兼容原有 RunningHub `fileName`） |
 
-仅接受 JSON。素材须先由调用方或可信后端上传到 RunningHub 的 `POST /task/openapi/upload`，取得 `data.fileName` 后再传入；此插件不会自动上传本地文件或下载参考 URL。不要向网关传入供应商 `apiKey`、`webappId`、原始 `nodeInfoList` 或其他未列出的字段。未提供的素材节点会清空，不沿用工作流的示例角色图。
+创建视频仅接受 JSON。素材先经网关 `POST /runninghub/v1/uploads` 上传，取得返回的 `id` 后再传入；上传、创建、查询和下载均使用网关 API key。创建视频接口不会自动读取本地文件或下载参考 URL。不要向网关传入供应商 `apiKey`、`webappId`、原始 `nodeInfoList` 或其他未列出的字段。未提供的素材节点会清空，不沿用工作流的示例角色图。
 
 示例参考图参数：
 
@@ -39,67 +39,43 @@ curl 'https://api.darl.cn/v1/videos' \
   "model": "runninghub-minimax-h3",
   "prompt": "<Picture 1> 中的人物走进 <Picture 2> 中的场景",
   "seconds": 10,
-  "reference_images": ["api/uploaded-person.jpg", "api/uploaded-scene.jpg"]
+  "reference_images": ["task_EXAMPLE_PERSON_UPLOAD", "task_EXAMPLE_SCENE_UPLOAD"]
 }
 ```
 
 ## 上传参考素材
 
-调用顺序为：**上传本地素材 → 保存 `data.fileName` → 创建视频**。图片、音频和视频都使用同一个上传端点，每次上传一个文件。
-
-### 地址与鉴权
-
-素材上传请求直接发到 `https://www.runninghub.cn/task/openapi/upload`，不是网关 `/v1/videos`。使用 multipart 表单：
-
-| 表单字段 | 值 |
-| --- | --- |
-| `apiKey` | RunningHub 供应商密钥，与网关渠道使用同一账号 |
-| `fileType` | 固定为 `input`，图片、音频、视频均使用此值 |
-| `file` | 本地文件内容 |
-
-上传不使用 `Authorization: Bearer`。不要手动设置 multipart 的 `Content-Type`，让 HTTP 客户端生成 boundary。
-
-**两种密钥用途不同**：供应商密钥供可信后端上传素材，网关 API key 供创建、查询和下载视频。只有网关 API key 无法调用这个供应商上传端点；当前网关未提供 RunningHub 素材上传代理。平台接入应由持有供应商密钥的后端上传，不把该密钥交给浏览器或最终用户。
-
-### cURL：上传一张图片
-
-先在可信后端配置环境变量 `RUNNINGHUB_API_KEY`。下面通过标准输入传入 cURL 配置，避免把密钥值放进命令行参数：
+`POST https://api.darl.cn/runninghub/v1/uploads`，使用网关 API key 鉴权。每次上传一个图片、音频或视频文件，multipart 表单仅传 `model` 与 `file`：
 
 ```bash
-curl --fail-with-body --config - <<EOF
-url = "https://www.runninghub.cn/task/openapi/upload"
-request = "POST"
-form = "apiKey=${RUNNINGHUB_API_KEY}"
-form = "fileType=input"
-form = "file=@./角色参考图.jpg"
-EOF
+curl 'https://api.darl.cn/runninghub/v1/uploads' \
+  -H 'Authorization: Bearer YOUR_GATEWAY_API_KEY' \
+  -F 'model=runninghub-minimax-h3' \
+  -F 'file=@./角色参考图.jpg'
 ```
 
-上传音频或视频时，仅将最后一行的文件路径改为 `./参考音频.mp3` 或 `./参考视频.mp4`。实际文件格式和大小限制以 RunningHub 上传接口及此工作流支持的格式为准。
+上传音频或视频时，把文件路径替换成 `./参考音频.mp3` 或 `./参考视频.mp4`。不要手动设置 multipart 的 `Content-Type`，由客户端生成 boundary。
 
-成功回包包含 `code: 0` 和 `data.fileName`，例如（文件名仅为示意）：
+成功响应：
 
 ```json
 {
-  "code": 0,
-  "msg": "success",
-  "data": { "fileName": "api/uploaded-person.jpg" }
+  "id": "task_EXAMPLE_IMAGE_UPLOAD",
+  "object": "runninghub.upload",
+  "filename": "角色参考图.jpg",
+  "media_type": "image"
 }
 ```
 
-检查 HTTP 状态、`code` 和非空 `data.fileName` 后，再创建视频。必须原样传递返回的 `fileName`，不能换成原始文件名、本地路径或下载 URL。上传失败时先处理错误，不使用空文件名提交生成任务。
+保存 `id`，图片放入 `reference_images` 数组，音频放入 `reference_audio` 数组，视频放入 `reference_video` 字符串。网关检查本人素材、素材类型与渠道一致性，然后转换为 RunningHub 的 `fileName`。不同渠道素材不能混用，渠道密钥变更后需重新上传；多密钥渠道可能因密钥不一致拒绝生成，素材调用建议使用单密钥渠道。
 
-### 上传结果与创建参数的对应关系
+单文件上限使用网关 `MAX_FILE_DOWNLOAD_MB` 配置（默认 64 MiB），同时受网关请求体上限和部署的反向代理限制；RunningHub 仍会校验实际文件格式和其自身限制。文件须非空。上传不产生视频秒数，在当前秒数价格配置下生成费用为 0。
 
-| 上传素材 | 创建视频字段 | 填写方式 |
-| --- | --- | --- |
-| 图片 | `reference_images` | `fileName` 数组，最多 6 个，依次对应 `<Picture 1>` 至 `<Picture 6>` |
-| 音频 | `reference_audio` | `fileName` 数组，最多 3 个 |
-| 视频 | `reference_video` | 单个 `fileName` 字符串 |
+完整请求约定见 [RunningHub 素材上传接口](./runninghub-uploads.md)。原有直接传 RunningHub `fileName` 的调用仍可用，但不经过网关素材归属与上传渠道绑定检查。平台接入推荐使用网关上传返回的素材 `id`。
 
-### Python：上传图片、音频、视频并创建任务
+### Python：上传素材后创建视频
 
-需要 Python 3 和 `requests`（`python3 -m pip install requests`）。在可信后端配置 `RUNNINGHUB_API_KEY` 与 `NEWAPI_API_KEY` 两个环境变量，并准备示例中的三个本地文件。无需的素材可删除对应上传调用及创建参数。
+需要 Python 3 和 `requests`（`python3 -m pip install requests`）。配置环境变量 `NEWAPI_API_KEY`，准备示例中的本地文件；不需要 RunningHub 密钥。不使用的素材可删除对应上传调用和创建参数。
 
 ```python
 import os
@@ -107,22 +83,25 @@ from pathlib import Path
 
 import requests
 
+BASE_URL = "https://api.darl.cn"
+HEADERS = {"Authorization": "Bearer " + os.environ["NEWAPI_API_KEY"]}
+
 
 def upload(path):
     path = Path(path)
     with path.open("rb") as file:
         response = requests.post(
-            "https://www.runninghub.cn/task/openapi/upload",
-            data={"apiKey": os.environ["RUNNINGHUB_API_KEY"], "fileType": "input"},
+            BASE_URL + "/runninghub/v1/uploads",
+            headers=HEADERS,
+            data={"model": "runninghub-minimax-h3"},
             files={"file": (path.name, file)},
             timeout=120,
         )
     response.raise_for_status()
     body = response.json()
-    filename = (body.get("data") or {}).get("fileName")
-    if body.get("code") != 0 or not isinstance(filename, str) or not filename:
-        raise RuntimeError("RunningHub 上传失败，请检查供应商错误码与文件格式")
-    return filename
+    if not isinstance(body.get("id"), str) or not body["id"]:
+        raise RuntimeError("上传未返回有效素材 ID")
+    return body["id"]
 
 
 image = upload("角色参考图.jpg")
@@ -130,8 +109,8 @@ audio = upload("参考音频.mp3")
 video = upload("参考视频.mp4")
 
 response = requests.post(
-    "https://api.darl.cn/v1/videos",
-    headers={"Authorization": "Bearer " + os.environ["NEWAPI_API_KEY"]},
+    BASE_URL + "/v1/videos",
+    headers=HEADERS,
     json={
         "model": "runninghub-minimax-h3",
         "prompt": "<Picture 1> 中的人物在花园散步，参考音频与视频的氛围。",
@@ -152,7 +131,7 @@ if not task.get("id"):
 print("网关任务 ID:", task["id"])
 ```
 
-取得网关任务 ID 后，按下面的接口查询进度与下载视频。素材上传凭据只用于上面的 RunningHub 请求，不加入创建视频 JSON。
+上传失败时先处理错误，不使用空素材 ID 提交生成任务。取得视频任务 ID 后，按下面的接口查询与下载。
 
 ## 查询与下载
 
@@ -179,4 +158,4 @@ RunningHub `usage.taskCostTime` 是任务计算耗时，`usage.consumeMoney` 是
 tier("base", u("seconds") * 0.06)
 ```
 
-管理员上传 `plugins/custom/runninghub-h3/plugin.js`，在类型 64 的 Task Plugin 渠道绑定 `runninghub-h3`，设置 RunningHub 地址与供应商密钥，并配置模型表达式价格。生成任务的供应商密钥保存在渠道；素材上传后端另行安全配置同一账号的供应商密钥。客户端创建、查询和下载视频使用网关 API key。
+管理员上传 `plugins/custom/runninghub-h3/plugin.js`，在类型 64 的 Task Plugin 渠道绑定 `runninghub-h3`，设置 RunningHub 地址与供应商密钥，并配置模型表达式价格。供应商密钥保存在渠道。客户端上传素材、创建、查询和下载视频均使用网关 API key。
