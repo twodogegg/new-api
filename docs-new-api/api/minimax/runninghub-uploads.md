@@ -1,6 +1,6 @@
 # RunningHub 素材上传接口
 
-适用于 `runninghub-h3@1.1.1`，网关须支持任务插件原生路由的 `bodyTypes` 声明。
+适用于 `runninghub-h3@1.2.0`，同时支持 `runninghub-minimax-h3` 与 `minimax-h3-flash`。网关须支持任务插件原生路由的 `bodyTypes` 声明。
 
 ## 调用流程
 
@@ -18,7 +18,7 @@
 
 | 字段 | 必填 | 说明 |
 | --- | --- | --- |
-| `model` | 是 | `runninghub-minimax-h3`，用于校验模型权限与选择 RunningHub 渠道 |
+| `model` | 是 | `runninghub-minimax-h3` 或 `minimax-h3-flash`，用于校验模型权限与选择 RunningHub 渠道 |
 | `file` | 是 | 图片、音频或视频的本地文件内容 |
 
 不接受客户端供应商密钥、上游地址、渠道 ID 或 `webappId`。单文件大小受 `MAX_FILE_DOWNLOAD_MB` 限制（默认 64 MiB），同时受网关请求体和反向代理限制，上游支持的格式与限制仍由 RunningHub 校验。
@@ -69,6 +69,8 @@ curl 'https://api.darl.cn/v1/videos' \
 | `reference_images` | 图片上传返回的 `id` | 最多 6 个，依次对应 `<Picture 1>` 至 `<Picture 6>` |
 | `reference_audio` | 音频上传返回的 `id` | 最多 3 个 |
 | `reference_video` | 视频上传返回的 `id` | 最多 1 个 |
+
+`minimax-h3-flash` 支持最多 9 张图片，并通过 `reference_videos` 数组接收最多 3 段视频；音频仍最多 3 段，详见 [Flash 模型说明](./runninghub-flash.md)。
 
 不需要的素材参数可以省略。原有直接传 RunningHub `fileName` 的调用继续支持；使用网关素材 `id` 才能由网关核对素材归属并固定上传渠道。
 

@@ -1,6 +1,30 @@
-const WEBAPP_ID = "2093984226331938818";
-const IMAGE_NODES = ["51", "49", "50", "43", "19", "23"];
-const AUDIO_NODES = ["48", "14", "15"];
+const WORKFLOWS = {
+  "runninghub-minimax-h3": {
+    id: "2093984226331938818",
+    images: ["51", "49", "50", "43", "19", "23"],
+    audio: ["48", "14", "15"],
+    videos: ["27"],
+    promptNode: "263",
+    promptField: "text",
+    resolutionNode: "252",
+    secondsNode: "259",
+    aspectRatio: "16:9",
+    megapixels: 0.2,
+  },
+  "minimax-h3-flash": {
+    id: "2108950814713798657",
+    images: ["172", "173", "139", "167", "137", "171", "186", "188", "187"],
+    audio: ["174", "182", "183"],
+    videos: ["175", "184", "185"],
+    promptNode: "138",
+    promptField: "value",
+    resolutionNode: "115",
+    secondsNode: "132",
+    aspectRatio: "9:16",
+    megapixels: 1,
+    v2: true,
+  },
+};
 const ASPECT_RATIOS = {
   "1:1": "1:1 (Square)",
   "2:3": "2:3 (Portrait Photo)",
@@ -17,11 +41,11 @@ export const meta = {
   key: "runninghub-h3",
   name: "RunningHub H3",
   icon: "text:RH",
-  version: "1.1.1",
+  version: "1.2.0",
   author: { name: "new-api" },
   description: { en: "MiniMax H3 video generation via RunningHub", zh: "通过 RunningHub 工作流生成 MiniMax H3 视频" },
   baseUrl: "https://www.runninghub.cn",
-  models: ["runninghub-minimax-h3"],
+  models: Object.keys(WORKFLOWS),
   fetchMode: "per_task",
   auth: "api_key",
   routes: [{ method: "POST", path: "/runninghub/v1/uploads", type: "submit", bodyTypes: ["multipart"], decode: "upload", render: "uploaded" }],
@@ -47,32 +71,50 @@ function fileNames(value, max, name) {
   });
 }
 
-function videoRequest(body) {
+function videoRequest(body, model) {
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("JSON object required");
+  const modelName = model || body.model || "runninghub-minimax-h3";
+  if (!Object.hasOwn(WORKFLOWS, modelName)) throw new Error("Unsupported RunningHub model");
+  const workflow = WORKFLOWS[modelName];
   const fields = ["model", "prompt", "seconds", "megapixels", "aspect_ratio", "upscale", "reference_images", "reference_audio", "reference_video"];
+  if (workflow.v2) {
+    fields.splice(fields.indexOf("upscale"), 1);
+    fields.push("reference_videos", "instance_type", "use_personal_queue");
+  }
   for (const key of Object.keys(body)) {
     if (!fields.includes(key)) throw new Error("Unsupported RunningHub H3 field: " + key);
   }
   if (typeof body.prompt !== "string" || !body.prompt.trim()) throw new Error("prompt is required");
-  // The H3 workflow generates 4–15 seconds. Reject before usage reservation;
-  // no raw node overrides can bypass the value used for billing.
-  const seconds = numberField(body.seconds, 10, "seconds", 4, 15);
+  // V2 documents no duration ceiling. Use the host's second-unit billing
+  // ceiling (MaxTaskDurationSeconds); upstream still validates model limits.
+  const seconds = numberField(body.seconds, 10, "seconds", workflow.v2 ? 1 : 4, workflow.v2 ? 3600 : 15);
   if (!Number.isInteger(seconds)) throw new Error("seconds must be an integer");
-  const aspectRatio = body.aspect_ratio === undefined ? "16:9" : body.aspect_ratio;
+  const aspectRatio = body.aspect_ratio === undefined ? workflow.aspectRatio : body.aspect_ratio;
   if (typeof aspectRatio !== "string" || !Object.hasOwn(ASPECT_RATIOS, aspectRatio)) throw new Error("Unsupported aspect_ratio");
   const video = body.reference_video === undefined || body.reference_video === "" ? "" : fileNames([body.reference_video], 1, "reference_video")[0];
-  return {
+  const request = {
+    model: modelName,
     prompt: body.prompt,
     seconds: seconds,
-    megapixels: numberField(body.megapixels, 0.2, "megapixels", 0.1, 1),
+    megapixels: numberField(body.megapixels, workflow.megapixels, "megapixels", 0.1, 1),
     aspect_ratio: aspectRatio,
-    upscale: numberField(body.upscale, 1, "upscale", 1, 2),
-    reference_images: fileNames(body.reference_images, 6, "reference_images"),
+    reference_images: fileNames(body.reference_images, workflow.images.length, "reference_images"),
     reference_audio: fileNames(body.reference_audio, 3, "reference_audio"),
     // Clear unused nodes so the workflow's example images cannot leak into
     // a caller's generation. RunningHub uses None for optional media inputs.
     reference_video: video,
   };
+  if (!workflow.v2) {
+    request.upscale = numberField(body.upscale, 1, "upscale", 1, 2);
+    return request;
+  }
+  if (video && body.reference_videos !== undefined) throw new Error("Use reference_video or reference_videos, not both");
+  request.reference_videos = fileNames(body.reference_videos === undefined ? (video ? [video] : []) : body.reference_videos, 3, "reference_videos");
+  request.instance_type = body.instance_type === undefined ? "default" : body.instance_type;
+  if (!["default", "plus", "ultra"].includes(request.instance_type)) throw new Error("Unsupported instance_type");
+  request.use_personal_queue = body.use_personal_queue === undefined ? false : body.use_personal_queue;
+  if (typeof request.use_personal_queue !== "boolean") throw new Error("use_personal_queue must be a boolean");
+  return request;
 }
 
 function videoURL(data) {
@@ -111,31 +153,42 @@ export function buildSubmitRequest(ctx) {
       ],
     };
   }
-  const request = videoRequest(ctx.requestBody);
+  const request = videoRequest(ctx.requestBody, ctx.upstreamModel || ctx.model);
+  const workflow = WORKFLOWS[request.model];
   const nodes = [
-    { nodeId: "263", fieldName: "text", fieldValue: request.prompt },
-    { nodeId: "252", fieldName: "megapixels", fieldValue: String(request.megapixels) },
-    { nodeId: "252", fieldName: "aspect_ratio", fieldValue: ASPECT_RATIOS[request.aspect_ratio] },
-    { nodeId: "259", fieldName: "value", fieldValue: String(request.seconds) },
-    { nodeId: "283", fieldName: "value", fieldValue: String(request.upscale) },
+    { nodeId: workflow.promptNode, fieldName: workflow.promptField, fieldValue: request.prompt },
+    { nodeId: workflow.resolutionNode, fieldName: "megapixels", fieldValue: String(request.megapixels) },
+    { nodeId: workflow.resolutionNode, fieldName: "aspect_ratio", fieldValue: ASPECT_RATIOS[request.aspect_ratio] },
+    { nodeId: workflow.secondsNode, fieldName: "value", fieldValue: String(request.seconds) },
   ];
-  for (let i = 0; i < IMAGE_NODES.length; i++)
-    nodes.push({ nodeId: IMAGE_NODES[i], fieldName: "image", fieldValue: referenceFile(ctx, request.reference_images[i], "image") || "None" });
-  for (let i = 0; i < AUDIO_NODES.length; i++)
-    nodes.push({ nodeId: AUDIO_NODES[i], fieldName: "audio", fieldValue: referenceFile(ctx, request.reference_audio[i], "audio") || "None" });
-  nodes.push({ nodeId: "27", fieldName: "video", fieldValue: referenceFile(ctx, request.reference_video, "video") || "None" });
+  if (!workflow.v2) nodes.push({ nodeId: "283", fieldName: "value", fieldValue: String(request.upscale) });
+  for (let i = 0; i < workflow.images.length; i++)
+    nodes.push({ nodeId: workflow.images[i], fieldName: "image", fieldValue: referenceFile(ctx, request.reference_images[i], "image") || "None" });
+  for (let i = 0; i < workflow.audio.length; i++)
+    nodes.push({ nodeId: workflow.audio[i], fieldName: "audio", fieldValue: referenceFile(ctx, request.reference_audio[i], "audio") || "None" });
+  const videos = workflow.v2 ? request.reference_videos : [request.reference_video];
+  for (let i = 0; i < workflow.videos.length; i++)
+    nodes.push({ nodeId: workflow.videos[i], fieldName: "video", fieldValue: referenceFile(ctx, videos[i], "video") || "None" });
+  if (workflow.v2) {
+    return {
+      url: ctx.baseUrl.replace(/\/+$/, "") + "/openapi/v2/run/ai-app/" + workflow.id,
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + ctx.apiKey },
+      body: { nodeInfoList: nodes, instanceType: request.instance_type, usePersonalQueue: request.use_personal_queue },
+    };
+  }
   return {
     url: ctx.baseUrl.replace(/\/+$/, "") + "/task/openapi/ai-app/run",
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: { apiKey: ctx.apiKey, webappId: WEBAPP_ID, instanceType: "plus", nodeInfoList: nodes },
+    body: { apiKey: ctx.apiKey, webappId: workflow.id, instanceType: "plus", nodeInfoList: nodes },
   };
 }
 
 export function parseSubmitResponse(ctx, response) {
   const body = response.body;
-  if (!body || body.code !== 0) throw new Error("RunningHub rejected the submission (code " + String(body && body.code) + ")");
   if (ctx.action === "material_upload") {
+    if (!body || body.code !== 0) throw new Error("RunningHub rejected the upload (code " + String(body && body.code) + ")");
     const fileName = fileNames([body.data && body.data.fileName], 1, "upload result")[0];
     return {
       taskId: ctx.publicTaskId,
@@ -149,12 +202,20 @@ export function parseSubmitResponse(ctx, response) {
       immediate: { status: "SUCCESS", progress: "100%" },
     };
   }
-  const id = body.data && body.data.taskId;
+  const request = videoRequest(ctx.requestBody, ctx.upstreamModel || ctx.model);
+  const workflow = WORKFLOWS[request.model];
+  if (
+    !body ||
+    (!workflow.v2 && body.code !== 0) ||
+    (workflow.v2 && (body.errorCode || body.status === "FAILED" || (body.code !== undefined && body.code !== 0)))
+  )
+    throw new Error("RunningHub rejected the submission");
+  const id = workflow.v2 ? body.taskId : body.data && body.data.taskId;
   if (typeof id !== "string" || !/^\d+$/.test(id)) throw new Error("RunningHub did not return a valid taskId");
   return {
     taskId: id,
-    taskData: { status: body.data.taskStatus || "QUEUED" },
-    state: { seconds: videoRequest(ctx.requestBody).seconds },
+    taskData: workflow.v2 ? body : { status: body.data.taskStatus || "QUEUED" },
+    state: { seconds: request.seconds },
   };
 }
 
@@ -179,7 +240,7 @@ export function parseTaskResult(_ctx, body) {
 
 export function extractUsage(ctx) {
   if (ctx.action === "material_upload") return { seconds: 0 };
-  return { seconds: videoRequest(ctx.requestBody).seconds };
+  return { seconds: videoRequest(ctx.requestBody, ctx.upstreamModel || ctx.model).seconds };
 }
 
 export function extractUsageOnComplete(task, result) {
@@ -187,7 +248,8 @@ export function extractUsageOnComplete(task, result) {
   if (task.action === "material_upload") return { seconds: 0 };
   // taskCostTime is GPU execution time, not output video duration. Retain the
   // submitted duration even when RunningHub reports costs or render timings.
-  return { seconds: numberField(task.state.seconds, undefined, "seconds", 4, 15) };
+  const workflow = WORKFLOWS[task.upstreamModel || task.model];
+  return { seconds: numberField(task.state.seconds, undefined, "seconds", workflow && workflow.v2 ? 1 : 4, workflow && workflow.v2 ? 3600 : 15) };
 }
 
 export function listArtifacts(task) {
@@ -204,7 +266,7 @@ export const native = {
   upload: function (ctx) {
     if (!ctx.body || ctx.body.kind !== "multipart") throw new Error("Upload requires multipart/form-data");
     const fields = ctx.body.fields;
-    if (!fields.model || fields.model.length !== 1 || fields.model[0] !== "runninghub-minimax-h3") throw new Error("model must be runninghub-minimax-h3");
+    if (!fields.model || fields.model.length !== 1 || !Object.hasOwn(WORKFLOWS, fields.model[0])) throw new Error("model must be a supported RunningHub model");
     for (const field of Object.keys(fields)) {
       if (field !== "model") throw new Error("Unsupported upload field: " + field);
     }
@@ -225,6 +287,7 @@ export const native = {
         aac: "audio",
         m4a: "audio",
         ogg: "audio",
+        flac: "audio",
         mp4: "video",
         mov: "video",
         webm: "video",
@@ -248,8 +311,11 @@ export const protocols = {
   openai_video: {
     decodeRequest: function (ctx) {
       if (!ctx.body || ctx.body.kind !== "json") throw new Error("JSON body required; upload reference files first");
-      const request = videoRequest(ctx.body.value);
-      const references = request.reference_images.concat(request.reference_audio, request.reference_video ? [request.reference_video] : []);
+      const request = videoRequest(ctx.body.value, ctx.upstreamModel || ctx.model);
+      const references = request.reference_images.concat(
+        request.reference_audio,
+        request.reference_videos || (request.reference_video ? [request.reference_video] : [])
+      );
       return {
         kind: "submit",
         model: ctx.model,

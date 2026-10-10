@@ -2,6 +2,8 @@
 
 RunningHub 工作流通过任务插件接入统一视频接口，模型名为 `runninghub-minimax-h3`。该模型使用工作流 `2093984226331938818`，参数与自部署的 `MiniMax-H3` 不同。
 
+新增工作流使用独立模型 [MiniMax H3 Flash](./runninghub-flash.md)（`minimax-h3-flash`），支持 9 张图片、3 段音频、3 段视频。本页原模型继续保留。
+
 ## 创建视频
 
 ```bash

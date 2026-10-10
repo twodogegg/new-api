@@ -4,6 +4,8 @@ MiniMax H3 通过 New API 的统一视频入口调用，实际生成由本地部
 
 RunningHub 工作流接入使用独立模型 `runninghub-minimax-h3`，见 [RunningHub MiniMax H3](./runninghub) 与 [素材上传接口](./runninghub-uploads)。
 
+新的 RunningHub 工作流使用 `minimax-h3-flash`，见 [MiniMax H3 Flash](./runninghub-flash)。
+
 ## 接口说明
 
 ```text

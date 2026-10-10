@@ -358,3 +358,85 @@ func TestRunningHubMediaUploadsAndReferences(t *testing.T) {
 	_, err = plugin.Engine.Call(t.Context(), "buildSubmitRequest", ctx)
 	require.Error(t, err, "wrong media types must be rejected before generation")
 }
+
+func TestRunningHubFlashWorkflow(t *testing.T) {
+	plugin := newRunningHubPlugin(t)
+	assert.Contains(t, plugin.Meta.Models, "runninghub-minimax-h3")
+	assert.Contains(t, plugin.Meta.Models, "minimax-h3-flash")
+	body := map[string]any{
+		"model": "minimax-h3-flash", "prompt": strings.Repeat("猫🐈", 3000), "seconds": 13,
+		"reference_images": []any{"1.png", "2.png", "3.png", "4.png", "5.png", "6.png", "7.png", "8.png", "9.png"},
+		"reference_audio":  []any{"1.flac", "2.flac", "3.flac"},
+		"reference_videos": []any{"1.mp4", "2.mp4", "3.mp4"},
+	}
+	decoded, err := plugin.Engine.CallPath(t.Context(), "protocols", []string{"openai_video", "decodeRequest"}, map[string]any{
+		"model": "minimax-h3-flash", "body": map[string]any{"kind": "json", "value": body},
+	})
+	require.NoError(t, err)
+	ctx := map[string]any{"model": "minimax-h3-flash", "baseUrl": "https://www.runninghub.cn", "apiKey": "test-key", "requestBody": alibabaObject(t, decoded)["requestBody"]}
+	value, err := plugin.Engine.Call(t.Context(), "buildSubmitRequest", ctx)
+	require.NoError(t, err)
+	descriptor := alibabaObject(t, value)
+	assert.Equal(t, "https://www.runninghub.cn/openapi/v2/run/ai-app/2108950814713798657", descriptor["url"])
+	assert.Equal(t, "Bearer test-key", descriptor["headers"].(map[string]any)["Authorization"])
+	upstream := descriptor["body"].(map[string]any)
+	assert.NotContains(t, upstream, "apiKey")
+	assert.NotContains(t, upstream, "webappId")
+	assert.Equal(t, "default", upstream["instanceType"])
+	assert.Equal(t, false, upstream["usePersonalQueue"])
+	nodes := upstream["nodeInfoList"].([]any)
+	require.Len(t, nodes, 19)
+	assert.Equal(t, map[string]any{"nodeId": "138", "fieldName": "value", "fieldValue": body["prompt"]}, nodes[0])
+	assert.Equal(t, "1", nodes[1].(map[string]any)["fieldValue"])
+	assert.Equal(t, "9:16 (Portrait Widescreen)", nodes[2].(map[string]any)["fieldValue"])
+	assert.Equal(t, map[string]any{"nodeId": "132", "fieldName": "value", "fieldValue": "13"}, nodes[3])
+	assert.Equal(t, map[string]any{"nodeId": "187", "fieldName": "image", "fieldValue": "9.png"}, nodes[12])
+	assert.Equal(t, map[string]any{"nodeId": "183", "fieldName": "audio", "fieldValue": "3.flac"}, nodes[15])
+	assert.Equal(t, map[string]any{"nodeId": "185", "fieldName": "video", "fieldValue": "3.mp4"}, nodes[18])
+	parsed, err := plugin.Engine.Call(t.Context(), "parseSubmitResponse", ctx, map[string]any{"body": map[string]any{
+		"taskId": "2013508786110730241", "status": "RUNNING", "errorCode": "",
+	}})
+	require.NoError(t, err)
+	assert.Equal(t, "2013508786110730241", alibabaObject(t, parsed)["taskId"])
+	assert.Equal(t, map[string]any{"seconds": float64(13)}, alibabaObject(t, parsed)["state"])
+	usage, err := plugin.Engine.Call(t.Context(), "extractUsageOnComplete", map[string]any{
+		"model": "minimax-h3-flash", "state": map[string]any{"seconds": 13},
+	}, map[string]any{"status": "SUCCESS", "usage": map[string]any{"taskCostTime": 900}})
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"seconds": float64(13)}, alibabaObject(t, usage))
+	for _, response := range []map[string]any{
+		{"taskId": "2013508786110730241", "status": "FAILED", "errorCode": "1000"},
+		{"code": 1007}, {"taskId": ""}, {"taskId": float64(2013508786110730241)},
+	} {
+		_, err := plugin.Engine.Call(t.Context(), "parseSubmitResponse", ctx, map[string]any{"body": response})
+		require.Error(t, err)
+	}
+	for _, tc := range []struct {
+		field string
+		value any
+	}{
+		{"upscale", 1}, {"nodeInfoList", []any{}}, {"retainSeconds", 30}, {"webhookUrl", "https://example.com"},
+		{"seconds", relaycommon.MaxTaskDurationSeconds + 1}, {"seconds", -1}, {"seconds", 4.5},
+		{"megapixels", 1.1}, {"use_personal_queue", "false"}, {"instance_type", "unknown"},
+		{"reference_images", []any{"1", "2", "3", "4", "5", "6", "7", "8", "9", "10"}},
+		{"reference_videos", []any{"1", "2", "3", "4"}},
+	} {
+		request := map[string]any{"model": "minimax-h3-flash", "prompt": "garden", tc.field: tc.value}
+		_, err := plugin.Engine.Call(t.Context(), "extractUsage", map[string]any{"requestBody": request})
+		require.Error(t, err, tc.field)
+	}
+	for _, seconds := range []int{1, relaycommon.MaxTaskDurationSeconds} {
+		_, err := plugin.Engine.Call(t.Context(), "extractUsage", map[string]any{"requestBody": map[string]any{"model": "minimax-h3-flash", "prompt": "garden", "seconds": seconds}})
+		require.NoError(t, err)
+	}
+	value, err = plugin.Engine.Call(t.Context(), "buildSubmitRequest", map[string]any{"baseUrl": "https://www.runninghub.cn", "apiKey": "test-key", "requestBody": map[string]any{"model": "minimax-h3-flash", "prompt": "garden"}})
+	require.NoError(t, err)
+	for _, node := range alibabaObject(t, value)["body"].(map[string]any)["nodeInfoList"].([]any)[4:] {
+		assert.Equal(t, "None", node.(map[string]any)["fieldValue"], "do not inherit workflow sample media")
+	}
+	decoded, err = plugin.Engine.CallPath(t.Context(), "protocols", []string{"openai_video", "decodeRequest"}, map[string]any{"model": "minimax-h3-flash", "body": map[string]any{"kind": "json", "value": map[string]any{
+		"prompt": "garden", "reference_videos": []any{"task_video_1", "task_video_2", "task_video_3"},
+	}}})
+	require.NoError(t, err)
+	assert.Equal(t, []any{"task_video_1", "task_video_2", "task_video_3"}, alibabaObject(t, decoded)["originTaskIds"])
+}
