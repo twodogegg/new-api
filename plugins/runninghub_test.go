@@ -416,7 +416,7 @@ func TestRunningHubFlashWorkflow(t *testing.T) {
 		value any
 	}{
 		{"upscale", 1}, {"nodeInfoList", []any{}}, {"retainSeconds", 30}, {"webhookUrl", "https://example.com"},
-		{"seconds", relaycommon.MaxTaskDurationSeconds + 1}, {"seconds", -1}, {"seconds", 4.5},
+		{"seconds", 3}, {"seconds", 16}, {"seconds", relaycommon.MaxTaskDurationSeconds + 1}, {"seconds", -1}, {"seconds", 4.5},
 		{"megapixels", 1.1}, {"use_personal_queue", "false"}, {"instance_type", "unknown"},
 		{"reference_images", []any{"1", "2", "3", "4", "5", "6", "7", "8", "9", "10"}},
 		{"reference_videos", []any{"1", "2", "3", "4"}},
@@ -425,7 +425,7 @@ func TestRunningHubFlashWorkflow(t *testing.T) {
 		_, err := plugin.Engine.Call(t.Context(), "extractUsage", map[string]any{"requestBody": request})
 		require.Error(t, err, tc.field)
 	}
-	for _, seconds := range []int{1, relaycommon.MaxTaskDurationSeconds} {
+	for _, seconds := range []int{4, 15} {
 		_, err := plugin.Engine.Call(t.Context(), "extractUsage", map[string]any{"requestBody": map[string]any{"model": "minimax-h3-flash", "prompt": "garden", "seconds": seconds}})
 		require.NoError(t, err)
 	}

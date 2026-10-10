@@ -1,6 +1,6 @@
 # RunningHub 素材上传接口
 
-适用于 `runninghub-h3@1.2.1`，同时支持 `runninghub-minimax-h3` 与 `minimax-h3-flash`。网关须支持任务插件原生路由的 `bodyTypes` 声明。
+适用于 `runninghub-h3@1.2.2`，同时支持 `runninghub-minimax-h3` 与 `minimax-h3-flash`。网关须支持任务插件原生路由的 `bodyTypes` 声明。
 
 ## 调用流程
 

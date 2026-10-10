@@ -41,7 +41,7 @@ export const meta = {
   key: "runninghub-h3",
   name: "RunningHub H3",
   icon: "text:RH",
-  version: "1.2.1",
+  version: "1.2.2",
   author: { name: "new-api" },
   description: { en: "MiniMax H3 video generation via RunningHub", zh: "通过 RunningHub 工作流生成 MiniMax H3 视频" },
   baseUrl: "https://www.runninghub.cn",
@@ -85,9 +85,8 @@ function videoRequest(body, model) {
     if (!fields.includes(key)) throw new Error("Unsupported RunningHub H3 field: " + key);
   }
   if (typeof body.prompt !== "string" || !body.prompt.trim()) throw new Error("prompt is required");
-  // V2 documents no duration ceiling. Use the host's second-unit billing
-  // ceiling (MaxTaskDurationSeconds); upstream still validates model limits.
-  const seconds = numberField(body.seconds, 10, "seconds", workflow.v2 ? 1 : 4, workflow.v2 ? 3600 : 15);
+  // Both workflows support 4–15 seconds; validate before usage reservation.
+  const seconds = numberField(body.seconds, 10, "seconds", 4, 15);
   if (!Number.isInteger(seconds)) throw new Error("seconds must be an integer");
   const aspectRatio = body.aspect_ratio === undefined ? workflow.aspectRatio : body.aspect_ratio;
   if (typeof aspectRatio !== "string" || !Object.hasOwn(ASPECT_RATIOS, aspectRatio)) throw new Error("Unsupported aspect_ratio");
@@ -249,8 +248,7 @@ export function extractUsageOnComplete(task, result) {
   if (task.action === "material_upload") return { seconds: 0 };
   // taskCostTime is GPU execution time, not output video duration. Retain the
   // submitted duration even when RunningHub reports costs or render timings.
-  const workflow = WORKFLOWS[task.upstreamModel || task.model];
-  return { seconds: numberField(task.state.seconds, undefined, "seconds", workflow && workflow.v2 ? 1 : 4, workflow && workflow.v2 ? 3600 : 15) };
+  return { seconds: numberField(task.state.seconds, undefined, "seconds", 4, 15) };
 }
 
 export function listArtifacts(task) {
