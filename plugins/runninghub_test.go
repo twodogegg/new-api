@@ -439,4 +439,12 @@ func TestRunningHubFlashWorkflow(t *testing.T) {
 	}}})
 	require.NoError(t, err)
 	assert.Equal(t, []any{"task_video_1", "task_video_2", "task_video_3"}, alibabaObject(t, decoded)["originTaskIds"])
+	decoded, err = plugin.Engine.CallPath(t.Context(), "protocols", []string{"openai_video", "decodeRequest"}, map[string]any{"model": "minimax-h3-flash", "body": map[string]any{"kind": "json", "value": map[string]any{
+		"prompt": "garden", "reference_video": "legacy.mp4",
+	}}})
+	require.NoError(t, err)
+	value, err = plugin.Engine.Call(t.Context(), "buildSubmitRequest", map[string]any{"baseUrl": "https://www.runninghub.cn", "apiKey": "test-key", "requestBody": alibabaObject(t, decoded)["requestBody"]})
+	require.NoError(t, err, "repeated normalization must preserve single-video compatibility")
+	nodes = alibabaObject(t, value)["body"].(map[string]any)["nodeInfoList"].([]any)
+	assert.Equal(t, "legacy.mp4", nodes[16].(map[string]any)["fieldValue"])
 }

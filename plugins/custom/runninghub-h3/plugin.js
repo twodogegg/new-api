@@ -41,7 +41,7 @@ export const meta = {
   key: "runninghub-h3",
   name: "RunningHub H3",
   icon: "text:RH",
-  version: "1.2.0",
+  version: "1.2.1",
   author: { name: "new-api" },
   description: { en: "MiniMax H3 video generation via RunningHub", zh: "通过 RunningHub 工作流生成 MiniMax H3 视频" },
   baseUrl: "https://www.runninghub.cn",
@@ -110,6 +110,7 @@ function videoRequest(body, model) {
   }
   if (video && body.reference_videos !== undefined) throw new Error("Use reference_video or reference_videos, not both");
   request.reference_videos = fileNames(body.reference_videos === undefined ? (video ? [video] : []) : body.reference_videos, 3, "reference_videos");
+  delete request.reference_video;
   request.instance_type = body.instance_type === undefined ? "default" : body.instance_type;
   if (!["default", "plus", "ultra"].includes(request.instance_type)) throw new Error("Unsupported instance_type");
   request.use_personal_queue = body.use_personal_queue === undefined ? false : body.use_personal_queue;
