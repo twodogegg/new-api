@@ -496,8 +496,7 @@ func (g *RoutingGeneration) SharedModel(model string) bool {
 
 // CanonicalModel returns the declared spelling for model. An exact byModel
 // hit wins and returns the input unchanged; otherwise the ASCII-folded
-// index is consulted only when its spelling is unambiguous. Miss and
-// nil-receiver return ("", false).
+// index is consulted. Miss and nil-receiver return ("", false).
 func (g *RoutingGeneration) CanonicalModel(model string) (string, bool) {
 	if g == nil || model == "" {
 		return "", false
@@ -506,7 +505,7 @@ func (g *RoutingGeneration) CanonicalModel(model string) (string, bool) {
 		return model, true
 	}
 	declared, ok := g.canonicalModelByFold[asciiFold(model)]
-	return declared, ok && declared != ""
+	return declared, ok
 }
 
 // LookupDeclaredRoute resolves a manifest path declaration. It does not match
@@ -974,9 +973,11 @@ func buildRoutingGenerationFromPlugins(effective map[string]*LoadedPlugin, numbe
 			folded := asciiFold(model)
 			if existing, exists := generation.canonicalModelByFold[folded]; exists {
 				if existing != model {
-					// Distinct exact names may coexist. Do not guess a provider
-					// from a case-insensitive alias when its spelling is ambiguous.
-					generation.canonicalModelByFold[folded] = ""
+					otherKey := plugin.Meta.Key
+					if other, ok := generation.byModel[existing]; ok {
+						otherKey = other.Meta.Key
+					}
+					return nil, fmt.Errorf("plugin %s model %q conflicts with plugin %s model %q", plugin.Meta.Key, model, otherKey, existing)
 				}
 				continue
 			}

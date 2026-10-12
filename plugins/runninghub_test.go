@@ -44,16 +44,16 @@ func TestRunningHubVideoSubmission(t *testing.T) {
 		{Kind: dto.FilterRequestPath, RequestPath: "/v1/videos", TaskPluginKey: plugin.Meta.Key},
 		{Kind: dto.FilterTaskPluginIdentity, TaskPluginKey: plugin.Meta.Key},
 	}
-	allowed, _ := model.ChannelSatisfiesFilters(channel, "minimax-h3", filters)
+	allowed, _ := model.ChannelSatisfiesFilters(channel, "minimax-h3-standard", filters)
 	require.True(t, allowed, "the video path must admit its bound task plugin")
 	channel.SetSetting(kitdto.ChannelSettings{TaskPluginKey: "different-provider"})
-	allowed, _ = model.ChannelSatisfiesFilters(channel, "minimax-h3", filters)
+	allowed, _ = model.ChannelSatisfiesFilters(channel, "minimax-h3-standard", filters)
 	assert.False(t, allowed, "the path exemption must not admit another provider")
 	filters[0].TaskPluginKey = ""
-	allowed, _ = model.ChannelSatisfiesFilters(channel, "minimax-h3", filters)
+	allowed, _ = model.ChannelSatisfiesFilters(channel, "minimax-h3-standard", filters)
 	assert.False(t, allowed, "unclaimed video requests must still use a unified-video channel")
 	decoded, err := plugin.Engine.CallPath(t.Context(), "protocols", []string{"openai_video", "decodeRequest"}, map[string]any{
-		"model": "client-alias", "upstreamModel": "minimax-h3",
+		"model": "client-alias", "upstreamModel": "minimax-h3-standard",
 		"body": map[string]any{"kind": "json", "value": map[string]any{
 			"model": "client-alias", "prompt": "<Picture 1> walks through a garden", "seconds": "10",
 			"reference_images": []any{"api/reference.jpg"},
@@ -100,7 +100,7 @@ func TestRunningHubVideoSubmission(t *testing.T) {
 
 	// Preserve long UTF-16 input and normalize both resolution presets repeatedly.
 	prompt := strings.Repeat("猫🐈", 3000)
-	for _, modelName := range []string{"minimax-h3", "minimax-h3-flash"} {
+	for _, modelName := range []string{"minimax-h3-standard", "minimax-h3-flash"} {
 		for _, tc := range []struct{ resolution, standardMP, flashMP string }{{"480", "0.17", "0.4"}, {"768", "0.45", "1"}} {
 			for _, ratio := range []string{"16:9", "9:16"} {
 				decoded, err := plugin.Engine.CallPath(t.Context(), "protocols", []string{"openai_video", "decodeRequest"}, map[string]any{
@@ -132,11 +132,11 @@ func TestRunningHubRejectsInvalidInputBeforeSubmission(t *testing.T) {
 	}{
 		{"missing model", map[string]any{}, []any{map[string]any{"field": "file", "size": 1}}},
 		{"different model", map[string]any{"model": []any{"other"}}, []any{map[string]any{"field": "file", "size": 1}}},
-		{"client upload credential", map[string]any{"model": []any{"minimax-h3"}, "apiKey": []any{"other-key"}}, []any{}},
-		{"missing upload", map[string]any{"model": []any{"minimax-h3"}}, []any{}},
-		{"empty upload", map[string]any{"model": []any{"minimax-h3"}}, []any{map[string]any{"field": "file", "size": 0}}},
-		{"wrong upload field", map[string]any{"model": []any{"minimax-h3"}}, []any{map[string]any{"field": "image", "size": 1}}},
-		{"non-media upload", map[string]any{"model": []any{"minimax-h3"}}, []any{map[string]any{"field": "file", "size": 1, "filename": "notes.txt", "mimeType": "text/plain"}}},
+		{"client upload credential", map[string]any{"model": []any{"minimax-h3-standard"}, "apiKey": []any{"other-key"}}, []any{}},
+		{"missing upload", map[string]any{"model": []any{"minimax-h3-standard"}}, []any{}},
+		{"empty upload", map[string]any{"model": []any{"minimax-h3-standard"}}, []any{map[string]any{"field": "file", "size": 0}}},
+		{"wrong upload field", map[string]any{"model": []any{"minimax-h3-standard"}}, []any{map[string]any{"field": "image", "size": 1}}},
+		{"non-media upload", map[string]any{"model": []any{"minimax-h3-standard"}}, []any{map[string]any{"field": "file", "size": 1, "filename": "notes.txt", "mimeType": "text/plain"}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := plugin.Engine.CallMember(t.Context(), "native", "upload", map[string]any{"body": map[string]any{
@@ -172,9 +172,9 @@ func TestRunningHubRejectsInvalidInputBeforeSubmission(t *testing.T) {
 		{"square aspect ratio", "aspect_ratio", "1:1"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			body := map[string]any{"model": "minimax-h3", "prompt": "a garden", tc.field: tc.value}
+			body := map[string]any{"model": "minimax-h3-standard", "prompt": "a garden", tc.field: tc.value}
 			_, err := plugin.Engine.CallPath(t.Context(), "protocols", []string{"openai_video", "decodeRequest"}, map[string]any{
-				"model": "minimax-h3", "body": map[string]any{"kind": "json", "value": body},
+				"model": "minimax-h3-standard", "body": map[string]any{"kind": "json", "value": body},
 			})
 			require.Error(t, err)
 			clientErr := service.TaskErrorWrapperLocal(err, "plugin_request_invalid", 400)
@@ -197,12 +197,12 @@ func TestRunningHubRejectsInvalidInputBeforeSubmission(t *testing.T) {
 func TestRunningHubPollingAndPerSecondSettlement(t *testing.T) {
 	plugin := newRunningHubPlugin(t)
 	const expression = `tier("base", u("seconds") * 0.06)`
-	schema, _ := plugin.Meta.UsageForModel("minimax-h3")
+	schema, _ := plugin.Meta.UsageForModel("minimax-h3-standard")
 	require.NoError(t, billing_setting.SmokeTestTaskExpr(expression, schema))
 	adaptor := taskplugin.New(plugin)
 	adaptor.Init(&relaycommon.RelayInfo{
-		ChannelMeta:     &relaycommon.ChannelMeta{ChannelBaseUrl: "https://www.runninghub.cn", ApiKey: "test-vendor-key", UpstreamModelName: "minimax-h3"},
-		OriginModelName: "minimax-h3",
+		ChannelMeta:     &relaycommon.ChannelMeta{ChannelBaseUrl: "https://www.runninghub.cn", ApiKey: "test-vendor-key", UpstreamModelName: "minimax-h3-standard"},
+		OriginModelName: "minimax-h3-standard",
 	})
 	for _, tc := range []struct {
 		name   string
@@ -219,7 +219,7 @@ func TestRunningHubPollingAndPerSecondSettlement(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			task := &model.Task{
 				TaskID: "task_public", Action: "video_generation", Data: []byte(tc.body),
-				Properties:  model.Properties{OriginModelName: "minimax-h3", UpstreamModelName: "minimax-h3"},
+				Properties:  model.Properties{OriginModelName: "minimax-h3-standard", UpstreamModelName: "minimax-h3-standard"},
 				PrivateData: model.TaskPrivateData{PluginState: []byte(`{"seconds":10}`)},
 			}
 			result, err := adaptor.ParseTaskResult(task, &http.Response{StatusCode: http.StatusOK, Header: make(http.Header)}, []byte(tc.body))
@@ -255,7 +255,7 @@ func TestRunningHubMediaUploadsAndReferences(t *testing.T) {
 	assert.Equal(t, "/v1/h3-video-assets", plugin.Meta.Routes[0].Path)
 	var body bytes.Buffer
 	writer := multipart.NewWriter(&body)
-	require.NoError(t, writer.WriteField("model", "minimax-h3"))
+	require.NoError(t, writer.WriteField("model", "minimax-h3-standard"))
 	part, err := writer.CreateFormFile("file", "reference.png")
 	require.NoError(t, err)
 	_, err = part.Write([]byte("reference-file-bytes"))
@@ -266,7 +266,7 @@ func TestRunningHubMediaUploadsAndReferences(t *testing.T) {
 	c.Request.Header.Set("Content-Type", writer.FormDataContentType())
 	t.Cleanup(func() { common.CleanupBodyStorage(c) })
 	decoded, err := plugin.Engine.CallMember(t.Context(), "native", "upload", map[string]any{"body": map[string]any{
-		"kind": "multipart", "fields": map[string]any{"model": []any{"minimax-h3"}},
+		"kind": "multipart", "fields": map[string]any{"model": []any{"minimax-h3-standard"}},
 		"files": []any{map[string]any{"ref": "request_file:file", "field": "file", "filename": "reference.png", "mimeType": "application/octet-stream", "size": 20}},
 	}})
 	require.NoError(t, err)
@@ -333,7 +333,7 @@ func TestRunningHubMediaUploadsAndReferences(t *testing.T) {
 		wantType string
 	}{{"reference.mp3", "audio"}, {"reference.mp4", "video"}} {
 		decoded, err := plugin.Engine.CallMember(t.Context(), "native", "upload", map[string]any{"body": map[string]any{
-			"kind": "multipart", "fields": map[string]any{"model": []any{"minimax-h3"}},
+			"kind": "multipart", "fields": map[string]any{"model": []any{"minimax-h3-standard"}},
 			"files": []any{map[string]any{"ref": "request_file:file", "field": "file", "filename": tc.filename, "mimeType": "application/octet-stream", "size": 20}},
 		}})
 		require.NoError(t, err)
@@ -341,7 +341,7 @@ func TestRunningHubMediaUploadsAndReferences(t *testing.T) {
 	}
 
 	decoded, err = plugin.Engine.CallPath(t.Context(), "protocols", []string{"openai_video", "decodeRequest"}, map[string]any{
-		"model": "minimax-h3", "body": map[string]any{"kind": "json", "value": map[string]any{
+		"model": "minimax-h3-standard", "body": map[string]any{"kind": "json", "value": map[string]any{
 			"prompt": "<Picture 1> in a garden", "seconds": 4, "reference_images": []any{"task_image"},
 		}},
 	})
@@ -370,7 +370,7 @@ func TestRunningHubMediaUploadsAndReferences(t *testing.T) {
 
 func TestRunningHubFlashWorkflow(t *testing.T) {
 	plugin := newRunningHubPlugin(t)
-	assert.Contains(t, plugin.Meta.Models, "minimax-h3")
+	assert.Contains(t, plugin.Meta.Models, "minimax-h3-standard")
 	assert.Contains(t, plugin.Meta.Models, "minimax-h3-flash")
 	body := map[string]any{
 		"model": "minimax-h3-flash", "prompt": strings.Repeat("猫🐈", 3000), "seconds": 13,
@@ -456,26 +456,4 @@ func TestRunningHubFlashWorkflow(t *testing.T) {
 	require.NoError(t, err, "repeated normalization must preserve single-video compatibility")
 	nodes = alibabaObject(t, value)["body"].(map[string]any)["nodeInfoList"].([]any)
 	assert.Equal(t, "legacy.mp4", nodes[16].(map[string]any)["fieldValue"])
-}
-
-func TestRunningHubModelIdentity(t *testing.T) {
-	registry := jsplugin.NewRegistry()
-	_, err := registry.Register(`export const meta = {apiVersion:1,key:"hailuo",name:"MiniMax",version:"1.0.0",author:{name:"new-api"},models:["MiniMax-H3"]};`, jsplugin.Options{})
-	require.NoError(t, err)
-	source, err := os.ReadFile("custom/runninghub-h3/plugin.js")
-	require.NoError(t, err)
-	plugin, err := registry.Register(string(source), jsplugin.Options{})
-	require.NoError(t, err)
-	generation := registry.Generation()
-	for _, name := range []string{"minimax-h3", "MiniMax-H3"} {
-		canonical, ok := generation.CanonicalModel(name)
-		require.True(t, ok)
-		assert.Equal(t, name, canonical)
-	}
-	_, ok := generation.CanonicalModel("MINIMAX-H3")
-	assert.False(t, ok, "ambiguous casing must not select another model or its pricing")
-	selected, ok := generation.GetByModel("minimax-h3")
-	require.True(t, ok)
-	assert.Same(t, plugin, selected)
-	assert.NotContains(t, plugin.Meta.Models, "runninghub-minimax-h3")
 }

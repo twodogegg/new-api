@@ -1,6 +1,6 @@
 # H3 视频素材上传
 
-适用于 `minimax-h3` 和 `minimax-h3-flash`。上传图片、音频或视频后，用返回的素材 ID 创建视频。
+适用于 `minimax-h3-standard` 和 `minimax-h3-flash`。上传图片、音频或视频后，用返回的素材 ID 创建视频。
 
 ## 请求
 
@@ -10,7 +10,7 @@
 
 | 字段 | 必填 | 说明 |
 | --- | --- | --- |
-| `model` | 是 | `minimax-h3` 或 `minimax-h3-flash`，用于模型权限校验和渠道选择 |
+| `model` | 是 | `minimax-h3-standard` 或 `minimax-h3-flash`，用于模型权限校验和渠道选择 |
 | `file` | 是 | 本地图片、音频或视频文件内容 |
 
 不接受其他表单字段。单文件大小受 `MAX_FILE_DOWNLOAD_MB` 配置限制（默认 64 MiB），同时受请求体上限、反向代理及实际媒体格式校验限制。
@@ -18,7 +18,7 @@
 ```bash
 curl 'https://api.darl.cn/v1/h3-video-assets' \
   -H 'Authorization: Bearer YOUR_GATEWAY_API_KEY' \
-  -F 'model=minimax-h3' \
+  -F 'model=minimax-h3-standard' \
   -F 'file=@./角色参考图.jpg'
 ```
 
@@ -37,7 +37,7 @@ curl 'https://api.darl.cn/v1/h3-video-assets' \
 
 保存 `id` 原样使用。`media_type` 为 `image`、`audio` 或 `video`。
 
-| 视频参数 | 类型 | minimax-h3 | minimax-h3-flash |
+| 视频参数 | 类型 | minimax-h3-standard | minimax-h3-flash |
 | --- | --- | --- | --- |
 | `reference_images` | 图片 ID 数组 | 最多 6 个 | 最多 9 个 |
 | `reference_audio` | 音频 ID 数组 | 最多 3 个 | 最多 3 个 |

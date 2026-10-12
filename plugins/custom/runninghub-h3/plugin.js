@@ -1,5 +1,5 @@
 const WORKFLOWS = {
-  "minimax-h3": {
+  "minimax-h3-standard": {
     id: "2093984226331938818",
     images: ["51", "49", "50", "43", "19", "23"],
     audio: ["48", "14", "15"],
@@ -69,7 +69,7 @@ function fileNames(value, max, name) {
 
 function videoRequest(body, model) {
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("JSON object required");
-  const modelName = model || body.model || "minimax-h3";
+  const modelName = model || body.model || "minimax-h3-standard";
   if (!Object.hasOwn(WORKFLOWS, modelName)) throw new Error("Unsupported H3 model");
   const workflow = WORKFLOWS[modelName];
   const fields = ["model", "prompt", "seconds", "resolution", "aspect_ratio", "reference_images", "reference_audio", "reference_video"];
