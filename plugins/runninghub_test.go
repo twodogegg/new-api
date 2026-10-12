@@ -71,6 +71,8 @@ func TestRunningHubVideoSubmission(t *testing.T) {
 	assert.NotContains(t, descriptor["headers"], "Authorization")
 	body := descriptor["body"].(map[string]any)
 	assert.Equal(t, "2093984226331938818", body["webappId"])
+	assert.Equal(t, "plus", body["instanceType"])
+	assert.NotContains(t, body, "usePersonalQueue")
 	assert.Equal(t, "test-vendor-key", body["apiKey"])
 	nodes := body["nodeInfoList"].([]any)
 	require.Len(t, nodes, 15)
@@ -169,6 +171,8 @@ func TestRunningHubRejectsInvalidInputBeforeSubmission(t *testing.T) {
 		{"resolution too large", "megapixels", 1.1},
 		{"upscale too large", "upscale", 3},
 		{"unknown aspect ratio", "aspect_ratio", "adaptive"},
+		{"removed instance selector", "instance_type", "plus"},
+		{"removed queue selector", "use_personal_queue", false},
 		{"square aspect ratio", "aspect_ratio", "1:1"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -392,7 +396,7 @@ func TestRunningHubFlashWorkflow(t *testing.T) {
 	assert.NotContains(t, upstream, "apiKey")
 	assert.NotContains(t, upstream, "webappId")
 	assert.Equal(t, "default", upstream["instanceType"])
-	assert.Equal(t, false, upstream["usePersonalQueue"])
+	assert.NotContains(t, upstream, "usePersonalQueue")
 	nodes := upstream["nodeInfoList"].([]any)
 	require.Len(t, nodes, 19)
 	assert.Equal(t, map[string]any{"nodeId": "138", "fieldName": "value", "fieldValue": body["prompt"]}, nodes[0])
@@ -426,7 +430,7 @@ func TestRunningHubFlashWorkflow(t *testing.T) {
 	}{
 		{"upscale", 1}, {"nodeInfoList", []any{}}, {"retainSeconds", 30}, {"webhookUrl", "https://example.com"},
 		{"seconds", 3}, {"seconds", 16}, {"seconds", relaycommon.MaxTaskDurationSeconds + 1}, {"seconds", -1}, {"seconds", 4.5},
-		{"megapixels", 1.1}, {"use_personal_queue", "false"}, {"instance_type", "unknown"},
+		{"megapixels", 1.1}, {"use_personal_queue", false}, {"use_personal_queue", true}, {"use_personal_queue", nil}, {"instance_type", "default"}, {"instance_type", "plus"},
 		{"reference_images", []any{"1", "2", "3", "4", "5", "6", "7", "8", "9", "10"}},
 		{"reference_videos", []any{"1", "2", "3", "4"}},
 	} {

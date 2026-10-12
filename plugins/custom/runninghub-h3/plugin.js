@@ -37,7 +37,7 @@ export const meta = {
   key: "runninghub-h3",
   name: "MiniMax H3",
   icon: "text:H3",
-  version: "1.3.0",
+  version: "1.3.1",
   author: { name: "new-api" },
   description: { en: "MiniMax H3 video generation", zh: "生成 MiniMax H3 视频" },
   baseUrl: "https://www.runninghub.cn",
@@ -74,7 +74,7 @@ function videoRequest(body, model) {
   const workflow = WORKFLOWS[modelName];
   const fields = ["model", "prompt", "seconds", "resolution", "aspect_ratio", "reference_images", "reference_audio", "reference_video"];
   if (workflow.v2) {
-    fields.push("reference_videos", "instance_type", "use_personal_queue");
+    fields.push("reference_videos");
   }
   for (const key of Object.keys(body)) {
     if (!fields.includes(key)) throw new Error("Unsupported H3 field: " + key);
@@ -103,10 +103,6 @@ function videoRequest(body, model) {
   if (video && body.reference_videos !== undefined) throw new Error("Use reference_video or reference_videos, not both");
   request.reference_videos = fileNames(body.reference_videos === undefined ? (video ? [video] : []) : body.reference_videos, 3, "reference_videos");
   delete request.reference_video;
-  request.instance_type = body.instance_type === undefined ? "default" : body.instance_type;
-  if (!["default", "plus", "ultra"].includes(request.instance_type)) throw new Error("Unsupported instance_type");
-  request.use_personal_queue = body.use_personal_queue === undefined ? false : body.use_personal_queue;
-  if (typeof request.use_personal_queue !== "boolean") throw new Error("use_personal_queue must be a boolean");
   return request;
 }
 
@@ -167,7 +163,7 @@ export function buildSubmitRequest(ctx) {
       url: ctx.baseUrl.replace(/\/+$/, "") + "/openapi/v2/run/ai-app/" + workflow.id,
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: "Bearer " + ctx.apiKey },
-      body: { nodeInfoList: nodes, instanceType: request.instance_type, usePersonalQueue: request.use_personal_queue },
+      body: { nodeInfoList: nodes, instanceType: "default" },
     };
   }
   return {

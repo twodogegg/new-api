@@ -38,8 +38,6 @@ curl 'https://api.darl.cn/v1/videos' \
 | `reference_audio` | `[]` | 最多 3 个音频素材 ID |
 | `reference_videos` | `[]` | 最多 3 个视频素材 ID |
 | `reference_video` | 空 | 兼容单个视频素材 ID，与 `reference_videos` 互斥 |
-| `instance_type` | `default` | 可选，`default`、`plus`、`ultra` |
-| `use_personal_queue` | `false` | 可选，布尔值 |
 
 创建仅接受 JSON。素材须先上传，不支持参考 URL 或本地路径。不接受 `megapixels`、`upscale` 或其他未列出的字段。
 
