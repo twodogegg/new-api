@@ -429,7 +429,7 @@ const taskListFieldsBackfillOption = "TaskListFieldsBackfillV1"
 
 func BackfillTaskListFields() error {
 	var count int64
-	if err := DB.Model(&Option{}).Where("key = ?", taskListFieldsBackfillOption).Count(&count).Error; err != nil || count > 0 {
+	if err := DB.Model(&Option{}).Where(commonKeyCol+" = ?", taskListFieldsBackfillOption).Count(&count).Error; err != nil || count > 0 {
 		return err
 	}
 

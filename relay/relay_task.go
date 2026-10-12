@@ -22,6 +22,7 @@ import (
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/relay/helper"
+	kitdto "github.com/QuantumNous/new-api/relaykit/dto"
 	relaykittypes "github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/billing_setting"
@@ -470,6 +471,11 @@ func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitRe
 	videoPerSecondApplied := false
 	if operation_setting.IsVideoPerSecondBilling(modelName) {
 		taskReq, reqErr := relaycommon.GetTaskRequest(c)
+		if reqErr != nil && pinnedPlugin.Plugin != nil {
+			// Plugin decoders keep their own request shape in task_request.
+			// Local per-second pricing still reads the client's unified request.
+			reqErr = common.UnmarshalBodyReusable(c, &taskReq)
+		}
 		seconds := 0
 		resolution := ""
 		if reqErr == nil {
@@ -807,7 +813,25 @@ func videoFetchByIDRespBodyBuilder(c *gin.Context) (respBody []byte, taskResp *d
 				taskResp = service.TaskErrorWrapper(err, "convert_to_openai_video_failed", http.StatusInternalServerError)
 				return
 			}
-			respBody = openAIVideoData
+			var rendered map[string]any
+			if err := common.Unmarshal(openAIVideoData, &rendered); err != nil || rendered == nil {
+				taskResp = service.TaskErrorWrapperLocal(errors.New("invalid video response"), "convert_to_openai_video_failed", http.StatusInternalServerError)
+				return
+			}
+			video := kitdto.NewVolcengineVideoTask()
+			video.SetStatus(string(originTask.Status))
+			if originTask.Status == model.TaskStatusSuccess {
+				video.SetVideoURL(taskcommon.BuildProxyURL(originTask.TaskID))
+			}
+			rendered["status"] = video.Status
+			delete(rendered, "content")
+			if video.Content != nil {
+				rendered["content"] = video.Content
+			}
+			respBody, err = common.Marshal(rendered)
+			if err != nil {
+				taskResp = service.TaskErrorWrapper(err, "convert_to_openai_video_failed", http.StatusInternalServerError)
+			}
 			return
 		}
 		taskResp = service.TaskErrorWrapperLocal(fmt.Errorf("not_implemented:%s", originTask.Platform), "not_implemented", http.StatusNotImplemented)

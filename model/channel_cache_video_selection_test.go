@@ -18,6 +18,30 @@ func TestChannelMatchesFilterForUnifiedVideoKeepsOnlyUnifiedVideoChannels(t *tes
 	assert.True(t, channelMatchesFilter(&Channel{Id: 3, Type: constant.ChannelTypeMAIToken}, "seedance-2.0-mini", filter))
 	assert.True(t, channelMatchesFilter(&Channel{Id: 4, Type: constant.ChannelTypeVP}, "seedance-2.0-mini", filter))
 	assert.True(t, channelMatchesFilter(&Channel{Id: 5, Type: constant.ChannelTypeMiniMax}, "seedance-2.0-mini", filter))
+
+	filters := []dto.ChannelFilter{
+		{Kind: dto.FilterRequestPath, RequestPath: "/v1/videos", TaskPluginKey: "doubao"},
+		{Kind: dto.FilterTaskPluginIdentity, TaskPluginKey: "doubao", TaskPluginChannelTypes: []int{constant.ChannelTypeDoubaoVideo}},
+	}
+	bound := `{"task_plugin_key":"doubao"}`
+	unbound := `{"task_plugin_key":"sora"}`
+	for _, tc := range []struct {
+		name    string
+		channel Channel
+		want    bool
+	}{
+		{"plugin", Channel{Type: constant.ChannelTypeTaskPlugin, Setting: &bound}, true},
+		{"gateway", Channel{Type: constant.ChannelTypeNewAPI, Setting: &bound}, true},
+		{"legacy", Channel{Type: constant.ChannelTypeDoubaoVideo}, true},
+		{"wrong plugin", Channel{Type: constant.ChannelTypeTaskPlugin, Setting: &unbound}, false},
+		{"unbound gateway", Channel{Type: constant.ChannelTypeNewAPI}, false},
+		{"unrelated channel", Channel{Type: constant.ChannelTypeOpenAI}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			allowed, _ := ChannelSatisfiesFilters(&tc.channel, "doubao-seedance-2-0-260128", filters)
+			assert.Equal(t, tc.want, allowed)
+		})
+	}
 }
 
 func TestGetAllSatisfiedChannelsIgnoresPriority(t *testing.T) {

@@ -7347,6 +7347,8 @@
     "v{{installed}} is installed but this source does not list it. Installing replaces it with v{{target}}.": "v{{installed}} is installed but this source does not list it. Installing replaces it with v{{target}}.",
     "Video pricing must be converted manually.": "Video pricing must be converted manually.",
     "Media Pricing": "Tarification média",
-    "Per second": "Par seconde"
+    "Per second": "Par seconde",
+    "A token that never expires stays valid until you revoke it. Set an expiration date when possible.": "A token that never expires stays valid until you revoke it. Set an expiration date when possible.",
+    "Billing management": "Billing management"
   }
 }

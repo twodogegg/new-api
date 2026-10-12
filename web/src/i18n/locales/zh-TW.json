@@ -7347,6 +7347,8 @@
     "v{{installed}} is installed but this source does not list it. Installing replaces it with v{{target}}.": "目前已安裝 v{{installed}}，但該來源未列出此版本。安裝將會以 v{{target}} 取代它。",
     "Video pricing must be converted manually.": "影片定價需手動轉換。",
     "Media Pricing": "媒體計價",
-    "Per second": "按秒計費"
+    "Per second": "按秒計費",
+    "A token that never expires stays valid until you revoke it. Set an expiration date when possible.": "永不過期的令牌在撤銷前一直有效，建議設定過期時間。",
+    "Billing management": "儲值與訂閱管理"
   }
 }

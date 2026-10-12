@@ -12,6 +12,26 @@ import urllib.request
 import uuid
 from pathlib import Path
 
+VIDEO_MODELS = (
+    "MiniMax-H3",
+    "minimax-h3-ultra",
+    "h3-goldfish",
+    "h3-singularity",
+    "h3-qwen-nfsw-10eros",
+    "h3-qwen-nfsw-fused",
+    "h3-fused",
+    "h3-10eros",
+    "h3-singularity-quality",
+    "h3-singularity-fast",
+    "h3-test-model",
+    "h3-singularity-combat",
+    "h3-singularity-dualpass",
+    "h3-goldfish-dualpass",
+)
+REF2VA_ONLY_MODELS = set(VIDEO_MODELS) - {"MiniMax-H3", "minimax-h3-ultra"}
+DUALPASS_MODELS = {"h3-singularity-dualpass", "h3-goldfish-dualpass"}
+CONTINUATION_MODELS = {"MiniMax-H3", "h3-goldfish", "h3-singularity", "minimax-h3-ultra"}
+
 
 def get_config(args):
     base = (args.base_url or os.getenv("NEWAPI_BASE_URL", "")).rstrip("/")
@@ -95,25 +115,52 @@ def create(args, base, headers):
     has_frames = any(item["role"] in {"first_frame", "last_frame"} for item in media)
     has_references = any(item["role"].startswith("reference_") for item in media)
     has_visual_reference = any(item["role"] in {"reference_image", "reference_video"} for item in media)
+    if args.turbo_lora is not None and args.model != "minimax-h3-ultra":
+        raise SystemExit("--turbo-lora 仅支持 minimax-h3-ultra")
+    if args.base_model == "10eros" and args.turbo_lora not in (None, "default"):
+        raise SystemExit("10eros 仅支持专属 Turbo，请省略 --turbo-lora 或使用 default")
+    if args.base_model and args.model != "minimax-h3-ultra":
+        raise SystemExit("--base-model 仅支持 minimax-h3-ultra")
+    if args.model == "minimax-h3-ultra":
+        if not (has_frames or has_visual_reference):
+            raise SystemExit("Ultra 需要首尾帧或图片/视频参考")
+        if args.base_model == "singularity" and (has_frames or not has_visual_reference):
+            raise SystemExit("Ultra 的 singularity 底模仅支持多参考")
+        if args.speed_mode not in (None, "fast") or args.turbo or args.lora_preset != "none" or args.lora_strength is not None:
+            raise SystemExit("Ultra 仅支持默认或 fast；Turbo 与 LoRA 由服务端配置")
+    if args.model in REF2VA_ONLY_MODELS and not has_visual_reference:
+        raise SystemExit(f"{args.model} 仅支持 Ref2VA；请提供 reference_image 或 reference_video")
     if args.ratio == "adaptive" and not media:
         raise SystemExit("文生视频不能使用 --ratio adaptive")
     if has_frames and (args.ratio != "adaptive" or has_references):
         raise SystemExit("首尾帧必须使用 adaptive，且不能与参考素材混用")
     if args.enable_continuation:
-        if args.model not in {"MiniMax-H3", "h3-goldfish", "h3-singularity"}:
-            raise SystemExit("--enable-continuation 仅支持 MiniMax-H3、h3-goldfish、h3-singularity")
+        if args.model not in CONTINUATION_MODELS:
+            raise SystemExit("网关续接支持 MiniMax-H3、h3-goldfish、h3-singularity；Ultra 需目标网关已开放")
         if not any(item["role"] in {"reference_image", "reference_video"} for item in media):
             raise SystemExit("--enable-continuation 需要参考图片或参考视频")
     steps = args.steps
     if args.speed_mode:
-        if args.model not in {"MiniMax-H3", "h3-goldfish", "h3-singularity"}:
-            raise SystemExit("--speed-mode 仅支持 MiniMax-H3、h3-goldfish、h3-singularity")
+        if args.model not in {"MiniMax-H3", "h3-goldfish", "h3-singularity", "minimax-h3-ultra"}:
+            raise SystemExit("--speed-mode 支持 MiniMax-H3、h3-goldfish、h3-singularity；Ultra 只支持 fast")
         if args.turbo:
             raise SystemExit("--speed-mode 不能与 --turbo 同时使用")
         if args.model == "h3-singularity":
             if steps is not None and steps != 8:
                 raise SystemExit("奇异三档首采固定 8 步；请省略 --steps 或传 --steps 8")
             steps = 8
+    if args.model in DUALPASS_MODELS:
+        if args.speed_mode or args.turbo or args.enable_continuation or args.lora_preset != "none" or args.lora_strength is not None:
+            raise SystemExit(f"{args.model} 使用固定双采工作流，不支持速度档、Turbo、续接或额外 LoRA")
+        if steps is not None and steps != 8:
+            raise SystemExit(f"{args.model} 固定首采 8 步、二采 4 步")
+        steps = 8
+    if args.model == "h3-test-model":
+        if args.speed_mode or args.turbo or args.enable_continuation or args.lora_preset != "none" or args.lora_strength is not None:
+            raise SystemExit("h3-test-model 使用固定工作流，不支持速度档、Turbo、网关续接或额外 LoRA")
+        if steps is not None and steps != 12:
+            raise SystemExit("h3-test-model 固定 12 步；请省略 --steps 或传 --steps 12")
+        steps = 12
     if args.model in {"h3-singularity-quality", "h3-singularity-fast", "h3-singularity-combat"}:
         if not has_visual_reference:
             raise SystemExit(f"{args.model} 仅支持 Ref2VA；请提供 reference_image 或 reference_video")
@@ -148,6 +195,10 @@ def create(args, base, headers):
     }
     if args.speed_mode:
         body["speed_mode"] = args.speed_mode
+    if args.turbo_lora is not None:
+        body["turbo_lora"] = args.turbo_lora
+    if args.base_model is not None:
+        body["base_model"] = args.base_model
     if steps is not None:
         body["num_inference_steps"] = steps
     if args.turbo:
@@ -222,8 +273,10 @@ def make_parser():
     file_url_parser.add_argument("task_id", help="file_* ID")
     create_parser = commands.add_parser("create", parents=[common])
     create_parser.add_argument("--prompt", required=True)
-    create_parser.add_argument("--model", choices=["MiniMax-H3", "h3-goldfish", "h3-singularity", "h3-singularity-quality", "h3-singularity-fast", "h3-singularity-combat"], default="MiniMax-H3")
-    create_parser.add_argument("--resolution", choices=["384P", "480P", "768P"], default="480P")
+    create_parser.add_argument("--model", choices=VIDEO_MODELS, default="MiniMax-H3")
+    create_parser.add_argument("--base-model", choices=["hybrid", "singularity", "10eros"])
+    create_parser.add_argument("--turbo-lora", choices=["default", "lightx2v_8step", "lightx2v_4step"])
+    create_parser.add_argument("--resolution", choices=["384P", "480P", "576P", "720P", "768P", "1080P", "2K"], default="480P")
     create_parser.add_argument("--duration", type=int, choices=range(4, 31), default=6)
     create_parser.add_argument("--ratio", default="16:9")
     create_parser.add_argument("--steps", type=int, default=None)
@@ -232,7 +285,7 @@ def make_parser():
     create_parser.add_argument("--lora-preset", choices=["none", "momo_face", "aftermidnight", "hearmeman_hmcumshot"], default="none")
     create_parser.add_argument("--lora-strength", type=float)
     create_parser.add_argument("--media", action="append", default=[], metavar="ROLE=URL")
-    create_parser.add_argument("--enable-continuation", action="store_true", help="保存运动上下文以便成功后续接；仅 MiniMax-H3 参考生视频")
+    create_parser.add_argument("--enable-continuation", action="store_true", help="保存运动上下文以便成功后续接；支持 MiniMax-H3、h3-goldfish、h3-singularity")
     list_parser = commands.add_parser("list", parents=[common], help="查询当前 API key 的任务列表")
     list_parser.add_argument("--status", default=None, help="按状态筛选，如 queued/processing/succeeded/failed")
     list_parser.add_argument("--page", type=int, default=1)

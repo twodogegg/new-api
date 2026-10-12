@@ -7347,6 +7347,8 @@
     "v{{installed}} is installed but this source does not list it. Installing replaces it with v{{target}}.": "Đang cài v{{installed}} nhưng nguồn này không liệt kê phiên bản đó. Việc cài đặt sẽ thay thế nó bằng v{{target}}.",
     "Video pricing must be converted manually.": "Cần chuyển đổi giá video thủ công.",
     "Media Pricing": "Định giá phương tiện",
-    "Per second": "Theo giây"
+    "Per second": "Theo giây",
+    "A token that never expires stays valid until you revoke it. Set an expiration date when possible.": "Token không hết hạn sẽ còn hiệu lực cho đến khi bạn thu hồi. Nên đặt thời hạn khi có thể.",
+    "Billing management": "Quản lý thanh toán"
   }
 }

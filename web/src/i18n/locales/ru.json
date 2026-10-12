@@ -7347,6 +7347,8 @@
     "v{{installed}} is installed but this source does not list it. Installing replaces it with v{{target}}.": "Установлена версия v{{installed}}, но этот источник её не содержит. Установка заменит её на v{{target}}.",
     "Video pricing must be converted manually.": "Тарифы видео необходимо преобразовать вручную.",
     "Media Pricing": "Медиа-тарификация",
-    "Per second": "За секунду"
+    "Per second": "За секунду",
+    "A token that never expires stays valid until you revoke it. Set an expiration date when possible.": "Бессрочный токен действует, пока вы его не отзовёте. По возможности задайте срок действия.",
+    "Billing management": "Управление оплатой"
   }
 }

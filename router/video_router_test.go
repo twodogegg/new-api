@@ -114,7 +114,7 @@ func TestGetOpenAIVideoRouteRendersJimengTask(t *testing.T) {
 	require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &response))
 	assert.Equal(t, "task_jimeng_public", response.ID)
 	assert.Equal(t, "video", response.Object)
-	assert.Equal(t, "completed", response.Status)
+	assert.Equal(t, "succeeded", response.Status)
 	assert.Equal(t, 100, response.Progress)
 	assert.Equal(t, int64(1710000000), response.CreatedAt)
 	assert.Equal(t, int64(1710000060), response.CompletedAt)

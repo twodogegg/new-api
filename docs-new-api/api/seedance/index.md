@@ -64,6 +64,8 @@ Content-Type: application/json
 
 创建接口只接受 JSON，不支持 `multipart/form-data`。
 
+豆包视频模型通过任务插件渠道、已绑定豆包插件的 New API 渠道或对应厂商渠道调用时，仍可使用本文的 `content` 请求格式。豆包插件会保留文本、素材角色、时长、比例、分辨率和显式布尔参数。查询结果统一使用 `queued`、`processing`、`succeeded`、`failed`；成功任务的 `content.video_url` 指向网关下载接口。
+
 ### 顶层参数
 
 | 字段 | 类型 | 必填 | 说明 |

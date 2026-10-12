@@ -8,25 +8,123 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	builtinplugins "github.com/QuantumNous/new-api/plugins"
 	"github.com/QuantumNous/new-api/relay"
 	taskplugin "github.com/QuantumNous/new-api/relay/channel/task/jsplugin"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	relayconstant "github.com/QuantumNous/new-api/relay/constant"
+	"github.com/QuantumNous/new-api/setting/system_setting"
 	"github.com/gin-gonic/gin"
+	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 const (
 	doubaoImageRoute = "/doubao/api/v3/images/generations"
 	doubaoBaseURL    = "https://ark.cn-beijing.volces.com"
 )
+
+func TestDoubaoUnifiedVideoRequest(t *testing.T) {
+	_, plugin := newDoubaoPlugin(t)
+	for _, duration := range []any{float64(6), float64(3601), float64(0), float64(-1), float64(1.5), "6"} {
+		t.Run(fmt.Sprint(duration), func(t *testing.T) {
+			body := map[string]any{
+				"model": "doubao-seedance-2-0-260128", "duration": duration,
+				"ratio": "16:9", "resolution": "1080p", "generate_audio": false, "watermark": false,
+				"content": []any{
+					map[string]any{"type": "text", "text": "a running fox"},
+					map[string]any{"type": "image_url", "image_url": map[string]any{"url": "https://cdn.example/first.png"}, "role": "first_frame"},
+					map[string]any{"type": "image_url", "image_url": map[string]any{"url": "https://cdn.example/last.png"}, "role": "last_frame"},
+				},
+			}
+			intent, err := plugin.Engine.CallPath(t.Context(), "protocols", []string{"openai_video", "decodeRequest"}, map[string]any{
+				"model": body["model"], "body": map[string]any{"kind": "json", "value": body},
+			})
+			if duration != float64(6) {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			resolved := intent.(map[string]any)
+			assert.Equal(t, "image_to_video", resolved["action"])
+			descriptor, err := plugin.Engine.Call(t.Context(), "buildSubmitRequest", map[string]any{
+				"model": body["model"], "upstreamModel": "mapped-endpoint", "requestBody": resolved["requestBody"],
+				"baseUrl": doubaoBaseURL, "apiKey": "test",
+			})
+			require.NoError(t, err)
+			upstream := descriptor.(map[string]any)["body"].(map[string]any)
+			assert.Equal(t, "mapped-endpoint", upstream["model"])
+			assert.EqualValues(t, 6, upstream["duration"])
+			assert.Equal(t, "16:9", upstream["ratio"])
+			assert.Equal(t, "1080p", upstream["resolution"])
+			assert.Equal(t, false, upstream["generate_audio"])
+			assert.Equal(t, false, upstream["watermark"])
+			assert.Equal(t, body["content"], upstream["content"])
+		})
+	}
+}
+
+func TestDoubaoUnifiedVideoFetch(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/tasks.db"), &gorm.Config{})
+	require.NoError(t, err)
+	previousDB := model.DB
+	previousAddress := system_setting.ServerAddress
+	model.DB = db
+	system_setting.ServerAddress = "https://gateway.example"
+	t.Cleanup(func() {
+		model.DB = previousDB
+		system_setting.ServerAddress = previousAddress
+	})
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, sqlDB.Close()) })
+	require.NoError(t, db.AutoMigrate(&model.Task{}, &model.Channel{}))
+	for _, tc := range []struct {
+		status model.TaskStatus
+		want   string
+	}{
+		{model.TaskStatusQueued, "queued"},
+		{model.TaskStatusInProgress, "processing"},
+		{model.TaskStatusSuccess, "succeeded"},
+		{model.TaskStatusFailure, "failed"},
+	} {
+		t.Run(string(tc.status), func(t *testing.T) {
+			task := &model.Task{
+				TaskID: "task_" + string(tc.status), UserId: 23, Status: tc.status,
+				Platform: constant.TaskPlatform(strconv.Itoa(constant.ChannelTypeDoubaoVideo)),
+				Data:     []byte(`{"id":"private-id","status":"succeeded","content":{"video_url":"https://cdn.example/video.mp4"}}`),
+			}
+			require.NoError(t, db.Create(task).Error)
+			recorder := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(recorder)
+			c.Request = httptest.NewRequest(http.MethodGet, "/v1/videos/"+task.TaskID, nil)
+			c.Params = gin.Params{{Key: "task_id", Value: task.TaskID}}
+			c.Set("id", 23)
+			taskErr := relay.RelayTaskFetch(c, relayconstant.RelayModeVideoFetchByID)
+			require.Nil(t, taskErr)
+			var response map[string]any
+			require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &response))
+			assert.Equal(t, tc.want, response["status"])
+			assert.Equal(t, task.TaskID, response["id"])
+			if tc.status == model.TaskStatusSuccess {
+				assert.Equal(t, map[string]any{"video_url": "https://gateway.example/v1/videos/" + task.TaskID + "/content"}, response["content"])
+			} else {
+				assert.NotContains(t, response, "content")
+			}
+		})
+	}
+}
 
 func TestDoubaoResponsesProtocol(t *testing.T) {
 	testVideoResponsesProtocol(t, videoResponsesTestCase{

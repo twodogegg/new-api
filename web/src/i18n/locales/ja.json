@@ -7347,6 +7347,8 @@
     "v{{installed}} is installed but this source does not list it. Installing replaces it with v{{target}}.": "v{{installed}} がインストールされていますが、このソースには掲載されていません。インストールすると v{{target}} に置き換わります。",
     "Video pricing must be converted manually.": "動画料金は手動で変換してください。",
     "Media Pricing": "メディア課金",
-    "Per second": "秒あたり"
+    "Per second": "秒あたり",
+    "A token that never expires stays valid until you revoke it. Set an expiration date when possible.": "無期限のトークンは取り消すまで有効です。可能な限り有効期限を設定してください。",
+    "Billing management": "チャージとサブスクリプションの管理"
   }
 }

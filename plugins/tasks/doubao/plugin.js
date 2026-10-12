@@ -810,6 +810,7 @@ export function buildSubmitRequest(ctx) {
   body.content = imageContent.concat(metadataContent).filter((item) => item && item.type !== "text");
   const hasReference = body.content.length > 0;
   if (trimmed(req.prompt) || !hasReference) body.content.push({ type: "text", text: req.prompt || "" });
+  if (Array.isArray(req.content)) body.content = req.content;
   if (Array.isArray(body.content)) body.content = rewriteDraftTaskContent(body.content, ctx.originTasks);
   const seconds = Number.parseInt(req.seconds || "", 10);
   if (seconds > 0) body.duration = seconds;
@@ -1156,6 +1157,12 @@ protocols.openai_video = {
       const seconds = req.seconds === undefined ? req.duration : req.seconds;
       if (seconds !== undefined && (!Number.isFinite(Number(seconds)) || Number(seconds) <= 0 || Number(seconds) > 3600))
         throw new Error("seconds must be between 1 and 3600");
+      if (req.content !== undefined) {
+        if (!Number.isInteger(req.duration) || req.duration <= 0 || req.duration > 3600) throw new Error("duration must be an integer between 1 and 3600");
+        const intent = native.createTask({ body: { kind: "json", value: Object.assign({}, req, { model: ctx.model }) } });
+        intent.requestBody.content = req.content;
+        return intent;
+      }
       return {
         kind: "submit",
         model: ctx.model,
