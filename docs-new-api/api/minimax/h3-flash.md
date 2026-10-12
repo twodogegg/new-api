@@ -43,7 +43,7 @@ curl 'https://api.darl.cn/v1/videos' \
 
 创建仅接受 JSON。素材须先上传，不支持参考 URL 或本地路径。不接受 `megapixels`、`upscale` 或其他未列出的字段。
 
-## 查询、下载与价格
+## 查询与下载
 
 使用创建返回的网关任务 ID：
 
@@ -56,5 +56,3 @@ curl 'https://api.darl.cn/v1/videos/YOUR_TASK_ID/content' \
 ```
 
 状态为 `queued`、`in_progress`、`completed` 或 `failed`。建议每 5 秒查询一次。完成后 `video_url` 为网关相对下载路径，下载同样需要 API key。
-
-价格 **0.06 美元/秒**，4 秒 **0.24 美元**，再应用分组倍率。按提交的视频时长预扣并结算，失败走退款流程。上传不计视频秒数。
