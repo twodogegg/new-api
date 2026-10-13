@@ -231,6 +231,13 @@ func validateOptionValue(key string, value string) error {
 	if key == legacyAccessTokenRetireAtKey {
 		return errLegacyRetireAtReadOnly
 	}
+	if key == "cos_storage.retention_days" {
+		days, err := strconv.Atoi(strings.TrimSpace(value))
+		if err != nil {
+			return system_setting.ValidateCOSStorageRetentionDays(0)
+		}
+		return system_setting.ValidateCOSStorageRetentionDays(days)
+	}
 	if err := operation_setting.ValidateQuotaOption(key, value); err != nil {
 		return err
 	}

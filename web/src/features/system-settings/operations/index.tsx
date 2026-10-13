@@ -63,9 +63,10 @@ const defaultOperationsSettings: OperationsSettings = {
   'cos_storage.secret_key': '',
   'cos_storage.region': '',
   'cos_storage.bucket': '',
-  'cos_storage.prefix': 'media',
+  'cos_storage.prefix': 'new-api-uploads',
   'cos_storage.public_base_url': '',
   'cos_storage.url_expire_seconds': 86400,
+  'cos_storage.retention_days': 14,
 }
 
 export function OperationsSettings() {

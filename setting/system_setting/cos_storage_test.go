@@ -10,6 +10,7 @@ func TestValidateCOSStorageSetting(t *testing.T) {
 		Region:           "ap-guangzhou",
 		Bucket:           "example-1250000000",
 		URLExpireSeconds: DefaultCOSStorageURLExpireSeconds,
+		RetentionDays:    DefaultCOSStorageRetentionDays,
 	}
 	if err := ValidateCOSStorageSetting(valid); err != nil {
 		t.Fatalf("expected valid setting, got %v", err)
@@ -44,5 +45,16 @@ func TestValidateCOSStorageSetting(t *testing.T) {
 	valid.Enabled = false
 	if err := ValidateCOSStorageSetting(valid); err != nil {
 		t.Fatalf("disabled setting should not require credentials, got %v", err)
+	}
+
+	valid.Enabled = true
+	valid.SecretKey = "key"
+	valid.RetentionDays = 0
+	if err := ValidateCOSStorageSetting(valid); err == nil {
+		t.Fatal("expected zero retention days to be rejected")
+	}
+	valid.RetentionDays = MaxCOSStorageRetentionDays + 1
+	if err := ValidateCOSStorageSetting(valid); err == nil {
+		t.Fatal("expected retention beyond the COS safety limit to be rejected")
 	}
 }

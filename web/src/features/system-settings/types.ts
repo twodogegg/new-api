@@ -399,6 +399,7 @@ export type OperationsSettings = {
   'cos_storage.prefix': string
   'cos_storage.public_base_url': string
   'cos_storage.url_expire_seconds': number
+  'cos_storage.retention_days': number
 }
 
 export type SecuritySettings = {

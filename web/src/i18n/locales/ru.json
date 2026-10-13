@@ -7365,6 +7365,10 @@
     "Media Pricing": "Медиа-тарификация",
     "Per second": "За секунду",
     "A token that never expires stays valid until you revoke it. Set an expiration date when possible.": "Бессрочный токен действует, пока вы его не отзовёте. По возможности задайте срок действия.",
-    "Billing management": "Управление оплатой"
+    "Billing management": "Управление оплатой",
+    "File retention must be between 1 and 14 days": "Срок хранения файлов должен быть от 1 до 14 дней",
+    "Files are stored under new-api-uploads/platform/ so COS lifecycle rules can clean them up safely.": "Файлы сохраняются в new-api-uploads/platform/, чтобы правила жизненного цикла COS могли безопасно их удалить.",
+    "Platform File Retention (days)": "Срок хранения файлов платформы (дни)",
+    "Choose 1 to 14 days. COS deletes files asynchronously; your bucket-level 14-day rule remains the maximum retention.": "Выберите от 1 до 14 дней. COS удаляет файлы асинхронно, а правило bucket на 14 дней остаётся максимальным сроком хранения."
   }
 }

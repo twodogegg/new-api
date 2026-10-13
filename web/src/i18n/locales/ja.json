@@ -7365,6 +7365,10 @@
     "Media Pricing": "メディア課金",
     "Per second": "秒あたり",
     "A token that never expires stays valid until you revoke it. Set an expiration date when possible.": "無期限のトークンは取り消すまで有効です。可能な限り有効期限を設定してください。",
-    "Billing management": "チャージとサブスクリプションの管理"
+    "Billing management": "チャージとサブスクリプションの管理",
+    "File retention must be between 1 and 14 days": "ファイル保持期間は1〜14日で指定してください",
+    "Files are stored under new-api-uploads/platform/ so COS lifecycle rules can clean them up safely.": "ファイルは new-api-uploads/platform/ に保存され、COS のライフサイクルルールで安全に削除されます。",
+    "Platform File Retention (days)": "プラットフォームのファイル保持期間（日）",
+    "Choose 1 to 14 days. COS deletes files asynchronously; your bucket-level 14-day rule remains the maximum retention.": "1〜14日を指定してください。COS の削除は非同期で行われ、バケットの14日ルールが最大保持期間になります。"
   }
 }

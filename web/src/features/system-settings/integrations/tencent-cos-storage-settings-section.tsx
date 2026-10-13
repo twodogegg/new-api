@@ -26,6 +26,9 @@ import { SettingsSection } from '../components/settings-section'
 import { useResetForm } from '../hooks/use-reset-form'
 import { useUpdateOption } from '../hooks/use-update-option'
 
+const COS_UPLOAD_PREFIX = 'new-api-uploads'
+const COS_PLATFORM_RETENTION_DAYS = 14
+
 function isValidPublicBaseURL(value: string) {
   const trimmed = value.trim()
   if (!trimmed) {
@@ -48,32 +51,50 @@ function isValidPublicBaseURL(value: string) {
 
 const createSchema = (t: (key: string) => string) =>
   z.object({
-    'cos_storage.enabled': z.boolean(),
-    'cos_storage.secret_id': z.string(),
-    'cos_storage.secret_key': z.string(),
-    'cos_storage.region': z.string(),
-    'cos_storage.bucket': z.string(),
-    'cos_storage.prefix': z.string(),
-    'cos_storage.public_base_url': z
-      .string()
-      .refine(
-        isValidPublicBaseURL,
-        t('Provide a valid HTTPS URL or leave blank')
-      ),
-    'cos_storage.url_expire_seconds': z
-      .number()
-      .int()
-      .positive(t('URL expiry must be a positive integer')),
+    cos_storage: z.object({
+      enabled: z.boolean(),
+      secret_id: z.string(),
+      secret_key: z.string(),
+      region: z.string(),
+      bucket: z.string(),
+      prefix: z.string(),
+      public_base_url: z
+        .string()
+        .refine(
+          isValidPublicBaseURL,
+          t('Provide a valid HTTPS URL or leave blank')
+        ),
+      url_expire_seconds: z
+        .number()
+        .int()
+        .positive(t('URL expiry must be a positive integer')),
+      retention_days: z
+        .number()
+        .int()
+        .min(1, t('File retention must be between 1 and 14 days'))
+        .max(
+          COS_PLATFORM_RETENTION_DAYS,
+          t('File retention must be between 1 and 14 days')
+        ),
+    }),
   })
 
 type COSStorageFormValues = z.infer<ReturnType<typeof createSchema>>
 
-type TencentCOSStorageSettingsSectionProps = {
-  defaultValues: COSStorageFormValues
+type COSStorageDefaultValues = {
+  'cos_storage.enabled': boolean
+  'cos_storage.secret_id': string
+  'cos_storage.secret_key': string
+  'cos_storage.region': string
+  'cos_storage.bucket': string
+  'cos_storage.prefix': string
+  'cos_storage.public_base_url': string
+  'cos_storage.url_expire_seconds': number
+  'cos_storage.retention_days': number
 }
 
-function normalizePrefix(prefix: string) {
-  return prefix.trim().replaceAll(/^\/+|\/+$/g, '')
+type TencentCOSStorageSettingsSectionProps = {
+  defaultValues: COSStorageDefaultValues
 }
 
 function normalizePublicBaseURL(url: string) {
@@ -85,41 +106,40 @@ export function TencentCOSStorageSettingsSection({
 }: TencentCOSStorageSettingsSectionProps) {
   const { t } = useTranslation()
   const updateOption = useUpdateOption()
+  const formDefaults: COSStorageFormValues = {
+    cos_storage: {
+      enabled: defaultValues['cos_storage.enabled'],
+      secret_id: defaultValues['cos_storage.secret_id'],
+      secret_key: defaultValues['cos_storage.secret_key'],
+      region: defaultValues['cos_storage.region'],
+      bucket: defaultValues['cos_storage.bucket'],
+      prefix: defaultValues['cos_storage.prefix'],
+      public_base_url: defaultValues['cos_storage.public_base_url'],
+      url_expire_seconds: defaultValues['cos_storage.url_expire_seconds'],
+      retention_days: defaultValues['cos_storage.retention_days'],
+    },
+  }
   const form = useForm<COSStorageFormValues>({
     resolver: zodResolver(createSchema(t)),
-    defaultValues,
+    defaultValues: formDefaults,
   })
 
-  useResetForm(form, defaultValues)
+  useResetForm(form, formDefaults)
 
   const onSubmit = async (values: COSStorageFormValues) => {
-    // React Hook Form resolves dotted field names into nested objects.
-    // Read both shapes so edits are not lost when defaultValues use flat keys.
-    const rawValues = values as unknown as Record<string, unknown>
-    const read = <K extends keyof COSStorageFormValues>(key: K) => {
-      const flat = rawValues[key]
-      if (flat !== undefined) return flat as COSStorageFormValues[K]
-
-      const [group, field] = (key as string).split('.')
-      const nested = rawValues[group]
-      if (nested && typeof nested === 'object') {
-        const value = (nested as Record<string, unknown>)[field]
-        if (value !== undefined) return value as COSStorageFormValues[K]
-      }
-
-      return defaultValues[key]
-    }
+    const current = values.cos_storage
     const normalized = {
-      'cos_storage.enabled': read('cos_storage.enabled'),
-      'cos_storage.secret_id': read('cos_storage.secret_id').trim(),
-      'cos_storage.secret_key': read('cos_storage.secret_key').trim(),
-      'cos_storage.region': read('cos_storage.region').trim(),
-      'cos_storage.bucket': read('cos_storage.bucket').trim(),
-      'cos_storage.prefix': normalizePrefix(read('cos_storage.prefix')),
+      'cos_storage.enabled': current.enabled,
+      'cos_storage.secret_id': current.secret_id.trim(),
+      'cos_storage.secret_key': current.secret_key.trim(),
+      'cos_storage.region': current.region.trim(),
+      'cos_storage.bucket': current.bucket.trim(),
+      'cos_storage.prefix': COS_UPLOAD_PREFIX,
       'cos_storage.public_base_url': normalizePublicBaseURL(
-        read('cos_storage.public_base_url')
+        current.public_base_url
       ),
-      'cos_storage.url_expire_seconds': read('cos_storage.url_expire_seconds'),
+      'cos_storage.url_expire_seconds': current.url_expire_seconds,
+      'cos_storage.retention_days': current.retention_days,
     }
     const updates: Array<{ key: string; value: string | boolean | number }> = []
 
@@ -148,6 +168,16 @@ export function TencentCOSStorageSettingsSection({
       updates.push({
         key: 'cos_storage.enabled',
         value: normalized['cos_storage.enabled'],
+      })
+    }
+
+    if (
+      updates.length > 0 &&
+      !updates.some((update) => update.key === 'cos_storage.retention_days')
+    ) {
+      updates.push({
+        key: 'cos_storage.retention_days',
+        value: normalized['cos_storage.retention_days'],
       })
     }
 
@@ -298,14 +328,19 @@ export function TencentCOSStorageSettingsSection({
                   <FormLabel>{t('Object Prefix')}</FormLabel>
                   <FormControl>
                     <Input
-                      placeholder='media'
+                      placeholder={COS_UPLOAD_PREFIX}
                       autoComplete='off'
                       {...field}
+                      readOnly
+                      disabled
+                      value={COS_UPLOAD_PREFIX}
                       onChange={(event) => field.onChange(event.target.value)}
                     />
                   </FormControl>
                   <FormDescription>
-                    {t('Objects will be stored below this prefix.')}
+                    {t(
+                      'Files are stored under new-api-uploads/platform/ so COS lifecycle rules can clean them up safely.'
+                    )}
                   </FormDescription>
                   <FormMessage />
                 </FormItem>
@@ -353,6 +388,32 @@ export function TencentCOSStorageSettingsSection({
                   </FormControl>
                   <FormDescription>
                     {t('Default: 86400 seconds (24 hours).')}
+                  </FormDescription>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name='cos_storage.retention_days'
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>{t('Platform File Retention (days)')}</FormLabel>
+                  <FormControl>
+                    <Input
+                      type='number'
+                      min={1}
+                      max={COS_PLATFORM_RETENTION_DAYS}
+                      {...field}
+                      onChange={(event) =>
+                        field.onChange(event.target.valueAsNumber)
+                      }
+                    />
+                  </FormControl>
+                  <FormDescription>
+                    {t(
+                      'Choose 1 to 14 days. COS deletes files asynchronously; your bucket-level 14-day rule remains the maximum retention.'
+                    )}
                   </FormDescription>
                   <FormMessage />
                 </FormItem>

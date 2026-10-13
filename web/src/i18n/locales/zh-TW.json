@@ -7365,6 +7365,10 @@
     "Media Pricing": "媒體計價",
     "Per second": "按秒計費",
     "A token that never expires stays valid until you revoke it. Set an expiration date when possible.": "永不過期的令牌在撤銷前一直有效，建議設定過期時間。",
-    "Billing management": "儲值與訂閱管理"
+    "Billing management": "儲值與訂閱管理",
+    "File retention must be between 1 and 14 days": "檔案保留期限必須介於 1 到 14 天",
+    "Files are stored under new-api-uploads/platform/ so COS lifecycle rules can clean them up safely.": "檔案會儲存在 new-api-uploads/platform/，由 COS 生命週期規則安全清理。",
+    "Platform File Retention (days)": "平台檔案保留期限（天）",
+    "Choose 1 to 14 days. COS deletes files asynchronously; your bucket-level 14-day rule remains the maximum retention.": "請選擇 1 到 14 天。COS 會非同步刪除檔案，儲存桶層級的 14 天規則仍是最長保留期限。"
   }
 }

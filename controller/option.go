@@ -442,6 +442,12 @@ func UpdateOption(c *gin.Context) {
 		}
 		return
 	}
+	if (option.Key == "cos_storage.enabled" || option.Key == "cos_storage.retention_days") && system_setting.GetCOSStorageSetting().Enabled {
+		if err := service.SyncCOSStorageLifecycle(c.Request.Context()); err != nil {
+			common.ApiErrorMsg(c, "COS 生命周期规则更新失败: "+err.Error())
+			return
+		}
+	}
 	// 出于安全考虑只记录被修改的配置项名称，不记录配置值（可能含密钥等敏感信息）。
 	recordManageAudit(c, "option.update", map[string]any{
 		"key": option.Key,

@@ -23,6 +23,11 @@ type cosObjectClient interface {
 	PresignedGetURL(context.Context, string, time.Duration) (string, error)
 }
 
+type cosLifecycleClient interface {
+	GetLifecycle(context.Context) (*cos.BucketGetLifecycleResult, error)
+	PutLifecycle(context.Context, *cos.BucketPutLifecycleOptions) error
+}
+
 // COSStorage stores platform-managed media and creates a URL that video
 // providers can retrieve directly.
 type COSStorage struct {
@@ -94,15 +99,64 @@ func (storage *COSStorage) Delete(ctx context.Context, objectKey string) error {
 	return storage.client.Delete(ctx, objectKey)
 }
 
-func (storage *COSStorage) objectKey(fileID, filename string) string {
-	prefix := strings.Trim(strings.TrimSpace(storage.setting.Prefix), "/")
-	parts := []string{}
-	for _, segment := range strings.Split(prefix, "/") {
-		if segment != "" && segment != "." && segment != ".." {
-			parts = append(parts, segment)
+// SyncLifecycle updates only the lifecycle rule owned by this application and
+// preserves all rules configured elsewhere on the bucket.
+func (storage *COSStorage) SyncLifecycle(ctx context.Context) error {
+	if storage == nil || storage.client == nil {
+		return ErrCOSStorageNotConfigured
+	}
+	if err := system_setting.ValidateCOSStorageRetentionDays(storage.setting.RetentionDays); err != nil {
+		return err
+	}
+	lifecycleClient, ok := storage.client.(cosLifecycleClient)
+	if !ok {
+		return errors.New("COS 生命周期管理不可用")
+	}
+
+	lifecycle, err := lifecycleClient.GetLifecycle(ctx)
+	if err != nil {
+		return err
+	}
+	var existingRules []cos.BucketLifecycleRule
+	if lifecycle != nil {
+		existingRules = lifecycle.Rules
+	}
+	rules := make([]cos.BucketLifecycleRule, 0, len(existingRules)+1)
+	for _, rule := range existingRules {
+		if rule.ID != system_setting.COSStorageLifecycleRuleID {
+			rules = append(rules, rule)
 		}
 	}
-	parts = append(parts, "uploads", time.Now().UTC().Format("2006/01"), fileID+safeExtension(filename))
+	rules = append(rules, cos.BucketLifecycleRule{
+		ID:     system_setting.COSStorageLifecycleRuleID,
+		Status: "Enabled",
+		Filter: &cos.BucketLifecycleFilter{
+			Prefix: system_setting.COSStoragePlatformPrefix + "/",
+		},
+		Expiration: &cos.BucketLifecycleExpiration{
+			Days: storage.setting.RetentionDays,
+		},
+	})
+
+	return lifecycleClient.PutLifecycle(ctx, &cos.BucketPutLifecycleOptions{Rules: rules})
+}
+
+// SyncCOSStorageLifecycle applies the platform retention rule using the
+// currently saved COS credentials and settings.
+func SyncCOSStorageLifecycle(ctx context.Context) error {
+	storage, err := NewCOSStorage()
+	if err != nil {
+		return err
+	}
+	return storage.SyncLifecycle(ctx)
+}
+
+func (storage *COSStorage) objectKey(fileID, filename string) string {
+	parts := []string{
+		system_setting.COSStoragePlatformPrefix,
+		time.Now().UTC().Format("2006/01"),
+		fileID + safeExtension(filename),
+	}
 	return path.Join(parts...)
 }
 
@@ -140,4 +194,17 @@ func (client *tencentCOSObjectClient) PresignedGetURL(ctx context.Context, objec
 		return "", err
 	}
 	return presignedURL.String(), nil
+}
+
+func (client *tencentCOSObjectClient) GetLifecycle(ctx context.Context) (*cos.BucketGetLifecycleResult, error) {
+	lifecycle, _, err := client.client.Bucket.GetLifecycle(ctx)
+	if cos.IsNotFoundError(err) {
+		return &cos.BucketGetLifecycleResult{}, nil
+	}
+	return lifecycle, err
+}
+
+func (client *tencentCOSObjectClient) PutLifecycle(ctx context.Context, options *cos.BucketPutLifecycleOptions) error {
+	_, err := client.client.Bucket.PutLifecycle(ctx, options)
+	return err
 }

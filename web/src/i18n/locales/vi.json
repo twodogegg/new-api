@@ -7365,6 +7365,10 @@
     "Media Pricing": "Định giá phương tiện",
     "Per second": "Theo giây",
     "A token that never expires stays valid until you revoke it. Set an expiration date when possible.": "Token không hết hạn sẽ còn hiệu lực cho đến khi bạn thu hồi. Nên đặt thời hạn khi có thể.",
-    "Billing management": "Quản lý thanh toán"
+    "Billing management": "Quản lý thanh toán",
+    "File retention must be between 1 and 14 days": "Thời gian lưu tệp phải từ 1 đến 14 ngày",
+    "Files are stored under new-api-uploads/platform/ so COS lifecycle rules can clean them up safely.": "Tệp được lưu trong new-api-uploads/platform/ để quy tắc vòng đời COS có thể xóa chúng an toàn.",
+    "Platform File Retention (days)": "Thời gian lưu tệp của nền tảng (ngày)",
+    "Choose 1 to 14 days. COS deletes files asynchronously; your bucket-level 14-day rule remains the maximum retention.": "Chọn từ 1 đến 14 ngày. COS xóa tệp không đồng bộ; quy tắc 14 ngày ở cấp bucket vẫn là thời gian lưu tối đa."
   }
 }

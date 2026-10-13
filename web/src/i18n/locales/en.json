@@ -7365,6 +7365,10 @@
     "Media Pricing": "Tarification média",
     "Per second": "Par seconde",
     "A token that never expires stays valid until you revoke it. Set an expiration date when possible.": "A token that never expires stays valid until you revoke it. Set an expiration date when possible.",
-    "Billing management": "Billing management"
+    "Billing management": "Billing management",
+    "File retention must be between 1 and 14 days": "File retention must be between 1 and 14 days",
+    "Files are stored under new-api-uploads/platform/ so COS lifecycle rules can clean them up safely.": "Files are stored under new-api-uploads/platform/ so COS lifecycle rules can clean them up safely.",
+    "Platform File Retention (days)": "Platform File Retention (days)",
+    "Choose 1 to 14 days. COS deletes files asynchronously; your bucket-level 14-day rule remains the maximum retention.": "Choose 1 to 14 days. COS deletes files asynchronously; your bucket-level 14-day rule remains the maximum retention."
   }
 }

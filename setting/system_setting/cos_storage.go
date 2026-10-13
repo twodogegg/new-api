@@ -8,7 +8,14 @@ import (
 	"github.com/QuantumNous/new-api/setting/config"
 )
 
-const DefaultCOSStorageURLExpireSeconds = 24 * 60 * 60
+const (
+	DefaultCOSStorageURLExpireSeconds = 24 * 60 * 60
+	MaxCOSStorageRetentionDays        = 14
+	DefaultCOSStorageRetentionDays    = MaxCOSStorageRetentionDays
+	COSStorageUploadPrefix            = "new-api-uploads"
+	COSStoragePlatformPrefix          = COSStorageUploadPrefix + "/platform"
+	COSStorageLifecycleRuleID         = "new-api-platform-upload-retention"
+)
 
 // COSStorageSetting configures Tencent Cloud COS for platform-managed media.
 // Credentials are intentionally excluded from the admin option read response.
@@ -21,11 +28,13 @@ type COSStorageSetting struct {
 	Prefix           string `json:"prefix"`
 	PublicBaseURL    string `json:"public_base_url"`
 	URLExpireSeconds int    `json:"url_expire_seconds"`
+	RetentionDays    int    `json:"retention_days"`
 }
 
 var cosStorageSetting = COSStorageSetting{
-	Prefix:           "media",
+	Prefix:           COSStorageUploadPrefix,
 	URLExpireSeconds: DefaultCOSStorageURLExpireSeconds,
+	RetentionDays:    DefaultCOSStorageRetentionDays,
 }
 
 func init() {
@@ -34,6 +43,13 @@ func init() {
 
 func GetCOSStorageSetting() COSStorageSetting {
 	return cosStorageSetting
+}
+
+func ValidateCOSStorageRetentionDays(days int) error {
+	if days < 1 || days > MaxCOSStorageRetentionDays {
+		return fmt.Errorf("COS 文件保留天数必须在 1 到 %d 天之间", MaxCOSStorageRetentionDays)
+	}
+	return nil
 }
 
 func ValidateCOSStorageSetting(setting COSStorageSetting) error {
@@ -45,6 +61,9 @@ func ValidateCOSStorageSetting(setting COSStorageSetting) error {
 	}
 	if !setting.Enabled {
 		return nil
+	}
+	if err := ValidateCOSStorageRetentionDays(setting.RetentionDays); err != nil {
+		return err
 	}
 	for _, field := range []struct {
 		name  string

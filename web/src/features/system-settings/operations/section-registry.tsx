@@ -104,11 +104,13 @@ const OPERATIONS_SECTIONS = [
           'cos_storage.secret_key': settings['cos_storage.secret_key'] ?? '',
           'cos_storage.region': settings['cos_storage.region'] ?? '',
           'cos_storage.bucket': settings['cos_storage.bucket'] ?? '',
-          'cos_storage.prefix': settings['cos_storage.prefix'] ?? 'media',
+          'cos_storage.prefix': settings['cos_storage.prefix'] ?? 'new-api-uploads',
           'cos_storage.public_base_url':
             settings['cos_storage.public_base_url'] ?? '',
           'cos_storage.url_expire_seconds':
             settings['cos_storage.url_expire_seconds'] ?? 86400,
+          'cos_storage.retention_days':
+            settings['cos_storage.retention_days'] ?? 14,
         }}
       />
     ),
