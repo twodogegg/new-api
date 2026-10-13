@@ -24,7 +24,6 @@ import { Dialog } from '@/components/dialog'
 import { LanguageSwitcher } from '@/components/language-switcher'
 import { NotificationPopover } from '@/components/notification-popover'
 import { ProfileDropdown } from '@/components/profile-dropdown'
-import { SystemUpdateAction } from '@/features/system-update/system-update-action'
 import { ThemeSwitch } from '@/components/theme-switch'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -231,7 +230,6 @@ export function PublicHeader(props: PublicHeaderProps) {
                 {loading ? <Skeleton className='h-4 w-16' /> : displaySiteName}
               </span>
             </Link>
-            <SystemUpdateAction presentation='version' />
 
             {/* Desktop nav */}
             <div className='hidden items-center gap-0.5 sm:flex'>
