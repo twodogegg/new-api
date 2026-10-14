@@ -20,6 +20,12 @@ const (
 	TaskActionSecondSampling   = "secondSampling"
 	TaskActionContinuation     = "continuation"
 
+	// TaskActionMaterialUpload is the retired H3 asset-upload action. Nothing
+	// writes it any more: reference media is a public URL the vendor fetches, so
+	// uploads no longer become task rows. The constant stays because existing
+	// deployments still hold those historical rows.
+	TaskActionMaterialUpload = "material_upload"
+
 	// Legacy action names still written by the local Go task adaptors.
 	// Persisted rows are mapped to the canonical vocabulary by
 	// NormalizeTaskAction.
@@ -36,6 +42,11 @@ var legacyTaskActionAliases = map[string]string{
 	"referenceGenerate": TaskActionReferenceToVideo,
 	"remixGenerate":     TaskActionRemix,
 }
+
+// TaskLogHiddenActions lists internal bookkeeping actions that never belonged
+// in the task log. Their rows are lookup handles, not user-facing tasks, so
+// listings and their counts must not return them.
+var TaskLogHiddenActions = []string{TaskActionMaterialUpload}
 
 // TaskPluginEnabled is the master switch for the whole task-plugin system.
 // When disabled, factory and override plugins both stop serving.

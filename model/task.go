@@ -416,6 +416,10 @@ func InitTask(platform constant.TaskPlatform, relayInfo *commonRelay.RelayInfo) 
 }
 
 func applyTaskListFilters(query *gorm.DB, queryParams SyncTaskQueryParams) *gorm.DB {
+	// The task log answers "which tasks ran". Internal bookkeeping rows, such as
+	// retired H3 asset uploads, only exist as lookup handles for a later video
+	// task, so every listing and its matching count excludes them.
+	query = query.Where("action NOT IN ?", constant.TaskLogHiddenActions)
 	if queryParams.ModelName != "" {
 		query = query.Where("LOWER(model_name) LIKE LOWER(?)", "%"+queryParams.ModelName+"%")
 	}

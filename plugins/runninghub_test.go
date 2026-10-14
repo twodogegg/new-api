@@ -1,12 +1,7 @@
 package plugins_test
 
 import (
-	"bytes"
-	"io"
-	"mime"
-	"mime/multipart"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
@@ -22,7 +17,6 @@ import (
 	kitdto "github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/billing_setting"
-	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -56,7 +50,7 @@ func TestRunningHubVideoSubmission(t *testing.T) {
 		"model": "client-alias", "upstreamModel": "minimax-h3-standard",
 		"body": map[string]any{"kind": "json", "value": map[string]any{
 			"model": "client-alias", "prompt": "<Picture 1> walks through a garden", "seconds": "10",
-			"reference_images": []any{"api/reference.jpg"},
+			"reference_images": []any{"https://cdn.example/reference.jpg"},
 		}},
 	})
 	require.NoError(t, err)
@@ -77,7 +71,7 @@ func TestRunningHubVideoSubmission(t *testing.T) {
 	nodes := body["nodeInfoList"].([]any)
 	require.Len(t, nodes, 15)
 	assert.Equal(t, map[string]any{"nodeId": "259", "fieldName": "value", "fieldValue": "10"}, nodes[3])
-	assert.Equal(t, map[string]any{"nodeId": "51", "fieldName": "image", "fieldValue": "api/reference.jpg"}, nodes[5])
+	assert.Equal(t, map[string]any{"nodeId": "51", "fieldName": "image", "fieldValue": "https://cdn.example/reference.jpg"}, nodes[5])
 	assert.Equal(t, "None", nodes[6].(map[string]any)["fieldValue"])
 	assert.Equal(t, "None", nodes[14].(map[string]any)["fieldValue"])
 	assert.Equal(t, "1.5", nodes[4].(map[string]any)["fieldValue"])
@@ -128,26 +122,6 @@ func TestRunningHubVideoSubmission(t *testing.T) {
 func TestRunningHubRejectsInvalidInputBeforeSubmission(t *testing.T) {
 	plugin := newRunningHubPlugin(t)
 	for _, tc := range []struct {
-		name   string
-		fields map[string]any
-		files  []any
-	}{
-		{"missing model", map[string]any{}, []any{map[string]any{"field": "file", "size": 1}}},
-		{"different model", map[string]any{"model": []any{"other"}}, []any{map[string]any{"field": "file", "size": 1}}},
-		{"client upload credential", map[string]any{"model": []any{"minimax-h3-standard"}, "apiKey": []any{"other-key"}}, []any{}},
-		{"missing upload", map[string]any{"model": []any{"minimax-h3-standard"}}, []any{}},
-		{"empty upload", map[string]any{"model": []any{"minimax-h3-standard"}}, []any{map[string]any{"field": "file", "size": 0}}},
-		{"wrong upload field", map[string]any{"model": []any{"minimax-h3-standard"}}, []any{map[string]any{"field": "image", "size": 1}}},
-		{"non-media upload", map[string]any{"model": []any{"minimax-h3-standard"}}, []any{map[string]any{"field": "file", "size": 1, "filename": "notes.txt", "mimeType": "text/plain"}}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			_, err := plugin.Engine.CallMember(t.Context(), "native", "upload", map[string]any{"body": map[string]any{
-				"kind": "multipart", "fields": tc.fields, "files": tc.files,
-			}})
-			require.Error(t, err)
-		})
-	}
-	for _, tc := range []struct {
 		name  string
 		field string
 		value any
@@ -162,9 +136,13 @@ func TestRunningHubRejectsInvalidInputBeforeSubmission(t *testing.T) {
 		{"raw billing override", "nodeInfoList", []any{}},
 		{"different workflow", "webappId", "other"},
 		{"client credentials", "apiKey", "client-key"},
-		{"URL instead of uploaded file", "reference_images", []any{"https://example.com/image.jpg"}},
-		{"local file instead of uploaded file", "reference_images", []any{"../image.jpg"}},
-		{"too many references", "reference_images", []any{"1.jpg", "2.jpg", "3.jpg", "4.jpg", "5.jpg", "6.jpg", "7.jpg"}},
+		{"retired asset handle", "reference_images", []any{"task_EXAMPLE_UPLOAD"}},
+		{"vendor file name instead of URL", "reference_images", []any{"api/reference.jpg"}},
+		{"local file instead of URL", "reference_images", []any{"../image.jpg"}},
+		{"non-http scheme", "reference_images", []any{"ftp://cdn.example/image.jpg"}},
+		{"blank url", "reference_images", []any{" \n"}},
+		{"non-string url", "reference_images", []any{42}},
+		{"too many references", "reference_images", []any{"https://cdn.example/1.jpg", "https://cdn.example/2.jpg", "https://cdn.example/3.jpg", "https://cdn.example/4.jpg", "https://cdn.example/5.jpg", "https://cdn.example/6.jpg", "https://cdn.example/7.jpg"}},
 		{"resolution unsupported", "resolution", "720"},
 		{"resolution numeric", "resolution", 480},
 		{"raw megapixels", "megapixels", 0.17},
@@ -254,122 +232,64 @@ func TestRunningHubPollingAndPerSecondSettlement(t *testing.T) {
 	}
 }
 
-func TestRunningHubMediaUploadsAndReferences(t *testing.T) {
+// Reference media reaches the vendor as public URLs. The plugin owns no upload
+// surface, so there is no asset handle, no credential binding, and no origin
+// task to resolve: whatever URL the caller passes is what the vendor fetches.
+func TestRunningHubMediaReferences(t *testing.T) {
 	plugin := newRunningHubPlugin(t)
-	assert.Equal(t, "/v1/h3-video-assets", plugin.Meta.Routes[0].Path)
-	var body bytes.Buffer
-	writer := multipart.NewWriter(&body)
-	require.NoError(t, writer.WriteField("model", "minimax-h3-standard"))
-	part, err := writer.CreateFormFile("file", "reference.png")
-	require.NoError(t, err)
-	_, err = part.Write([]byte("reference-file-bytes"))
-	require.NoError(t, err)
-	require.NoError(t, writer.Close())
-	c, _ := gin.CreateTestContext(httptest.NewRecorder())
-	c.Request = httptest.NewRequest(http.MethodPost, "/v1/h3-video-assets", &body)
-	c.Request.Header.Set("Content-Type", writer.FormDataContentType())
-	t.Cleanup(func() { common.CleanupBodyStorage(c) })
-	decoded, err := plugin.Engine.CallMember(t.Context(), "native", "upload", map[string]any{"body": map[string]any{
-		"kind": "multipart", "fields": map[string]any{"model": []any{"minimax-h3-standard"}},
-		"files": []any{map[string]any{"ref": "request_file:file", "field": "file", "filename": "reference.png", "mimeType": "application/octet-stream", "size": 20}},
-	}})
-	require.NoError(t, err)
-	intent := alibabaObject(t, decoded)
-	assert.Equal(t, "material_upload", intent["action"])
-	c.Set("task_request", intent["requestBody"])
-	info := &relaycommon.RelayInfo{
-		ChannelMeta:   &relaycommon.ChannelMeta{ChannelBaseUrl: "https://www.runninghub.cn", ApiKey: "test-vendor-key"},
-		TaskRelayInfo: &relaycommon.TaskRelayInfo{Action: "material_upload", PublicTaskID: "task_image"},
-	}
-	adaptor := taskplugin.New(plugin)
-	adaptor.Init(info)
-	upstreamBody, err := adaptor.BuildRequestBody(c, info)
-	require.NoError(t, err)
-	request, err := http.NewRequest(http.MethodPost, "https://www.runninghub.cn/task/openapi/upload", upstreamBody)
-	require.NoError(t, err)
-	require.NoError(t, adaptor.BuildRequestHeader(c, request, info))
-	assert.Empty(t, request.Header.Get("Authorization"))
-	_, parameters, err := mime.ParseMediaType(request.Header.Get("Content-Type"))
-	require.NoError(t, err)
-	form, err := multipart.NewReader(upstreamBody, parameters["boundary"]).ReadForm(1 << 20)
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, form.RemoveAll()) })
-	assert.Equal(t, []string{"test-vendor-key"}, form.Value["apiKey"])
-	assert.Equal(t, []string{"input"}, form.Value["fileType"])
-	assert.NotContains(t, form.Value, "model")
-	require.Len(t, form.File["file"], 1)
-	file, err := form.File["file"][0].Open()
-	require.NoError(t, err)
-	content, err := io.ReadAll(file)
-	require.NoError(t, err)
-	require.NoError(t, file.Close())
-	assert.Equal(t, "reference-file-bytes", string(content))
-	parsed, taskErr := adaptor.ParseResponse(c, &http.Response{
-		StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"code":0,"data":{"fileName":"api/reference.png"}}`)),
-	}, info)
-	require.Nil(t, taskErr)
-	require.NotNil(t, parsed.Immediate)
-	assert.Equal(t, "SUCCESS", parsed.Immediate.Status)
-	assert.Equal(t, map[string]any{"seconds": float64(0)}, parsed.Immediate.UsageFacts)
-	var data map[string]any
-	require.NoError(t, common.Unmarshal(parsed.TaskData, &data))
-	presented, err := plugin.Engine.CallMember(t.Context(), "native", "uploaded", map[string]any{}, map[string]any{"task_id": "task_image", "data": data})
-	require.NoError(t, err)
-	assert.Equal(t, map[string]any{"id": "task_image", "object": "video.asset", "filename": "reference.png", "media_type": "image"}, alibabaObject(t, presented))
-	assert.NotContains(t, alibabaObject(t, presented), "credentialTag")
-	usage, err := adaptor.ExtractUsageFactsValidated(c, info)
-	require.NoError(t, err)
-	assert.Equal(t, map[string]any{"seconds": float64(0)}, usage)
-	settlement, _, err := service.EvaluateTaskCompletionUsage(&billingexpr.BillingSnapshot{
-		ExprString: `tier("base", u("seconds") * 0.06)`, GroupRatio: 1, QuotaPerUnit: 500000, TaskUsageBilling: true,
-		UsageFacts: usage,
-	}, parsed.Immediate.UsageFacts)
-	require.NoError(t, err)
-	assert.Zero(t, settlement.ActualQuotaAfterGroup)
-	for _, upstream := range []string{`{"code":1007}`, `{"code":0,"data":{}}`, `{"code":0,"data":{"fileName":"https://example.com/file"}}`} {
-		_, taskErr := adaptor.ParseResponse(c, &http.Response{
-			StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(upstream)),
-		}, info)
-		require.NotNil(t, taskErr, "failed uploads must not return a usable reference")
-	}
-	for _, tc := range []struct {
-		filename string
-		wantType string
-	}{{"reference.mp3", "audio"}, {"reference.mp4", "video"}} {
-		decoded, err := plugin.Engine.CallMember(t.Context(), "native", "upload", map[string]any{"body": map[string]any{
-			"kind": "multipart", "fields": map[string]any{"model": []any{"minimax-h3-standard"}},
-			"files": []any{map[string]any{"ref": "request_file:file", "field": "file", "filename": tc.filename, "mimeType": "application/octet-stream", "size": 20}},
-		}})
-		require.NoError(t, err)
-		assert.Equal(t, tc.wantType, alibabaObject(t, decoded)["requestBody"].(map[string]any)["mediaType"])
-	}
+	assert.Empty(t, plugin.Meta.Routes, "URL references need no upload route")
 
-	decoded, err = plugin.Engine.CallPath(t.Context(), "protocols", []string{"openai_video", "decodeRequest"}, map[string]any{
+	const (
+		image = "https://media.example/uploads/reference.png"
+		audio = "https://media.example/uploads/reference.flac"
+		video = "https://media.example/uploads/reference.mp4"
+	)
+	decoded, err := plugin.Engine.CallPath(t.Context(), "protocols", []string{"openai_video", "decodeRequest"}, map[string]any{
 		"model": "minimax-h3-standard", "body": map[string]any{"kind": "json", "value": map[string]any{
-			"prompt": "<Picture 1> in a garden", "seconds": 4, "reference_images": []any{"task_image"},
+			"prompt": "<Picture 1> in a garden", "seconds": 4,
+			"reference_images": []any{image}, "reference_audio": []any{audio}, "reference_video": video,
 		}},
 	})
 	require.NoError(t, err)
-	intent = alibabaObject(t, decoded)
-	assert.Equal(t, []any{"task_image"}, intent["originTaskIds"])
-	ctx := map[string]any{
-		"baseUrl": "https://www.runninghub.cn", "apiKey": "test-vendor-key", "requestBody": intent["requestBody"],
-		"originTasks": []any{map[string]any{"taskId": "task_image", "action": "material_upload", "status": "SUCCESS", "data": data}},
-	}
+	intent := alibabaObject(t, decoded)
+	assert.NotContains(t, intent, "originTaskIds", "URL references must not demand an origin task or pin a channel")
+	ctx := map[string]any{"baseUrl": "https://www.runninghub.cn", "apiKey": "test-vendor-key", "requestBody": intent["requestBody"]}
 	value, err := plugin.Engine.Call(t.Context(), "buildSubmitRequest", ctx)
 	require.NoError(t, err)
 	nodes := alibabaObject(t, value)["body"].(map[string]any)["nodeInfoList"].([]any)
-	assert.Equal(t, "api/reference.png", nodes[5].(map[string]any)["fieldValue"])
-	ctx["apiKey"] = "another-account-key"
-	_, err = plugin.Engine.Call(t.Context(), "buildSubmitRequest", ctx)
-	require.Error(t, err, "credential rotation or multi-key selection must not forward a different account's file")
-	ctx["apiKey"] = "test-vendor-key"
-	ctx["originTasks"] = []any{}
-	_, err = plugin.Engine.Call(t.Context(), "buildSubmitRequest", ctx)
-	require.Error(t, err, "references must be resolved by the host")
-	ctx["originTasks"] = []any{map[string]any{"taskId": "task_image", "action": "material_upload", "status": "SUCCESS", "data": map[string]any{"mediaType": "audio"}}}
-	_, err = plugin.Engine.Call(t.Context(), "buildSubmitRequest", ctx)
-	require.Error(t, err, "wrong media types must be rejected before generation")
+	require.Len(t, nodes, 15)
+	assert.Equal(t, image, nodes[5].(map[string]any)["fieldValue"])
+	assert.Equal(t, audio, nodes[11].(map[string]any)["fieldValue"])
+	assert.Equal(t, video, nodes[14].(map[string]any)["fieldValue"])
+	for _, node := range append(nodes[6:11], nodes[12:14]...) {
+		assert.Equal(t, "None", node.(map[string]any)["fieldValue"], "unused nodes stay cleared")
+	}
+
+	// The flash workflow accepts several videos.
+	decoded, err = plugin.Engine.CallPath(t.Context(), "protocols", []string{"openai_video", "decodeRequest"}, map[string]any{
+		"model": "minimax-h3-flash", "body": map[string]any{"kind": "json", "value": map[string]any{
+			"prompt": "a garden", "seconds": 4, "reference_videos": []any{video, "https://media.example/uploads/second.mp4"},
+		}},
+	})
+	require.NoError(t, err)
+	request := alibabaObject(t, decoded)["requestBody"].(map[string]any)
+	assert.Equal(t, []any{video, "https://media.example/uploads/second.mp4"}, request["reference_videos"])
+	value, err = plugin.Engine.Call(t.Context(), "buildSubmitRequest", map[string]any{
+		"model": "minimax-h3-flash", "baseUrl": "https://www.runninghub.cn", "apiKey": "test-vendor-key", "requestBody": request,
+	})
+	require.NoError(t, err)
+	nodes = alibabaObject(t, value)["body"].(map[string]any)["nodeInfoList"].([]any)
+	assert.Equal(t, video, nodes[16].(map[string]any)["fieldValue"])
+	assert.Equal(t, "https://media.example/uploads/second.mp4", nodes[17].(map[string]any)["fieldValue"])
+	assert.Equal(t, "None", nodes[18].(map[string]any)["fieldValue"])
+
+	// An over-long URL is rejected before any billing reservation.
+	_, err = plugin.Engine.CallPath(t.Context(), "protocols", []string{"openai_video", "decodeRequest"}, map[string]any{
+		"model": "minimax-h3-standard", "body": map[string]any{"kind": "json", "value": map[string]any{
+			"prompt": "a garden", "seconds": 4, "reference_images": []any{"https://media.example/" + strings.Repeat("a", 2048)},
+		}},
+	})
+	require.Error(t, err)
 }
 
 func TestRunningHubFlashWorkflow(t *testing.T) {
@@ -378,9 +298,9 @@ func TestRunningHubFlashWorkflow(t *testing.T) {
 	assert.Contains(t, plugin.Meta.Models, "minimax-h3-flash")
 	body := map[string]any{
 		"model": "minimax-h3-flash", "prompt": strings.Repeat("猫🐈", 3000), "seconds": 13,
-		"reference_images": []any{"1.png", "2.png", "3.png", "4.png", "5.png", "6.png", "7.png", "8.png", "9.png"},
-		"reference_audio":  []any{"1.flac", "2.flac", "3.flac"},
-		"reference_videos": []any{"1.mp4", "2.mp4", "3.mp4"},
+		"reference_images": []any{"https://media.example/1.png", "https://media.example/2.png", "https://media.example/3.png", "https://media.example/4.png", "https://media.example/5.png", "https://media.example/6.png", "https://media.example/7.png", "https://media.example/8.png", "https://media.example/9.png"},
+		"reference_audio":  []any{"https://media.example/1.flac", "https://media.example/2.flac", "https://media.example/3.flac"},
+		"reference_videos": []any{"https://media.example/1.mp4", "https://media.example/2.mp4", "https://media.example/3.mp4"},
 	}
 	decoded, err := plugin.Engine.CallPath(t.Context(), "protocols", []string{"openai_video", "decodeRequest"}, map[string]any{
 		"model": "minimax-h3-flash", "body": map[string]any{"kind": "json", "value": body},
@@ -403,9 +323,9 @@ func TestRunningHubFlashWorkflow(t *testing.T) {
 	assert.Equal(t, "1", nodes[1].(map[string]any)["fieldValue"])
 	assert.Equal(t, "9:16 (Portrait Widescreen)", nodes[2].(map[string]any)["fieldValue"])
 	assert.Equal(t, map[string]any{"nodeId": "132", "fieldName": "value", "fieldValue": "13"}, nodes[3])
-	assert.Equal(t, map[string]any{"nodeId": "187", "fieldName": "image", "fieldValue": "9.png"}, nodes[12])
-	assert.Equal(t, map[string]any{"nodeId": "183", "fieldName": "audio", "fieldValue": "3.flac"}, nodes[15])
-	assert.Equal(t, map[string]any{"nodeId": "185", "fieldName": "video", "fieldValue": "3.mp4"}, nodes[18])
+	assert.Equal(t, map[string]any{"nodeId": "187", "fieldName": "image", "fieldValue": "https://media.example/9.png"}, nodes[12])
+	assert.Equal(t, map[string]any{"nodeId": "183", "fieldName": "audio", "fieldValue": "https://media.example/3.flac"}, nodes[15])
+	assert.Equal(t, map[string]any{"nodeId": "185", "fieldName": "video", "fieldValue": "https://media.example/3.mp4"}, nodes[18])
 	parsed, err := plugin.Engine.Call(t.Context(), "parseSubmitResponse", ctx, map[string]any{"body": map[string]any{
 		"taskId": "2013508786110730241", "status": "RUNNING", "errorCode": "",
 	}})
@@ -448,16 +368,11 @@ func TestRunningHubFlashWorkflow(t *testing.T) {
 		assert.Equal(t, "None", node.(map[string]any)["fieldValue"], "do not inherit workflow sample media")
 	}
 	decoded, err = plugin.Engine.CallPath(t.Context(), "protocols", []string{"openai_video", "decodeRequest"}, map[string]any{"model": "minimax-h3-flash", "body": map[string]any{"kind": "json", "value": map[string]any{
-		"prompt": "garden", "reference_videos": []any{"task_video_1", "task_video_2", "task_video_3"},
-	}}})
-	require.NoError(t, err)
-	assert.Equal(t, []any{"task_video_1", "task_video_2", "task_video_3"}, alibabaObject(t, decoded)["originTaskIds"])
-	decoded, err = plugin.Engine.CallPath(t.Context(), "protocols", []string{"openai_video", "decodeRequest"}, map[string]any{"model": "minimax-h3-flash", "body": map[string]any{"kind": "json", "value": map[string]any{
-		"prompt": "garden", "reference_video": "legacy.mp4",
+		"prompt": "garden", "reference_video": "https://media.example/legacy.mp4",
 	}}})
 	require.NoError(t, err)
 	value, err = plugin.Engine.Call(t.Context(), "buildSubmitRequest", map[string]any{"baseUrl": "https://www.runninghub.cn", "apiKey": "test-key", "requestBody": alibabaObject(t, decoded)["requestBody"]})
 	require.NoError(t, err, "repeated normalization must preserve single-video compatibility")
 	nodes = alibabaObject(t, value)["body"].(map[string]any)["nodeInfoList"].([]any)
-	assert.Equal(t, "legacy.mp4", nodes[16].(map[string]any)["fieldValue"])
+	assert.Equal(t, "https://media.example/legacy.mp4", nodes[16].(map[string]any)["fieldValue"])
 }

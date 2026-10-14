@@ -37,14 +37,16 @@ export const meta = {
   key: "runninghub-h3",
   name: "MiniMax H3",
   icon: "text:H3",
-  version: "1.3.1",
+  version: "1.4.0",
   author: { name: "new-api" },
   description: { en: "MiniMax H3 video generation", zh: "生成 MiniMax H3 视频" },
   baseUrl: "https://www.runninghub.cn",
   models: Object.keys(WORKFLOWS),
   fetchMode: "per_task",
   auth: "api_key",
-  routes: [{ method: "POST", path: "/v1/h3-video-assets", type: "submit", bodyTypes: ["multipart"], decode: "upload", render: "uploaded" }],
+  // Reference media is a public URL the vendor fetches itself, so this plugin
+  // has no upload surface and owns no asset handles.
+  routes: [],
   protocols: ["openai_video"],
   usageSchema: {
     seconds: { type: "number", unit: "second", description: { en: "Video generation unit price", zh: "视频生成单价" } },
@@ -57,13 +59,19 @@ function numberField(value, fallback, name, min, max) {
   return number;
 }
 
-function fileNames(value, max, name) {
+// Reference media must be a public http(s) URL. Callers upload once through the
+// platform file API (/v1/files), read the URL back, and pass it here; the vendor
+// downloads that URL while running the workflow. Nothing is stored under a
+// vendor account, so a reference is not tied to the channel or key that will
+// submit the video.
+function mediaURLs(value, max, name) {
   if (value === undefined) return [];
-  if (!Array.isArray(value) || value.length > max) throw new Error(name + " must be an array with at most " + max + " files");
-  return value.map(function (file) {
-    if (typeof file !== "string" || !file.trim() || !/^[A-Za-z0-9_./-]+$/.test(file) || file.includes(".."))
-      throw new Error(name + " must contain uploaded asset IDs, not URLs or local files");
-    return file;
+  if (!Array.isArray(value) || value.length > max) throw new Error(name + " must be an array with at most " + max + " URLs");
+  return value.map(function (url) {
+    if (typeof url !== "string") throw new Error(name + " must contain public http(s) URLs");
+    const trimmed = url.trim();
+    if (trimmed.length > 2048 || !/^https?:\/\/\S+$/.test(trimmed)) throw new Error(name + " must contain public http(s) URLs");
+    return trimmed;
   });
 }
 
@@ -85,15 +93,15 @@ function videoRequest(body, model) {
   if (!Number.isInteger(seconds)) throw new Error("seconds must be an integer");
   const aspectRatio = body.aspect_ratio === undefined ? workflow.aspectRatio : body.aspect_ratio;
   if (typeof aspectRatio !== "string" || !Object.hasOwn(ASPECT_RATIOS, aspectRatio)) throw new Error("Unsupported aspect_ratio");
-  const video = body.reference_video === undefined || body.reference_video === "" ? "" : fileNames([body.reference_video], 1, "reference_video")[0];
+  const video = body.reference_video === undefined || body.reference_video === "" ? "" : mediaURLs([body.reference_video], 1, "reference_video")[0];
   const request = {
     model: modelName,
     prompt: body.prompt,
     seconds: seconds,
     resolution: body.resolution === undefined ? workflow.resolution : body.resolution,
     aspect_ratio: aspectRatio,
-    reference_images: fileNames(body.reference_images, workflow.images.length, "reference_images"),
-    reference_audio: fileNames(body.reference_audio, 3, "reference_audio"),
+    reference_images: mediaURLs(body.reference_images, workflow.images.length, "reference_images"),
+    reference_audio: mediaURLs(body.reference_audio, 3, "reference_audio"),
     // Clear unused nodes so the workflow's example images cannot leak into
     // a caller's generation. RunningHub uses None for optional media inputs.
     reference_video: video,
@@ -101,7 +109,7 @@ function videoRequest(body, model) {
   if (!["480", "768"].includes(request.resolution)) throw new Error("resolution must be 480 or 768");
   if (!workflow.v2) return request;
   if (video && body.reference_videos !== undefined) throw new Error("Use reference_video or reference_videos, not both");
-  request.reference_videos = fileNames(body.reference_videos === undefined ? (video ? [video] : []) : body.reference_videos, 3, "reference_videos");
+  request.reference_videos = mediaURLs(body.reference_videos === undefined ? (video ? [video] : []) : body.reference_videos, 3, "reference_videos");
   delete request.reference_video;
   return request;
 }
@@ -114,34 +122,7 @@ function videoURL(data) {
   return "";
 }
 
-function referenceFile(ctx, value, mediaType) {
-  if (!value || !value.startsWith("task_")) return value;
-  const task = (ctx.originTasks || []).find(function (candidate) {
-    return candidate.taskId === value;
-  });
-  if (!task || task.action !== "material_upload" || task.status !== "SUCCESS" || !task.data || task.data.mediaType !== mediaType)
-    throw new Error("Reference must be a successful " + mediaType + " upload");
-  const fileName = fileNames([task.data.fileName], 1, "reference")[0];
-  // Bind to the actual credential as well as the channel: multi-key channels
-  // and credential rotation must never submit another account's fileName.
-  const tag = utils.hmacSHA256(ctx.baseUrl.replace(/\/+$/, "") + ":" + fileName, ctx.apiKey);
-  if (task.data.credentialTag !== tag) throw new Error("Upload credential changed; upload the reference again using this channel");
-  return fileName;
-}
-
 export function buildSubmitRequest(ctx) {
-  if (ctx.action === "material_upload") {
-    return {
-      url: ctx.baseUrl.replace(/\/+$/, "") + "/task/openapi/upload",
-      method: "POST",
-      bodyType: "multipart",
-      parts: [
-        { name: "apiKey", value: ctx.apiKey },
-        { name: "fileType", value: "input" },
-        { name: "file", fileRef: ctx.requestBody.fileRef, filename: ctx.requestBody.filename },
-      ],
-    };
-  }
   const request = videoRequest(ctx.requestBody, ctx.upstreamModel || ctx.model);
   const workflow = WORKFLOWS[request.model];
   const nodes = [
@@ -152,12 +133,12 @@ export function buildSubmitRequest(ctx) {
   ];
   if (!workflow.v2) nodes.push({ nodeId: "283", fieldName: "value", fieldValue: "1.5" });
   for (let i = 0; i < workflow.images.length; i++)
-    nodes.push({ nodeId: workflow.images[i], fieldName: "image", fieldValue: referenceFile(ctx, request.reference_images[i], "image") || "None" });
+    nodes.push({ nodeId: workflow.images[i], fieldName: "image", fieldValue: request.reference_images[i] || "None" });
   for (let i = 0; i < workflow.audio.length; i++)
-    nodes.push({ nodeId: workflow.audio[i], fieldName: "audio", fieldValue: referenceFile(ctx, request.reference_audio[i], "audio") || "None" });
+    nodes.push({ nodeId: workflow.audio[i], fieldName: "audio", fieldValue: request.reference_audio[i] || "None" });
   const videos = workflow.v2 ? request.reference_videos : [request.reference_video];
   for (let i = 0; i < workflow.videos.length; i++)
-    nodes.push({ nodeId: workflow.videos[i], fieldName: "video", fieldValue: referenceFile(ctx, videos[i], "video") || "None" });
+    nodes.push({ nodeId: workflow.videos[i], fieldName: "video", fieldValue: videos[i] || "None" });
   if (workflow.v2) {
     return {
       url: ctx.baseUrl.replace(/\/+$/, "") + "/openapi/v2/run/ai-app/" + workflow.id,
@@ -176,21 +157,6 @@ export function buildSubmitRequest(ctx) {
 
 export function parseSubmitResponse(ctx, response) {
   const body = response.body;
-  if (ctx.action === "material_upload") {
-    if (!body || body.code !== 0) throw new Error("Asset upload failed (code " + String(body && body.code) + ")");
-    const fileName = fileNames([body.data && body.data.fileName], 1, "upload result")[0];
-    return {
-      taskId: ctx.publicTaskId,
-      taskData: {
-        fileName: fileName,
-        filename: ctx.requestBody.filename,
-        mediaType: ctx.requestBody.mediaType,
-        credentialTag: utils.hmacSHA256(ctx.baseUrl.replace(/\/+$/, "") + ":" + fileName, ctx.apiKey),
-      },
-      state: { seconds: 0 },
-      immediate: { status: "SUCCESS", progress: "100%" },
-    };
-  }
   const request = videoRequest(ctx.requestBody, ctx.upstreamModel || ctx.model);
   const workflow = WORKFLOWS[request.model];
   if (
@@ -228,13 +194,11 @@ export function parseTaskResult(_ctx, body) {
 }
 
 export function extractUsage(ctx) {
-  if (ctx.action === "material_upload") return { seconds: 0 };
   return { seconds: videoRequest(ctx.requestBody, ctx.upstreamModel || ctx.model).seconds };
 }
 
 export function extractUsageOnComplete(task, result) {
   if (!task || !task.state || !result || result.status !== "SUCCESS") return null;
-  if (task.action === "material_upload") return { seconds: 0 };
   // taskCostTime is GPU execution time, not output video duration. Retain the
   // submitted duration even when RunningHub reports costs or render timings.
   return { seconds: numberField(task.state.seconds, undefined, "seconds", 4, 15) };
@@ -250,68 +214,15 @@ export function buildContentRequest(ctx) {
   return { url: url, method: ctx.clientRequest.method, credentialless: true };
 }
 
-export const native = {
-  upload: function (ctx) {
-    if (!ctx.body || ctx.body.kind !== "multipart") throw new Error("Upload requires multipart/form-data");
-    const fields = ctx.body.fields;
-    if (!fields.model || fields.model.length !== 1 || !Object.hasOwn(WORKFLOWS, fields.model[0])) throw new Error("model must be a supported H3 model");
-    for (const field of Object.keys(fields)) {
-      if (field !== "model") throw new Error("Unsupported upload field: " + field);
-    }
-    const files = ctx.body.files;
-    if (files.length !== 1 || files[0].field !== "file" || files[0].size <= 0) throw new Error("Upload exactly one non-empty file in the file field");
-    const file = files[0];
-    let mediaType = (file.mimeType || "").split("/")[0];
-    if (!file.mimeType || file.mimeType === "application/octet-stream" || file.mimeType === "application/ogg") {
-      const extension = file.filename.split(".").pop().toLowerCase();
-      const extensions = {
-        jpg: "image",
-        jpeg: "image",
-        png: "image",
-        webp: "image",
-        gif: "image",
-        mp3: "audio",
-        wav: "audio",
-        aac: "audio",
-        m4a: "audio",
-        ogg: "audio",
-        flac: "audio",
-        mp4: "video",
-        mov: "video",
-        webm: "video",
-      };
-      mediaType = extensions[extension];
-    }
-    if (!["image", "audio", "video"].includes(mediaType)) throw new Error("Upload an image, audio or video file");
-    return {
-      kind: "submit",
-      model: fields.model[0],
-      action: "material_upload",
-      requestBody: { fileRef: file.ref, filename: file.filename, mediaType: mediaType },
-    };
-  },
-  uploaded: function (_ctx, task) {
-    return { id: task.task_id, object: "video.asset", filename: task.data.filename, media_type: task.data.mediaType };
-  },
-};
-
 export const protocols = {
   openai_video: {
     decodeRequest: function (ctx) {
-      if (!ctx.body || ctx.body.kind !== "json") throw new Error("JSON body required; upload reference files first");
-      const request = videoRequest(ctx.body.value, ctx.upstreamModel || ctx.model);
-      const references = request.reference_images.concat(
-        request.reference_audio,
-        request.reference_videos || (request.reference_video ? [request.reference_video] : [])
-      );
+      if (!ctx.body || ctx.body.kind !== "json") throw new Error("JSON body required; pass reference media as public URLs");
       return {
         kind: "submit",
         model: ctx.model,
         action: "video_generation",
-        requestBody: request,
-        originTaskIds: references.filter(function (reference) {
-          return reference.startsWith("task_");
-        }),
+        requestBody: videoRequest(ctx.body.value, ctx.upstreamModel || ctx.model),
       };
     },
     render: function (_ctx, task) {
