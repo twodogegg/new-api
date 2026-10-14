@@ -1,8 +1,10 @@
 package model
 
 import (
+	"strconv"
 	"testing"
 
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/stretchr/testify/require"
 )
 
@@ -73,4 +75,47 @@ func TestTaskListFiltersMatchModelAndGenerationDuration(t *testing.T) {
 	require.Len(t, items, 1)
 	require.Equal(t, "task-filter-match", items[0].TaskID)
 	require.Equal(t, int64(1), TaskCountAllUserTask(userID, query))
+}
+
+// Material uploads are reference handles for a later video task, not tasks a
+// user runs. They must stay resolvable by ID but never appear in the task log.
+func TestTaskListsHideMaterialUploadHandles(t *testing.T) {
+	const userID = 703
+	const tokenID = 1703
+
+	tasks := []*Task{
+		{TaskID: "log-video-task", UserId: userID, TokenId: tokenID, Action: constant.TaskActionReferenceToVideo, Status: TaskStatusSuccess},
+		{TaskID: "log-upload-handle", UserId: userID, TokenId: tokenID, Action: constant.TaskActionMaterialUpload, Status: TaskStatusSuccess},
+	}
+	for _, task := range tasks {
+		require.NoError(t, DB.Create(task).Error)
+	}
+
+	userItems := TaskGetAllUserTask(userID, 0, 20, SyncTaskQueryParams{})
+	require.Len(t, userItems, 1)
+	require.Equal(t, "log-video-task", userItems[0].TaskID)
+	require.Equal(t, int64(1), TaskCountAllUserTask(userID, SyncTaskQueryParams{}))
+
+	scope := SyncTaskQueryParams{UserID: strconv.Itoa(userID)}
+	adminItems := TaskGetAllTasks(0, 20, scope)
+	require.Len(t, adminItems, 1)
+	require.Equal(t, "log-video-task", adminItems[0].TaskID)
+	require.Equal(t, int64(1), TaskCountAllTasks(scope))
+
+	tokenItems := TaskGetAllTokenTask(userID, tokenID, 0, 20, SyncTaskQueryParams{})
+	require.Len(t, tokenItems, 1)
+	require.Equal(t, "log-video-task", tokenItems[0].TaskID)
+	require.Equal(t, int64(1), TaskCountAllTokenTask(userID, tokenID, SyncTaskQueryParams{}))
+
+	// Neither an explicit action filter nor a status filter may leak the handle.
+	require.Empty(t, TaskGetAllUserTask(userID, 0, 20, SyncTaskQueryParams{Action: constant.TaskActionMaterialUpload}))
+	succeeded := SyncTaskQueryParams{Status: string(TaskStatusSuccess)}
+	require.Len(t, TaskGetAllUserTask(userID, 0, 20, succeeded), 1)
+	require.Equal(t, int64(1), TaskCountAllUserTask(userID, succeeded))
+
+	// The handle stays addressable for upload resolution and video submission.
+	found, exists, err := GetByTaskId(userID, "log-upload-handle")
+	require.NoError(t, err)
+	require.True(t, exists)
+	require.NotNil(t, found)
 }
