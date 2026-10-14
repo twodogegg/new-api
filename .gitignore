@@ -50,3 +50,4 @@ go.work.sum
 
 .playwright-cli
 .agents
+.workbuddy
