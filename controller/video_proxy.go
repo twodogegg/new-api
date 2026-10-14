@@ -7,9 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -81,6 +83,20 @@ func VideoProxy(c *gin.Context) {
 	if task.Status != model.TaskStatusSuccess {
 		videoProxyError(c, http.StatusBadRequest, "invalid_request_error",
 			fmt.Sprintf("Task is not completed yet, current status: %s", task.Status))
+		return
+	}
+	if len(task.PrivateData.VideoObjects) > 0 {
+		key := "video"
+		if task.PrivateData.VideoObjects[key] == "" {
+			key = slices.Sorted(maps.Keys(task.PrivateData.VideoObjects))[0]
+		}
+		descriptor := &relaychannel.TaskContentRequest{
+			URL:    service.COSObjectKeyReferencePrefix + task.PrivateData.VideoObjects[key],
+			Method: c.Request.Method, Credentialless: true,
+		}
+		if err := proxyTaskMedia(c, task, descriptor); err != nil {
+			writeTaskMediaProxyError(c, err)
+		}
 		return
 	}
 
@@ -306,6 +322,17 @@ func proxyTaskMedia(c *gin.Context, task *model.Task, descriptor *relaychannel.T
 		}
 	}
 	rawURL := strings.TrimSpace(descriptor.URL)
+	storedCOSObject := strings.HasPrefix(rawURL, service.COSObjectKeyReferencePrefix)
+	if storedCOSObject {
+		var err error
+		rawURL, err = service.ResolveStoredMediaURL(c.Request.Context(), rawURL)
+		if err != nil {
+			return &taskMediaProxyError{
+				status: http.StatusBadGateway, code: "artifact_upstream_error",
+				message: "Failed to fetch artifact content", err: err,
+			}
+		}
+	}
 	if rawURL == "" {
 		return &taskMediaProxyError{
 			status: http.StatusGone, code: "artifact_gone",
@@ -353,6 +380,11 @@ func proxyTaskMedia(c *gin.Context, task *model.Task, descriptor *relaychannel.T
 	if method == "" {
 		method = c.Request.Method
 	}
+	if storedCOSObject {
+		// COS URLs are signed for GET. Fetch headers with GET for a HEAD client,
+		// then the response path below omits the body without changing the signature.
+		method = http.MethodGet
+	}
 	switch method {
 	case http.MethodGet, http.MethodHead, http.MethodPost:
 	default:
@@ -376,30 +408,32 @@ func proxyTaskMedia(c *gin.Context, task *model.Task, descriptor *relaychannel.T
 		}
 	}
 
-	channel, err := model.CacheGetChannel(task.ChannelId)
-	if err != nil {
-		return &taskMediaProxyError{
-			status: http.StatusServiceUnavailable, code: "artifact_plugin_unavailable",
-			message: "Artifact channel is unavailable", err: err,
+	proxy := ""
+	client := service.GetSSRFProtectedHTTPClient()
+	if !storedCOSObject {
+		channel, channelErr := model.CacheGetChannel(task.ChannelId)
+		if channelErr != nil {
+			return &taskMediaProxyError{
+				status: http.StatusServiceUnavailable, code: "artifact_plugin_unavailable",
+				message: "Artifact channel is unavailable", err: channelErr,
+			}
+		}
+		setting := channel.GetSetting()
+		proxy = strings.TrimSpace(setting.Proxy)
+		if proxy != "" {
+			client, err = service.GetHttpClientWithProxySettings(proxy, setting)
+			if err != nil {
+				return &taskMediaProxyError{
+					status: http.StatusInternalServerError, code: "artifact_internal_error",
+					message: "Failed to create artifact proxy client", err: err,
+				}
+			}
 		}
 	}
-	setting := channel.GetSetting()
-	proxy := strings.TrimSpace(setting.Proxy)
 	if err := validateTaskMediaURL(rawURL, proxy); err != nil {
 		return &taskMediaProxyError{
 			status: http.StatusBadGateway, code: "artifact_request_rejected",
 			message: "Artifact request was rejected", err: err,
-		}
-	}
-
-	client := service.GetSSRFProtectedHTTPClient()
-	if proxy != "" {
-		client, err = service.GetHttpClientWithProxySettings(proxy, setting)
-		if err != nil {
-			return &taskMediaProxyError{
-				status: http.StatusInternalServerError, code: "artifact_internal_error",
-				message: "Failed to create artifact proxy client", err: err,
-			}
 		}
 	}
 	if client == nil {

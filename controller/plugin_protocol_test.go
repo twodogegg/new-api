@@ -1,10 +1,12 @@
 package controller
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -20,6 +22,8 @@ import (
 	"github.com/QuantumNous/new-api/relay"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting/config"
+	"github.com/QuantumNous/new-api/setting/system_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
@@ -1666,18 +1670,44 @@ func imageProtocolTestOutcome(info *relaycommon.RelayInfo, status model.TaskStat
 // rendered by the plugin, `created` is host-filled, and response_format
 // b64_json inlines each URL while keeping the URL.
 func TestServeTaskPluginImageProtocolRendersImmediateResultAndInlinesBase64(t *testing.T) {
+	db, _ := openTaskDialectDatabase(t, &model.ImageLog{})
+	previousDB := model.DB
+	model.DB = db
+	setting := config.GlobalConfig.Get("cos_storage").(*system_setting.COSStorageSetting)
+	previousCOS := *setting
+	setting.Enabled = false
+	t.Setenv("IMAGE_LOG_ENABLED", "true")
+	t.Cleanup(func() { model.DB = previousDB; *setting = previousCOS })
 	for _, tc := range []struct {
 		name, responseFormat string
 		downloadErr          error
 		wantB64              []any
+		edit                 bool
 	}{
-		{"url", "", nil, []any{nil, nil}},
-		{"b64_json", "b64_json", nil, []any{"QUFB", "QUFB"}},
-		{"b64_json download failure keeps the URL", "b64_json", errors.New("blocked"), []any{nil, nil}},
+		{"url", "", nil, []any{nil, nil}, false},
+		{"b64_json", "b64_json", nil, []any{"QUFB", "QUFB"}, false},
+		{"b64_json download failure keeps the URL", "b64_json", errors.New("blocked"), []any{nil, nil}, false},
+		{"multipart edit", "", nil, []any{nil, nil}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			require.NoError(t, db.Where("1 = 1").Delete(&model.ImageLog{}).Error)
 			pinned := imageProtocolTestEndpoint(t)
 			c, recorder := newImageProtocolTestContext(tc.responseFormat)
+			if tc.edit {
+				body := &bytes.Buffer{}
+				writer := multipart.NewWriter(body)
+				fields := map[string][]string{"model": {"image-model"}, "prompt": {"a cat"}, "n": {"2"}}
+				for field, values := range fields {
+					require.NoError(t, writer.WriteField(field, values[0]))
+				}
+				require.NoError(t, writer.Close())
+				c.Request = httptest.NewRequest(http.MethodPost, "/v1/images/edits", body)
+				c.Request.Header.Set("Content-Type", writer.FormDataContentType())
+				c.Set(pluginruntime.ContextKeyProtocolRequest, pluginruntime.ProtocolRequestContext{
+					RouteRequestContext: pluginruntime.RouteRequestContext{Body: map[string]any{"kind": "multipart", "fields": fields}},
+					Protocol:            pinned.Protocol, Operation: "edit", Model: "image-model",
+				})
+			}
 			deps := pluginProtocolTestDeps()
 			downloads := 0
 			deps.downloadImage = func(url string) (string, string, error) {
@@ -1688,7 +1718,10 @@ func TestServeTaskPluginImageProtocolRendersImmediateResultAndInlinesBase64(t *t
 				return "image/png", "QUFB", nil
 			}
 			deps.submit = func(_ *gin.Context, info *relaycommon.RelayInfo) (*taskSubmissionOutcome, *dto.TaskError) {
-				return imageProtocolTestOutcome(info, model.TaskStatusSuccess, "https://cdn.example/1.png", "https://cdn.example/2.png"), nil
+				info.ChannelMeta = &relaycommon.ChannelMeta{ChannelId: 3}
+				outcome := imageProtocolTestOutcome(info, model.TaskStatusSuccess, "https://cdn.example/1.png", "https://cdn.example/2.png")
+				outcome.Task.Quota = 321
+				return outcome, nil
 			}
 			serveTaskPluginImageProtocol(c, pinned, deps)
 			require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
@@ -1709,6 +1742,24 @@ func TestServeTaskPluginImageProtocolRendersImmediateResultAndInlinesBase64(t *t
 			} else {
 				assert.Zero(t, downloads)
 			}
+			var logs []model.ImageLog
+			require.NoError(t, db.Find(&logs).Error)
+			require.Len(t, logs, 1)
+			assert.Equal(t, "image-model", logs[0].ModelName)
+			assert.Equal(t, 71, logs[0].UserId)
+			assert.Equal(t, 3, logs[0].ChannelId)
+			assert.Equal(t, "a cat", logs[0].Prompt)
+			assert.Zero(t, logs[0].ImageCount, "COS is disabled; image bytes are not stored in the database")
+			assert.Equal(t, "[]", logs[0].Images)
+			assert.NotContains(t, logs[0].ResponseBody, `"b64_json":"QUFB"`)
+			assert.Equal(t, 321, logs[0].Quota)
+			assert.Equal(t, "success", logs[0].Status)
+			assert.True(t, recorder.Flushed)
+			operation := "generation"
+			if tc.edit {
+				operation = "edit"
+			}
+			assert.Equal(t, operation, logs[0].Operation)
 		})
 	}
 }

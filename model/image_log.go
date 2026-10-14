@@ -28,7 +28,7 @@ type ImageLog struct {
 	Images            string `json:"images" gorm:"type:text"`
 	ReferenceImages   string `json:"reference_images" gorm:"type:text"`
 	// Denormalized entry counts of Images / ReferenceImages, written at record
-	// time so list queries never need to read the base64 payload columns.
+	// time so list queries never need to read the source lists.
 	ImageCount          int    `json:"image_count"`
 	ReferenceImageCount int    `json:"reference_image_count"`
 	Status              string `json:"status" gorm:"type:varchar(16);index"`
@@ -134,7 +134,8 @@ func GetImageLog(userID *int, id int) (*ImageLog, bool, error) {
 
 // GetImageLogImage returns the index-th entry of the stored image list for a
 // log. kind is either "output" (Images column) or "reference"
-// (ReferenceImages column); the entry is a data URL or an http(s) URL. Only
+// (ReferenceImages column); new entries are COS object references and legacy
+// entries may be data URLs or http(s) URLs. Only
 // the requested payload column is read so serving one image never loads the
 // whole row.
 func GetImageLogImage(userID *int, id int, kind string, index int) (string, bool, error) {
@@ -173,6 +174,24 @@ func RecordImageLog(log *ImageLog) error {
 		log.CreatedAt = common.GetTimestamp()
 	}
 	return DB.Create(log).Error
+}
+
+// UpdateImageSources publishes successfully archived outputs and references.
+func (log *ImageLog) UpdateImageSources(images, references []string) error {
+	imageBody, err := common.Marshal(images)
+	if err != nil {
+		return err
+	}
+	referenceBody, err := common.Marshal(references)
+	if err != nil {
+		return err
+	}
+	return DB.Model(&ImageLog{}).Where("id = ?", log.ID).Updates(map[string]any{
+		"images":                string(imageBody),
+		"reference_images":      string(referenceBody),
+		"image_count":           len(images),
+		"reference_image_count": len(references),
+	}).Error
 }
 
 // BackfillImageLogImageCounts computes the denormalized image entry counts for

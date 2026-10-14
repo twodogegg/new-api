@@ -1,7 +1,9 @@
 package common
 
 import (
+	"encoding/base64"
 	"fmt"
+	"net/http"
 	"strings"
 
 	"github.com/tidwall/gjson"
@@ -12,7 +14,7 @@ import (
 // values intact while omitting media-sized payloads from diagnostic records.
 const Base64ImagePayloadMinLen = 1024
 
-// RedactBase64ImagePayloads replaces large base64 payloads in a JSON document
+// RedactBase64ImagePayloads replaces media base64 payloads in a JSON document
 // with a short placeholder. Callers retain the original bytes separately when
 // they need to serve the image itself.
 func RedactBase64ImagePayloads(payload string) string {
@@ -33,7 +35,15 @@ func RedactBase64ImagePayloads(payload string) string {
 				if path != "" {
 					childPath = path + "." + childPath
 				}
-				walk(value, childPath)
+				if value.Type == gjson.String && value.String() != "" &&
+					(key.String() == "b64_json" || key.String() == "bytesBase64Encoded") {
+					replacements = append(replacements, replacement{
+						path:  childPath,
+						value: fmt.Sprintf("[base64 image data omitted, %d chars]", len(value.String())),
+					})
+				} else {
+					walk(value, childPath)
+				}
 				return true
 			})
 		case gjson.String:
@@ -59,15 +69,22 @@ func RedactBase64ImagePayloads(payload string) string {
 // IsBase64ImagePayload identifies the data URLs and raw base64 image payloads
 // accepted by image APIs. The size threshold avoids replacing normal fields.
 func IsBase64ImagePayload(value string) bool {
-	if len(value) < Base64ImagePayloadMinLen {
-		return false
-	}
 	if len(value) >= len("data:") && strings.EqualFold(value[:len("data:")], "data:") {
 		separator := strings.IndexByte(value, ',')
 		if separator < len(";base64") || !strings.EqualFold(value[separator-len(";base64"):separator], ";base64") {
 			return false
 		}
 		value = value[separator+1:]
+	} else if len(value) < Base64ImagePayloadMinLen {
+		// Short encoded images still contain file signatures. Inspect a small
+		// prefix while leaving ordinary short encoded IDs and text untouched.
+		prefix := value[:min(len(value), 128)]
+		decoded, err := base64.RawStdEncoding.DecodeString(strings.TrimRight(prefix, "="))
+		if err != nil {
+			return false
+		}
+		contentType := http.DetectContentType(decoded)
+		return strings.HasPrefix(contentType, "image/") || strings.HasPrefix(contentType, "video/") || strings.HasPrefix(contentType, "audio/")
 	}
 	if value == "" {
 		return false

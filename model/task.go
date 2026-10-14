@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 
@@ -116,9 +117,10 @@ func (m Properties) Value() (driver.Value, error) {
 }
 
 type TaskPrivateData struct {
-	Key            string `json:"key,omitempty"`
-	UpstreamTaskID string `json:"upstream_task_id,omitempty"` // 上游真实 task ID
-	ResultURL      string `json:"result_url,omitempty"`       // 任务成功后的结果 URL（视频地址等）
+	Key            string            `json:"key,omitempty"`
+	UpstreamTaskID string            `json:"upstream_task_id,omitempty"` // 上游真实 task ID
+	ResultURL      string            `json:"result_url,omitempty"`       // 任务成功后的结果 URL（视频地址等）
+	VideoObjects   map[string]string `json:"video_objects,omitempty"`    // artifact key -> COS object key
 	// Execution records safe, immutable request provenance. It lives next to
 	// other private task state so public task DTOs cannot expose it by accident.
 	Execution *TaskExecutionSnapshot `json:"execution,omitempty"`
@@ -230,7 +232,7 @@ func NewVideoRequestSnapshot(modelName string, request commonRelay.TaskSubmitReq
 // reference video as base64 can be tens of megabytes; persisting it inside
 // tasks.private_data would bloat the main database with no diagnostic value.
 func redactSnapshotMediaURL(rawURL string) string {
-	if len(rawURL) >= len("data:") && strings.EqualFold(rawURL[:len("data:")], "data:") {
+	if common.IsBase64ImagePayload(rawURL) || (len(rawURL) >= len("data:") && strings.EqualFold(rawURL[:len("data:")], "data:")) {
 		return fmt.Sprintf("[base64 data omitted, %d chars]", len(rawURL))
 	}
 	return commonRelay.SanitizeURLForLog(rawURL)
@@ -336,7 +338,7 @@ func (p TaskPrivateData) Value() (driver.Value, error) {
 		p.Execution == nil && p.BillingSource == "" && p.SubscriptionId == 0 &&
 		p.TokenId == 0 && p.NodeName == "" && p.BillingContext == nil &&
 		!p.ResponsesBackground && len(p.PluginState) == 0 && p.PollFailures == 0 &&
-		!p.ResultDiscarded {
+		!p.ResultDiscarded && len(p.VideoObjects) == 0 && p.VideoRequest == nil {
 		return nil, nil
 	}
 	// 同 Properties.Value:string 避免 PG simple protocol 的 bytea 编码。
@@ -842,6 +844,33 @@ func (Task *Task) Update() error {
 
 func (t *Task) UpdateQuota() error {
 	return DB.Model(t).Update("quota", t.Quota).Error
+}
+
+// UpdateVideoObjects merges archived outputs into the latest private state
+// without overwriting status, result URLs, billing context, or plugin state.
+func (t *Task) UpdateVideoObjects(videos map[string]string) error {
+	var stored map[string]string
+	err := DB.Transaction(func(tx *gorm.DB) error {
+		var current Task
+		if err := lockForUpdate(tx).Select("id", "private_data").First(&current, t.ID).Error; err != nil {
+			return err
+		}
+		if len(videos) > 0 {
+			if current.PrivateData.VideoObjects == nil {
+				current.PrivateData.VideoObjects = make(map[string]string)
+			}
+			maps.Copy(current.PrivateData.VideoObjects, videos)
+		}
+		if err := tx.Model(&Task{}).Where("id = ?", t.ID).Update("private_data", current.PrivateData).Error; err != nil {
+			return err
+		}
+		stored = current.PrivateData.VideoObjects
+		return nil
+	})
+	if err == nil {
+		t.PrivateData.VideoObjects = stored
+	}
+	return err
 }
 
 // UpdateWithStatus performs a conditional UPDATE guarded by fromStatus (CAS).

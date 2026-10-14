@@ -32,9 +32,8 @@ func GetImageLogDetail(c *gin.Context) {
 	if !ok {
 		return
 	}
-	// Raw base64 payloads stay in the database and are served per-image via
-	// GetImageLogImage. The detail response only carries entry counts plus
-	// sanitized bodies so opening one log never ships megabytes of base64.
+	// Media is served per-image via GetImageLogImage. Keep source lists out of
+	// the detail response, including base64 blobs in historical records.
 	log.Images = ""
 	log.ReferenceImages = ""
 	log.RequestBody = common.RedactBase64ImagePayloads(log.RequestBody)
@@ -70,6 +69,11 @@ func GetImageLogImage(c *gin.Context) {
 	}
 	if !exists {
 		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "image log not found"})
+		return
+	}
+	source, err = service.ResolveStoredMediaURL(c.Request.Context(), source)
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"success": false, "message": "failed to fetch image"})
 		return
 	}
 	// Log payloads are immutable, so the browser can cache the resolved image.

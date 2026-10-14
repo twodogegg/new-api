@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -165,7 +167,17 @@ func legacySunoAudioClips(data json.RawMessage) []map[string]any {
 }
 
 func projectTaskArtifacts(task *model.Task) ([]relaychannel.TaskArtifact, error) {
-	if task == nil || task.Status != model.TaskStatusSuccess || !taskHasPluginExecution(task) || !task.ResultRetrievable() {
+	if task == nil || task.Status != model.TaskStatusSuccess || !task.ResultRetrievable() {
+		return []relaychannel.TaskArtifact{}, nil
+	}
+	if len(task.PrivateData.VideoObjects) > 0 {
+		artifacts := make([]relaychannel.TaskArtifact, 0, len(task.PrivateData.VideoObjects))
+		for _, key := range slices.Sorted(maps.Keys(task.PrivateData.VideoObjects)) {
+			artifacts = append(artifacts, relaychannel.TaskArtifact{Key: key, Type: "video"})
+		}
+		return validateProjectedTaskArtifacts(artifacts)
+	}
+	if !taskHasPluginExecution(task) {
 		return []relaychannel.TaskArtifact{}, nil
 	}
 	adaptor := relay.GetTaskAdaptor(task.Platform)
@@ -252,7 +264,7 @@ func taskHasPluginExecution(task *model.Task) bool {
 
 func legacyVideoAvailable(task *model.Task) bool {
 	if task == nil || task.Status != model.TaskStatusSuccess ||
-		taskHasPluginExecution(task) || task.Platform == constant.TaskPlatformSuno ||
+		taskHasPluginExecution(task) || len(task.PrivateData.VideoObjects) > 0 || task.Platform == constant.TaskPlatformSuno ||
 		strings.TrimSpace(task.GetResultURL()) == "" {
 		return false
 	}
@@ -331,6 +343,16 @@ func TaskArtifactContent(c *gin.Context) {
 	}
 	if task.Status != model.TaskStatusSuccess {
 		writeTaskArtifactError(c, http.StatusConflict, "artifact_not_ready", "Task artifacts are not ready")
+		return
+	}
+	if key := task.PrivateData.VideoObjects[artifactKey]; key != "" {
+		descriptor := &relaychannel.TaskContentRequest{
+			URL:    service.COSObjectKeyReferencePrefix + key,
+			Method: c.Request.Method, Credentialless: true,
+		}
+		if err := proxyTaskMedia(c, task, descriptor); err != nil {
+			writeTaskMediaProxyError(c, err)
+		}
 		return
 	}
 	if !taskHasPluginExecution(task) {

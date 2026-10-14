@@ -28,6 +28,7 @@ import (
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/billing_setting"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
+	"github.com/QuantumNous/new-api/setting/system_setting"
 
 	"github.com/gin-gonic/gin"
 	"github.com/gorilla/websocket"
@@ -644,8 +645,14 @@ func executeTaskSubmissionWith(
 		TieredSnapshot: relayInfo.TieredBillingSnapshot,
 	}
 	// darl fork: retain a redacted request snapshot for unified-video tasks.
-	if request, err := relaycommon.GetTaskRequest(c); err == nil {
-		snapshot := model.NewVideoRequestSnapshot(relayInfo.OriginModelName, request)
+	videoRequest, videoRequestErr := service.GetVideoRequestForArchive(c)
+	if videoRequestErr == nil {
+		snapshot := model.NewVideoRequestSnapshot(relayInfo.OriginModelName, videoRequest)
+		if archived, exists := c.Get(service.TaskVideoRequestSnapshotKey); exists {
+			if prepared, ok := archived.(*model.VideoRequestSnapshot); ok {
+				snapshot = prepared
+			}
+		}
 		if snapshot.Duration == 0 {
 			snapshot.Duration = int(task.PrivateData.BillingContext.OtherRatios["seconds"])
 		}
@@ -701,7 +708,18 @@ func executeTaskSubmissionWith(
 		}
 	}
 	diagnostics.insertStart(task)
-	if insertErr := task.InsertWithContext(c.Request.Context(), insertOmits...); insertErr != nil {
+	// Retain the full in-memory response for protocol rendering while storing
+	// only diagnostics for video media, including immediate inline results.
+	responseData := task.Data
+	if service.IsVideoTaskAction(task.Action) && system_setting.GetCOSStorageSetting().Enabled {
+		task.Data = service.RedactTaskMediaResponse(task.Data)
+		if strings.HasPrefix(task.PrivateData.ResultURL, "data:") {
+			task.PrivateData.ResultURL = taskcommon.BuildProxyURL(task.TaskID)
+		}
+	}
+	insertErr := task.InsertWithContext(c.Request.Context(), insertOmits...)
+	task.Data = responseData
+	if insertErr != nil {
 		common.SysError(common.LogText("insert task error: %s", insertErr.Error()))
 		taskErr = service.TaskErrorWrapperLocal(errors.New("failed to persist task"), "task_insert_failed", http.StatusInternalServerError)
 		diagnostics.failed("insert", "database_error", taskErr, false)
@@ -725,6 +743,12 @@ func executeTaskSubmissionWith(
 	}
 	service.LogTaskConsumption(c, relayInfo, task)
 	diagnostics.complete(task, result.Quota)
+	if result.Immediate != nil {
+		if adaptor := relay.GetTaskAdaptor(task.Platform); adaptor != nil {
+			adaptor.Init(relayInfo)
+			service.ArchiveTaskVideoResult(c.Request.Context(), adaptor, task, result.Immediate)
+		}
+	}
 
 	return &taskSubmissionOutcome{Result: result, Task: task, RelayInfo: relayInfo}, nil
 }

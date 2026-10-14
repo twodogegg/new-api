@@ -144,6 +144,7 @@ func OpenaiImageStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp 
 	usage := &dto.Usage{}
 	var lastStreamData []byte
 	var completedImages int64
+	completedImageEntries := make([]map[string]string, 0)
 
 	helper.StreamScannerHandler(c, resp, info, func(data string, sr *helper.StreamResult) {
 		raw := common.StringToByteSlice(data)
@@ -164,6 +165,15 @@ func OpenaiImageStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp 
 			}
 			if chunk.Type == "image_generation.completed" || chunk.Type == "image_edit.completed" {
 				completedImages++
+				entry := make(map[string]string)
+				for _, field := range []string{"url", "b64_json", "revised_prompt", "output_format"} {
+					if value := gjson.GetBytes(raw, field).String(); value != "" {
+						entry[field] = value
+					}
+				}
+				if len(entry) > 0 {
+					completedImageEntries = append(completedImageEntries, entry)
+				}
 			}
 		}
 		if err := writeOpenaiImageStreamChunk(c, raw); err != nil {
@@ -190,6 +200,11 @@ func OpenaiImageStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp 
 			info.StreamStatus.EndReason == relaycommon.StreamEndReasonEOF
 		if upstreamFinished || completedImages > int64(info.RequestedImageCount()) {
 			info.UpdateImageCount(completedImages)
+		}
+	}
+	if len(completedImageEntries) > 0 {
+		if responseBody, err := common.Marshal(map[string]any{"data": completedImageEntries}); err == nil {
+			c.Set("image_log_response_body", string(responseBody))
 		}
 	}
 	return usage, nil
@@ -281,6 +296,7 @@ func openaiImageJSONAsStreamHandler(c *gin.Context, info *relaycommon.RelayInfo,
 	applyUsagePostProcessing(info, &usageResp.Usage, responseBody)
 
 	info.UpdateImageCount(openaiImageResponseCount(responseBody))
+	c.Set("image_log_response_body", string(responseBody))
 
 	helper.SetEventStreamHeaders(c)
 	c.Status(http.StatusOK)

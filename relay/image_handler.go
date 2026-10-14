@@ -12,6 +12,7 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/logger"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
@@ -23,6 +24,7 @@ import (
 
 func ImageHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *types.NewAPIError) {
 	info.InitChannelMeta(c)
+	c.Set(imageLogResponseBodyKey, "")
 	info.BillingImageCount = nil
 	info.ImageRequestCount = 0
 
@@ -192,6 +194,11 @@ func ImageHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *type
 		logContent = append(logContent, common.NewMessage("Image count {{count}}", map[string]any{"count": imageN}))
 	}
 
-	service.PostTextConsumeQuota(c, info, usage.(*dto.Usage), logContent)
+	quota := service.PostTextConsumeQuota(c, info, usage.(*dto.Usage), logContent)
+	operation := "generation"
+	if info.RelayMode == relayconstant.RelayModeImagesEdits {
+		operation = "edit"
+	}
+	RecordImageLog(c, info, imageReq, c.GetString(imageLogResponseBodyKey), operation, quota)
 	return nil
 }

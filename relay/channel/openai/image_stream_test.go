@@ -422,6 +422,10 @@ func TestOpenaiImageStreamHandlerWrapsJSONResponse(t *testing.T) {
 	require.Contains(t, recorder.Body.String(), `data: [DONE]`)
 	require.Equal(t, 2, strings.Count(recorder.Body.String(), `event: image_generation.completed`))
 	require.Equal(t, 2.0, info.PriceData.OtherRatios()["n"])
+	responseBody, exists := c.Get("image_log_response_body")
+	require.True(t, exists)
+	assert.Contains(t, responseBody.(string), `"b64_json":"first"`)
+	assert.Contains(t, responseBody.(string), `"b64_json":"second"`)
 }
 
 func TestOpenaiImageHandlerUsesPositiveActualCountForFixedPrice(t *testing.T) {

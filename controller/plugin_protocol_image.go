@@ -163,6 +163,16 @@ func serveTaskPluginImageProtocol(c *gin.Context, pinned pluginruntime.PinnedEnd
 		}
 	}
 	c.JSON(http.StatusOK, response)
+	c.Writer.Flush()
+	if common.GetEnvOrDefaultBool("IMAGE_LOG_ENABLED", true) {
+		if responseBody, marshalErr := common.Marshal(response); marshalErr == nil {
+			operation := "generation"
+			if protocolRequest.Operation == "edit" {
+				operation = "edit"
+			}
+			relay.RecordImageLog(c, relayInfo, taskPluginImageRequest(protocolRequest), string(responseBody), operation, task.Quota)
+		}
+	}
 }
 
 // waitTaskPluginImageTask polls an asynchronous image task inside the client
@@ -222,6 +232,34 @@ func taskPluginImageResponseFormat(request pluginruntime.ProtocolRequestContext)
 		}
 	}
 	return ""
+}
+
+func taskPluginImageRequest(request pluginruntime.ProtocolRequestContext) any {
+	body, ok := request.Body.(map[string]any)
+	if !ok {
+		return nil
+	}
+
+	switch body["kind"] {
+	case string(pluginruntime.BodyJSON):
+		return body["value"]
+	case string(pluginruntime.BodyMultipart), string(pluginruntime.BodyForm):
+		fields, fieldsOK := body["fields"].(map[string][]string)
+		if !fieldsOK {
+			return nil
+		}
+		form := make(map[string]any, len(fields))
+		for key, values := range fields {
+			if len(values) == 1 {
+				form[key] = values[0]
+			} else {
+				form[key] = values
+			}
+		}
+		return form
+	default:
+		return nil
+	}
 }
 
 // respondTaskPluginImageError writes an OpenAI error envelope for the Images

@@ -208,6 +208,7 @@ func miniMaxImageHandler(c *gin.Context, resp *http.Response, info *relaycommon.
 	if _, err := c.Writer.Write(jsonResponse); err != nil {
 		return nil, types.NewError(err, types.ErrorCodeBadResponseBody)
 	}
+	c.Set("image_log_response_body", string(jsonResponse))
 
 	return &dto.Usage{}, nil
 }

@@ -122,6 +122,7 @@ func zhipu4vImageHandler(c *gin.Context, resp *http.Response, info *relaycommon.
 	}
 
 	service.IOCopyBytesGracefully(c, resp, jsonResp)
+	c.Set("image_log_response_body", string(jsonResp))
 
 	return &dto.Usage{}, nil
 }

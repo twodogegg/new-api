@@ -162,7 +162,7 @@ func TestRedactVideoResponseBodyPreservesPollingPayloadShape(t *testing.T) {
 	response, ok := stored["response"].(map[string]any)
 	require.True(t, ok)
 	assert.NotContains(t, response, "bytesBase64Encoded")
-	assert.Equal(t, strings.Repeat("a", 256)+"...", response["video"])
+	assert.Equal(t, "[base64 video data omitted, 300 chars]", response["video"])
 	videos, ok := response["videos"].([]any)
 	require.True(t, ok)
 	require.Len(t, videos, 1)

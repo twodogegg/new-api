@@ -18,6 +18,7 @@ import (
 	perfmetrics "github.com/QuantumNous/new-api/pkg/perf_metrics"
 	"github.com/QuantumNous/new-api/relay/channel/task/taskcommon"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	"github.com/QuantumNous/new-api/setting/system_setting"
 
 	"github.com/bytedance/gopkg/util/gopool"
 	"github.com/samber/lo"
@@ -372,6 +373,12 @@ func updateBatchTasks(ctx context.Context, adaptor BatchTaskPollingAdaptor, chan
 		if responseItem.TaskInfo.Url != "" {
 			task.PrivateData.ResultURL = responseItem.TaskInfo.Url
 		}
+		if IsVideoTaskAction(task.Action) && system_setting.GetCOSStorageSetting().Enabled {
+			task.Data = RedactTaskMediaResponse(task.Data)
+			if strings.HasPrefix(task.PrivateData.ResultURL, "data:") {
+				task.PrivateData.ResultURL = taskcommon.BuildProxyURL(task.TaskID)
+			}
+		}
 
 		isDone := task.Status == model.TaskStatusSuccess || task.Status == model.TaskStatusFailure
 		terminalTransition := isDone && snap.Status != task.Status
@@ -556,6 +563,9 @@ func updateVideoSingleTask(ctx context.Context, adaptor TaskPollingAdaptor, ch *
 	}
 
 	task.Data = redactVideoResponseBody(responseBody)
+	if IsVideoTaskAction(task.Action) && system_setting.GetCOSStorageSetting().Enabled {
+		task.Data = RedactTaskMediaResponse(task.Data)
+	}
 	if len(taskResult.PluginState) > 0 {
 		task.PrivateData.PluginState = taskResult.PluginState
 	}
@@ -642,6 +652,13 @@ func finalizeTerminalTask(ctx context.Context, adaptor TaskPollingAdaptor, task 
 	if task.Status == model.TaskStatusFailure && !billingSettled && task.Quota != 0 {
 		RefundTaskQuota(ctx, task, task.FailReason)
 	}
+	ArchiveTaskVideoResult(ctx, adaptor, task, taskResult)
+}
+
+// RedactTaskMediaResponse keeps task diagnostics without persisting embedded
+// media. Provider data is parsed before this function is applied.
+func RedactTaskMediaResponse(body []byte) []byte {
+	return []byte(common.RedactBase64ImagePayloads(string(redactVideoResponseBody(body))))
 }
 
 func redactVideoResponseBody(body []byte) []byte {
@@ -653,7 +670,9 @@ func redactVideoResponseBody(body []byte) []byte {
 	if resp != nil {
 		delete(resp, "bytesBase64Encoded")
 		if v, ok := resp["video"].(string); ok {
-			resp["video"] = truncateBase64(v)
+			if v != "" && !strings.HasPrefix(v, "https://") && !strings.HasPrefix(v, "http://") {
+				resp["video"] = fmt.Sprintf("[base64 video data omitted, %d chars]", len(v))
+			}
 		}
 		if vs, ok := resp["videos"].([]any); ok {
 			for i := range vs {
@@ -668,14 +687,6 @@ func redactVideoResponseBody(body []byte) []byte {
 		return body
 	}
 	return b
-}
-
-func truncateBase64(s string) string {
-	const maxKeep = 256
-	if len(s) <= maxKeep {
-		return s
-	}
-	return s[:maxKeep] + "..."
 }
 
 // settleTaskBillingOnComplete 任务完成时的统一计费调整。

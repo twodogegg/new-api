@@ -2,6 +2,7 @@ package relay
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -642,6 +643,7 @@ func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitRe
 	}
 
 	// 8. 构建请求体
+	service.PrepareTaskVideoReferences(c, info)
 	requestBody, err := adaptor.BuildRequestBody(c, info)
 	if err != nil {
 		return nil, service.TaskErrorWrapper(err, "build_request_failed", http.StatusInternalServerError)
@@ -853,6 +855,9 @@ func videoFetchByIDRespBodyBuilder(c *gin.Context) (respBody []byte, taskResp *d
 // 仅当渠道类型为 Gemini 或 Vertex 时触发；其他渠道或出错时返回 nil。
 // 当非 OpenAI Video API 时，还会构建自定义格式的响应体。
 func tryRealtimeFetch(task *model.Task, isUnifiedVideoAPI bool) []byte {
+	if task.Status == model.TaskStatusSuccess && len(task.PrivateData.VideoObjects) > 0 {
+		return nil
+	}
 	channelModel, err := model.GetChannelById(task.ChannelId, true)
 	if err != nil {
 		return nil
@@ -1034,11 +1039,12 @@ func TaskModel2AdminDetailDto(task *model.Task) *dto.TaskDetailDto {
 			GuidanceScale: request.GuidanceScale,
 		}
 		for _, item := range request.Content {
+			mediaURL, _ := service.ResolveStoredMediaURL(context.Background(), item.URL)
 			detail.Request.Content = append(detail.Request.Content, dto.TaskRequestContentItemDto{
 				Type: item.Type,
 				Role: item.Role,
 				Text: item.Text,
-				URL:  item.URL,
+				URL:  mediaURL,
 			})
 		}
 	}
