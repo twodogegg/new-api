@@ -169,6 +169,13 @@ func RecordImageLog(log *ImageLog) error {
 	if log == nil {
 		return nil
 	}
+	if common.PromptHistorySettingsInitialized && !common.PromptHistoryEnabled {
+		// Image logs remain available for operational accounting, but their
+		// request/response payloads must not become a prompt-history backdoor.
+		log.Prompt = ""
+		log.RequestBody = ""
+		log.ResponseBody = ""
+	}
 	log.Prompt = strings.TrimSpace(log.Prompt)
 	if log.CreatedAt == 0 {
 		log.CreatedAt = common.GetTimestamp()

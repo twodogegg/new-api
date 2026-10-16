@@ -185,7 +185,6 @@ type VideoRequestContentItem struct {
 func NewVideoRequestSnapshot(modelName string, request commonRelay.TaskSubmitReq) *VideoRequestSnapshot {
 	snapshot := &VideoRequestSnapshot{
 		Model:              modelName,
-		Prompt:             request.Prompt,
 		Duration:           request.DurationSeconds(),
 		Ratio:              request.Ratio,
 		AspectRatio:        request.AspectRatio,
@@ -199,6 +198,9 @@ func NewVideoRequestSnapshot(modelName string, request commonRelay.TaskSubmitReq
 		Seed:               copyInt(request.Seed),
 		GuidanceScale:      copyFloat64(request.GuidanceScale),
 	}
+	if !common.PromptHistorySettingsInitialized || common.PromptHistoryEnabled {
+		snapshot.Prompt = request.Prompt
+	}
 
 	for _, item := range request.VideoContent() {
 		content := VideoRequestContentItem{
@@ -207,7 +209,9 @@ func NewVideoRequestSnapshot(modelName string, request commonRelay.TaskSubmitReq
 		}
 		switch item.Type {
 		case "text":
-			content.Text = item.Text
+			if !common.PromptHistorySettingsInitialized || common.PromptHistoryEnabled {
+				content.Text = item.Text
+			}
 		case "image_url":
 			if item.ImageURL != nil {
 				content.URL = redactSnapshotMediaURL(item.ImageURL.URL)

@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { getRouteApi, useNavigate } from '@tanstack/react-router'
-import { useCallback, useMemo } from 'react'
+import { useCallback, useMemo, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { SectionPageLayout } from '@/components/layout'
@@ -27,6 +27,7 @@ import { CacheStatsDialog } from '@/features/system-settings/general/channel-aff
 import { useSidebarConfig } from '@/hooks/use-sidebar-config'
 
 import { ImageLogs } from './components/image-logs'
+import { PromptHistory } from './components/prompt-history'
 import { UserInfoDialog } from './components/dialogs/user-info-dialog'
 import {
   type LogsViewScope,
@@ -57,6 +58,9 @@ const SECTION_META: Record<UsageLogsSectionId, { titleKey: string }> = {
   task: {
     titleKey: 'Task Logs',
   },
+  prompt: {
+    titleKey: 'Prompt History',
+  },
 }
 
 function UsageLogsContent() {
@@ -80,13 +84,13 @@ function UsageLogsContent() {
     () => [
       {
         title: 'Task Logs',
-        items: TASK_LOG_SECTIONS.map((section) => ({
+        items: [...TASK_LOG_SECTIONS, ...(canManageScope ? ['prompt' as const] : [])].map((section) => ({
           title: SECTION_META[section].titleKey,
           url: `/usage-logs/${section}`,
         })),
       },
     ],
-    []
+    [canManageScope]
   )
   const filteredTabGroups = useSidebarConfig(tabNavGroups)
   const visibleSections = useMemo(
@@ -121,10 +125,15 @@ function UsageLogsContent() {
     [setViewScope]
   )
 
-  const pageMeta =
-    activeCategory === 'common' ? SECTION_META.common : SECTION_META.task
+  const pageMeta = SECTION_META[activeCategory]
   const showTaskSwitcher =
     activeCategory !== 'common' && visibleSections.length > 1
+
+  const renderActiveContent = (): ReactNode => {
+    if (activeCategory === 'image') return <ImageLogs />
+    if (activeCategory === 'prompt') return canManageScope ? <PromptHistory /> : null
+    return <UsageLogsTable logCategory={activeCategory} />
+  }
 
   return (
     <>
@@ -156,11 +165,7 @@ function UsageLogsContent() {
               </Tabs>
             )}
             <div className='min-h-0 flex-1'>
-              {activeCategory === 'image' ? (
-                <ImageLogs />
-              ) : (
-                <UsageLogsTable logCategory={activeCategory} />
-              )}
+              {renderActiveContent()}
             </div>
           </div>
         </SectionPageLayout.Content>

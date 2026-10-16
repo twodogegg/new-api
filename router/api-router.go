@@ -365,6 +365,20 @@ func SetApiRouter(router *gin.Engine) {
 		{
 			logRoute.GET("/token", middleware.TokenAuthReadOnly(), controller.GetLogByKey)
 		}
+
+		promptHistoryRoute := apiRouter.Group("/prompt-history")
+		promptHistoryRoute.Use(middleware.AdminAuth())
+		{
+			promptHistoryRoute.GET("/config", controller.GetPromptHistoryConfig)
+			promptHistoryRoute.PATCH("/config", controller.UpdatePromptHistoryConfig)
+			promptHistoryRoute.GET("/sessions", controller.GetPromptHistorySessions)
+			promptHistoryRoute.GET("/sessions/:id", controller.GetPromptHistorySession)
+			promptHistoryRoute.DELETE("/sessions/:id", controller.DeletePromptHistorySession)
+			promptHistoryRoute.DELETE("/", controller.DeletePromptHistory)
+			promptHistoryRoute.GET("/requests/:id", controller.GetPromptHistoryRequest)
+			promptHistoryRoute.DELETE("/requests/:id", controller.DeletePromptHistoryRequest)
+		}
+
 		groupRoute := apiRouter.Group("/group")
 		groupRoute.Use(middleware.AdminAuth())
 		{

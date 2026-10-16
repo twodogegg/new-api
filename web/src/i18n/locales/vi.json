@@ -7369,6 +7369,21 @@
     "File retention must be between 1 and 14 days": "Thời gian lưu tệp phải từ 1 đến 14 ngày",
     "Files are stored under new-api-uploads/platform/ so COS lifecycle rules can clean them up safely.": "Tệp được lưu trong new-api-uploads/platform/ để quy tắc vòng đời COS có thể xóa chúng an toàn.",
     "Platform File Retention (days)": "Thời gian lưu tệp của nền tảng (ngày)",
-    "Choose 1 to 14 days. COS deletes files asynchronously; your bucket-level 14-day rule remains the maximum retention.": "Chọn từ 1 đến 14 ngày. COS xóa tệp không đồng bộ; quy tắc 14 ngày ở cấp bucket vẫn là thời gian lưu tối đa."
+    "Choose 1 to 14 days. COS deletes files asynchronously; your bucket-level 14-day rule remains the maximum retention.": "Chọn từ 1 đến 14 ngày. COS xóa tệp không đồng bộ; quy tắc 14 ngày ở cấp bucket vẫn là thời gian lưu tối đa.",
+    "Prompt History": "Lịch sử prompt",
+    "Record prompts": "Ghi lại prompt",
+    "Capture is off by default. Requests made while it is off are not stored.": "Tính năng thu thập mặc định tắt. Yêu cầu trong thời gian tắt sẽ không được lưu.",
+    "Search prompt sessions": "Tìm kiếm phiên prompt",
+    "Unknown model": "Mô hình không xác định",
+    "Unknown user": "Người dùng không xác định",
+    "Hide": "Ẩn",
+    "Details": "Chi tiết",
+    "{{count}} requests": "{{count}} yêu cầu",
+    "{{count}} user turns": "{{count}} lượt người dùng",
+    "No user prompt captured": "Chưa thu thập prompt người dùng",
+    "No prompt sessions": "Chưa có phiên prompt",
+    "Hide raw JSON": "Ẩn JSON thô",
+    "View raw JSON": "Xem JSON thô",
+    "No new user prompt": "Không có prompt người dùng mới"
   }
 }

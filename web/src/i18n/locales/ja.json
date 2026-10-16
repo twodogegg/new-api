@@ -7369,6 +7369,21 @@
     "File retention must be between 1 and 14 days": "ファイル保持期間は1〜14日で指定してください",
     "Files are stored under new-api-uploads/platform/ so COS lifecycle rules can clean them up safely.": "ファイルは new-api-uploads/platform/ に保存され、COS のライフサイクルルールで安全に削除されます。",
     "Platform File Retention (days)": "プラットフォームのファイル保持期間（日）",
-    "Choose 1 to 14 days. COS deletes files asynchronously; your bucket-level 14-day rule remains the maximum retention.": "1〜14日を指定してください。COS の削除は非同期で行われ、バケットの14日ルールが最大保持期間になります。"
+    "Choose 1 to 14 days. COS deletes files asynchronously; your bucket-level 14-day rule remains the maximum retention.": "1〜14日を指定してください。COS の削除は非同期で行われ、バケットの14日ルールが最大保持期間になります。",
+    "Prompt History": "プロンプト履歴",
+    "Record prompts": "プロンプトを記録",
+    "Capture is off by default. Requests made while it is off are not stored.": "収集はデフォルトで無効です。無効中のリクエストは保存されません。",
+    "Search prompt sessions": "プロンプトセッションを検索",
+    "Unknown model": "不明なモデル",
+    "Unknown user": "不明なユーザー",
+    "Hide": "閉じる",
+    "Details": "詳細",
+    "{{count}} requests": "{{count}} 件のリクエスト",
+    "{{count}} user turns": "{{count}} 回のユーザー入力",
+    "No user prompt captured": "ユーザープロンプトは未収集",
+    "No prompt sessions": "プロンプトセッションはありません",
+    "Hide raw JSON": "生の JSON を隠す",
+    "View raw JSON": "生の JSON を表示",
+    "No new user prompt": "新しいユーザープロンプトはありません"
   }
 }

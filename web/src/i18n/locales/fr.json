@@ -7369,6 +7369,21 @@
     "File retention must be between 1 and 14 days": "La durée de conservation doit être comprise entre 1 et 14 jours",
     "Files are stored under new-api-uploads/platform/ so COS lifecycle rules can clean them up safely.": "Les fichiers sont stockés sous new-api-uploads/platform/ afin que les règles de cycle de vie COS puissent les supprimer en toute sécurité.",
     "Platform File Retention (days)": "Durée de conservation des fichiers de la plateforme (jours)",
-    "Choose 1 to 14 days. COS deletes files asynchronously; your bucket-level 14-day rule remains the maximum retention.": "Choisissez entre 1 et 14 jours. COS supprime les fichiers de manière asynchrone ; la règle de 14 jours du bucket reste la durée maximale."
+    "Choose 1 to 14 days. COS deletes files asynchronously; your bucket-level 14-day rule remains the maximum retention.": "Choisissez entre 1 et 14 jours. COS supprime les fichiers de manière asynchrone ; la règle de 14 jours du bucket reste la durée maximale.",
+    "Prompt History": "Historique des prompts",
+    "Record prompts": "Enregistrer les prompts",
+    "Capture is off by default. Requests made while it is off are not stored.": "La collecte est désactivée par défaut. Les requêtes effectuées pendant cette période ne sont pas enregistrées.",
+    "Search prompt sessions": "Rechercher des sessions de prompts",
+    "Unknown model": "Modèle inconnu",
+    "Unknown user": "Utilisateur inconnu",
+    "Hide": "Masquer",
+    "Details": "Détails",
+    "{{count}} requests": "{{count}} requêtes",
+    "{{count}} user turns": "{{count}} tours utilisateur",
+    "No user prompt captured": "Aucun prompt utilisateur capturé",
+    "No prompt sessions": "Aucune session de prompts",
+    "Hide raw JSON": "Masquer le JSON brut",
+    "View raw JSON": "Afficher le JSON brut",
+    "No new user prompt": "Aucun nouveau prompt utilisateur"
   }
 }

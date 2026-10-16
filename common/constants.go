@@ -98,6 +98,16 @@ var MemoryCacheEnabled bool
 
 var LogConsumeEnabled = true
 
+// PromptHistoryEnabled controls the opt-in capture of inbound model prompts.
+// It is deliberately independent from consume logging because prompt bodies
+// are sensitive content and must never be captured by default.
+var PromptHistoryEnabled = false
+
+// PromptHistorySettingsInitialized is set after persisted options are loaded.
+// It keeps lightweight model tests and migration helpers that do not boot the
+// application from changing their legacy in-memory behavior.
+var PromptHistorySettingsInitialized = false
+
 var TLSInsecureSkipVerify bool
 var InsecureTLSConfig = &tls.Config{InsecureSkipVerify: true}
 

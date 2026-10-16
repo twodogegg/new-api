@@ -7369,6 +7369,21 @@
     "File retention must be between 1 and 14 days": "文件保留时间必须在 1 到 14 天之间",
     "Files are stored under new-api-uploads/platform/ so COS lifecycle rules can clean them up safely.": "文件会存储在 new-api-uploads/platform/，由 COS 生命周期规则安全清理。",
     "Platform File Retention (days)": "平台文件保留时间（天）",
-    "Choose 1 to 14 days. COS deletes files asynchronously; your bucket-level 14-day rule remains the maximum retention.": "请选择 1 到 14 天。COS 会异步删除文件，存储桶级别的 14 天规则仍是最长保留期限。"
+    "Choose 1 to 14 days. COS deletes files asynchronously; your bucket-level 14-day rule remains the maximum retention.": "请选择 1 到 14 天。COS 会异步删除文件，存储桶级别的 14 天规则仍是最长保留期限。",
+    "Prompt History": "提示词历史",
+    "Record prompts": "记录提示词",
+    "Capture is off by default. Requests made while it is off are not stored.": "采集默认关闭，关闭期间的请求不会保存。",
+    "Search prompt sessions": "搜索提示词会话",
+    "Unknown model": "未知模型",
+    "Unknown user": "未知用户",
+    "Hide": "收起",
+    "Details": "详情",
+    "{{count}} requests": "{{count}} 次请求",
+    "{{count}} user turns": "{{count}} 轮用户输入",
+    "No user prompt captured": "未捕获用户提示词",
+    "No prompt sessions": "暂无提示词会话",
+    "Hide raw JSON": "隐藏原始 JSON",
+    "View raw JSON": "查看原始 JSON",
+    "No new user prompt": "没有新的用户提示词"
   }
 }

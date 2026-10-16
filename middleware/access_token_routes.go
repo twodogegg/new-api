@@ -163,6 +163,16 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"POST /api/option/waffo-pancake/subscription-product":        accessTokenScopeRule("option:write"),
 	"GET /api/option/waffo-pancake/subscription-product-options": accessTokenScopeRule("option:read"),
 
+	// router/api-router.go: /api/prompt-history (administrator only)
+	"GET /api/prompt-history/config":          accessTokenScopeRule("ops:read"),
+	"PATCH /api/prompt-history/config":        accessTokenScopeRule("ops:write"),
+	"GET /api/prompt-history/sessions":        accessTokenScopeRule("ops:read"),
+	"GET /api/prompt-history/sessions/:id":    accessTokenScopeRule("ops:read"),
+	"DELETE /api/prompt-history/sessions/:id": accessTokenScopeRule("ops:write"),
+	"DELETE /api/prompt-history/":             accessTokenScopeRule("ops:write"),
+	"GET /api/prompt-history/requests/:id":    accessTokenScopeRule("ops:read"),
+	"DELETE /api/prompt-history/requests/:id": accessTokenScopeRule("ops:write"),
+
 	// router/api-router.go: /api/custom-oauth-provider, /api/ratio_sync
 	"POST /api/custom-oauth-provider/discovery": accessTokenScopeRule("option:write"),
 	"GET /api/custom-oauth-provider/":           accessTokenScopeRule("option:read"),

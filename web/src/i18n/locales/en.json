@@ -7369,6 +7369,21 @@
     "File retention must be between 1 and 14 days": "File retention must be between 1 and 14 days",
     "Files are stored under new-api-uploads/platform/ so COS lifecycle rules can clean them up safely.": "Files are stored under new-api-uploads/platform/ so COS lifecycle rules can clean them up safely.",
     "Platform File Retention (days)": "Platform File Retention (days)",
-    "Choose 1 to 14 days. COS deletes files asynchronously; your bucket-level 14-day rule remains the maximum retention.": "Choose 1 to 14 days. COS deletes files asynchronously; your bucket-level 14-day rule remains the maximum retention."
+    "Choose 1 to 14 days. COS deletes files asynchronously; your bucket-level 14-day rule remains the maximum retention.": "Choose 1 to 14 days. COS deletes files asynchronously; your bucket-level 14-day rule remains the maximum retention.",
+    "Prompt History": "Prompt History",
+    "Record prompts": "Record prompts",
+    "Capture is off by default. Requests made while it is off are not stored.": "Capture is off by default. Requests made while it is off are not stored.",
+    "Search prompt sessions": "Search prompt sessions",
+    "Unknown model": "Unknown model",
+    "Unknown user": "Unknown user",
+    "Hide": "Hide",
+    "Details": "Details",
+    "{{count}} requests": "{{count}} requests",
+    "{{count}} user turns": "{{count}} user turns",
+    "No user prompt captured": "No user prompt captured",
+    "No prompt sessions": "No prompt sessions",
+    "Hide raw JSON": "Hide raw JSON",
+    "View raw JSON": "View raw JSON",
+    "No new user prompt": "No new user prompt"
   }
 }

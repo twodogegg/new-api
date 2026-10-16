@@ -7369,6 +7369,21 @@
     "File retention must be between 1 and 14 days": "Срок хранения файлов должен быть от 1 до 14 дней",
     "Files are stored under new-api-uploads/platform/ so COS lifecycle rules can clean them up safely.": "Файлы сохраняются в new-api-uploads/platform/, чтобы правила жизненного цикла COS могли безопасно их удалить.",
     "Platform File Retention (days)": "Срок хранения файлов платформы (дни)",
-    "Choose 1 to 14 days. COS deletes files asynchronously; your bucket-level 14-day rule remains the maximum retention.": "Выберите от 1 до 14 дней. COS удаляет файлы асинхронно, а правило bucket на 14 дней остаётся максимальным сроком хранения."
+    "Choose 1 to 14 days. COS deletes files asynchronously; your bucket-level 14-day rule remains the maximum retention.": "Выберите от 1 до 14 дней. COS удаляет файлы асинхронно, а правило bucket на 14 дней остаётся максимальным сроком хранения.",
+    "Prompt History": "История промптов",
+    "Record prompts": "Записывать промпты",
+    "Capture is off by default. Requests made while it is off are not stored.": "Сбор отключён по умолчанию. Запросы в этот период не сохраняются.",
+    "Search prompt sessions": "Поиск сессий промптов",
+    "Unknown model": "Неизвестная модель",
+    "Unknown user": "Неизвестный пользователь",
+    "Hide": "Скрыть",
+    "Details": "Подробности",
+    "{{count}} requests": "Запросов: {{count}}",
+    "{{count}} user turns": "Ходов пользователя: {{count}}",
+    "No user prompt captured": "Промпт пользователя не записан",
+    "No prompt sessions": "Сессий промптов нет",
+    "Hide raw JSON": "Скрыть исходный JSON",
+    "View raw JSON": "Показать исходный JSON",
+    "No new user prompt": "Новых промптов пользователя нет"
   }
 }

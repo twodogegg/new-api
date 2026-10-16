@@ -94,6 +94,12 @@ export function useSidebarData(): SidebarData {
             icon: FileText,
           },
           {
+            title: t('Prompt History'),
+            url: '/usage-logs/prompt',
+            icon: FileText,
+            requiredRole: ROLE.ADMIN,
+          },
+          {
             title: t('Audit Logs'),
             url: '/usage-logs/audit',
             icon: ClipboardList,

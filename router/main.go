@@ -13,6 +13,10 @@ import (
 )
 
 func SetRouter(router *gin.Engine, assets WebAssets) {
+	// Capture is installed before route registration so it wraps every relay
+	// protocol, including task-plugin and video endpoints. It is a no-op unless
+	// the independent administrator-controlled setting is enabled.
+	router.Use(middleware.PromptHistoryCapture())
 	SetApiRouter(router)
 	SetDashboardRouter(router)
 	SetRelayRouter(router)
