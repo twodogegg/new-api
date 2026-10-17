@@ -20,7 +20,7 @@ const promptHistoryMaxBodyBytes = 512 << 10
 // affects the client response.
 func PromptHistoryCapture() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if !strings.HasPrefix(c.Request.URL.Path, "/v1/") || c.Request.Method == http.MethodGet {
+		if !model.IsPromptHistoryLLMEndpoint(c.Request.URL.Path) || c.Request.Method == http.MethodGet {
 			c.Next()
 			return
 		}

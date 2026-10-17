@@ -56,3 +56,12 @@ func TestCapturePromptRequestIsNoopWhenDisabled(t *testing.T) {
 	require.NoError(t, db.Model(&PromptRequest{}).Count(&count).Error)
 	assert.Zero(t, count)
 }
+
+func TestIsPromptHistoryLLMEndpointExcludesMediaAndTasks(t *testing.T) {
+	assert.True(t, IsPromptHistoryLLMEndpoint("/v1/chat/completions"))
+	assert.True(t, IsPromptHistoryLLMEndpoint("/v1/responses"))
+	assert.True(t, IsPromptHistoryLLMEndpoint("/v1beta/models/gemini:generateContent"))
+	assert.False(t, IsPromptHistoryLLMEndpoint("/v1/images/generations"))
+	assert.False(t, IsPromptHistoryLLMEndpoint("/v1/videos"))
+	assert.False(t, IsPromptHistoryLLMEndpoint("/v1/tasks/minimax-h3"))
+}

@@ -120,7 +120,7 @@ export function PromptHistory() {
         <Card key={session.id} size='sm'>
           <CardHeader className='flex-row items-start justify-between'>
             <div>
-              <CardTitle>{session.title || session.session_id}</CardTitle>
+              <CardTitle>{session.title || t('Inferred session')}</CardTitle>
               <p className='text-muted-foreground text-sm'>
                 {session.model_name || t('Unknown model')} · {session.username || t('Unknown user')}
               </p>

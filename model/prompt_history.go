@@ -117,6 +117,23 @@ type PromptSessionQuery struct {
 	EndAt     int64
 }
 
+// IsPromptHistoryLLMEndpoint limits prompt history to text model protocols.
+// Media generation, task polling, uploads, audio and embeddings are separate
+// products and must never appear in this view.
+func IsPromptHistoryLLMEndpoint(path string) bool {
+	switch path {
+	case "/v1/chat/completions", "/v1/completions", "/v1/messages", "/v1/responses", "/v1/responses/compact":
+		return true
+	default:
+		return strings.HasPrefix(path, "/v1beta/models/") && (strings.HasSuffix(path, ":generateContent") || strings.HasSuffix(path, ":streamGenerateContent"))
+	}
+}
+
+func promptHistoryLLMQuery(db *gorm.DB) *gorm.DB {
+	endpoints := []string{"/v1/chat/completions", "/v1/completions", "/v1/messages", "/v1/responses", "/v1/responses/compact"}
+	return db.Where("endpoint IN ? OR endpoint LIKE ? OR endpoint LIKE ?", endpoints, "/v1beta/models/%:generateContent", "/v1beta/models/%:streamGenerateContent")
+}
+
 func newPromptSessionKey(c PromptCapture) string {
 	if strings.TrimSpace(c.SessionKey) != "" {
 		clientID := strings.TrimSpace(c.SessionKey)
@@ -126,10 +143,19 @@ func newPromptSessionKey(c PromptCapture) string {
 		}
 		return fmt.Sprintf("user:%d/token:%d/client:%s", c.UserID, c.TokenID, clientID)
 	}
-	if c.RequestID != "" {
-		return "request:" + c.RequestID
+	modelName := strings.TrimSpace(c.ModelName)
+	if modelName == "" {
+		modelName = "unknown"
 	}
-	return fmt.Sprintf("request:%d", time.Now().UnixNano())
+	endpoint := strings.TrimSpace(c.Endpoint)
+	if endpoint == "" {
+		endpoint = "unknown"
+	}
+	// Without a client id, group nearby calls from the same user/token/model
+	// into a clearly marked inferred session. The short bucket avoids merging
+	// unrelated conversations indefinitely while keeping agent/tool loops
+	// together.
+	return fmt.Sprintf("inferred:user:%d/token:%d/model:%s/endpoint:%s/bucket:%d", c.UserID, c.TokenID, modelName, endpoint, time.Now().Unix()/1800)
 }
 
 func (c PromptCapture) normalized() PromptCapture {
@@ -274,6 +300,7 @@ func CapturePromptRequest(c PromptCapture) error {
 
 func ListPromptSessions(query PromptSessionQuery, offset, limit int) ([]PromptSession, int64, error) {
 	db := DB.Model(&PromptSession{})
+	db = db.Where("id IN (?)", promptHistoryLLMQuery(DB.Model(&PromptRequest{})).Select("session_id"))
 	if query.ModelName != "" {
 		db = db.Where("model_name = ?", query.ModelName)
 	}
@@ -310,11 +337,11 @@ func ListPromptSessions(query PromptSessionQuery, offset, limit int) ([]PromptSe
 
 func GetPromptSession(id int64) (*PromptSession, []PromptRequest, error) {
 	var session PromptSession
-	if err := DB.First(&session, id).Error; err != nil {
+	if err := DB.Where("id = ?", id).Where("id IN (?)", promptHistoryLLMQuery(DB.Model(&PromptRequest{})).Select("session_id")).First(&session).Error; err != nil {
 		return nil, nil, err
 	}
 	var requests []PromptRequest
-	if err := DB.Where("session_id = ?", id).Order("created_at asc, id asc").Find(&requests).Error; err != nil {
+	if err := promptHistoryLLMQuery(DB.Where("session_id = ?", id)).Order("created_at asc, id asc").Find(&requests).Error; err != nil {
 		return nil, nil, err
 	}
 	return &session, requests, nil
@@ -322,7 +349,7 @@ func GetPromptSession(id int64) (*PromptSession, []PromptRequest, error) {
 
 func GetPromptRequest(id int64) (*PromptRequest, error) {
 	var request PromptRequest
-	if err := DB.First(&request, id).Error; err != nil {
+	if err := promptHistoryLLMQuery(DB.Where("id = ?", id)).First(&request).Error; err != nil {
 		return nil, err
 	}
 	return &request, nil
