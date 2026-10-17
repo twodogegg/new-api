@@ -174,6 +174,10 @@ func TestRunningHubRejectsInvalidInputBeforeSubmission(t *testing.T) {
 		_, err := plugin.Engine.Call(t.Context(), "parseSubmitResponse", map[string]any{"requestBody": map[string]any{"prompt": "a garden"}}, map[string]any{"body": body})
 		require.Error(t, err)
 	}
+	_, err := plugin.Engine.Call(t.Context(), "parseSubmitResponse", map[string]any{"requestBody": map[string]any{"prompt": "a garden"}}, map[string]any{
+		"body": map[string]any{"errorCode": "INSUFFICIENT_BALANCE", "errorMessage": "Account balance is insufficient"},
+	})
+	require.ErrorContains(t, err, "Video submission failed: code INSUFFICIENT_BALANCE - Account balance is insufficient")
 }
 
 func TestRunningHubPollingAndPerSecondSettlement(t *testing.T) {

@@ -37,7 +37,7 @@ export const meta = {
   key: "runninghub-h3",
   name: "MiniMax H3",
   icon: "text:H3",
-  version: "1.4.0",
+  version: "1.4.1",
   author: { name: "new-api" },
   description: { en: "MiniMax H3 video generation", zh: "生成 MiniMax H3 视频" },
   baseUrl: "https://www.runninghub.cn",
@@ -122,6 +122,16 @@ function videoURL(data) {
   return "";
 }
 
+function submitFailureMessage(body) {
+  if (!body || typeof body !== "object") return "Video submission failed";
+  const code = body.errorCode === undefined ? body.code : body.errorCode;
+  const message = body.errorMessage || body.message || body.msg;
+  const details = [];
+  if (code !== undefined && code !== null && code !== "" && code !== 0) details.push("code " + String(code));
+  if (typeof message === "string" && message.trim()) details.push(message.trim().replace(/\s+/g, " "));
+  return details.length ? "Video submission failed: " + details.join(" - ") : "Video submission failed";
+}
+
 export function buildSubmitRequest(ctx) {
   const request = videoRequest(ctx.requestBody, ctx.upstreamModel || ctx.model);
   const workflow = WORKFLOWS[request.model];
@@ -164,7 +174,7 @@ export function parseSubmitResponse(ctx, response) {
     (!workflow.v2 && body.code !== 0) ||
     (workflow.v2 && (body.errorCode || body.status === "FAILED" || (body.code !== undefined && body.code !== 0)))
   )
-    throw new Error("Video submission failed");
+    throw new Error(submitFailureMessage(body));
   const id = workflow.v2 ? body.taskId : body.data && body.data.taskId;
   if (typeof id !== "string" || !/^\d+$/.test(id)) throw new Error("Video submission did not return a valid taskId");
   return {
