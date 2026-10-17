@@ -48,6 +48,9 @@ const usageLogsSearchSchema = z.object({
   upstreamRequestId: z.string().optional().catch(''),
   startTime: z.number().optional(),
   endTime: z.number().optional(),
+  promptSearch: z.string().optional().catch(''),
+  promptModel: z.string().optional().catch(''),
+  promptUsername: z.string().optional().catch(''),
 })
 
 export const Route = createFileRoute('/_authenticated/usage-logs/$section')({
