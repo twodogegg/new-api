@@ -45,6 +45,8 @@ curl 'https://api.darl.cn/v1/videos' \
 
 创建仅接受 JSON。参考 URL 须能被公网直接下载，不支持本地路径或 base64。不接受 `megapixels`、`upscale` 或其他未列出的字段。
 
+也接受 H3 原生请求体：`content` 数组承载提示词与参考素材，`duration` 代替 `seconds`，`ratio` 代替 `aspect_ratio`，`resolution` 可写 `"768P"`。`content` 与扁平的 `reference_*` 字段不能混用；`first_frame`、`last_frame` 角色不支持。字段对照见 [MiniMax H3](./h3#h3-原生请求体)。
+
 ## 查询与下载
 
 使用创建返回的网关任务 ID：

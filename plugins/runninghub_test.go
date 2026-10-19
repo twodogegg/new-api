@@ -60,30 +60,31 @@ func TestRunningHubVideoSubmission(t *testing.T) {
 	value, err := plugin.Engine.Call(t.Context(), "buildSubmitRequest", ctx)
 	require.NoError(t, err)
 	descriptor := alibabaObject(t, value)
-	assert.Equal(t, "https://www.runninghub.cn/task/openapi/ai-app/run", descriptor["url"])
+	assert.Equal(t, "https://www.runninghub.cn/openapi/v2/run/ai-app/2110357037929558018", descriptor["url"])
 	assert.Equal(t, "POST", descriptor["method"])
-	assert.NotContains(t, descriptor["headers"], "Authorization")
+	assert.Equal(t, "Bearer test-vendor-key", descriptor["headers"].(map[string]any)["Authorization"])
 	body := descriptor["body"].(map[string]any)
-	assert.Equal(t, "2093984226331938818", body["webappId"])
 	assert.Equal(t, "plus", body["instanceType"])
 	assert.NotContains(t, body, "usePersonalQueue")
-	assert.Equal(t, "test-vendor-key", body["apiKey"])
+	assert.NotContains(t, body, "apiKey")
+	assert.NotContains(t, body, "webappId")
 	nodes := body["nodeInfoList"].([]any)
-	require.Len(t, nodes, 15)
+	require.Len(t, nodes, 16)
 	assert.Equal(t, map[string]any{"nodeId": "259", "fieldName": "value", "fieldValue": "10"}, nodes[3])
-	assert.Equal(t, map[string]any{"nodeId": "51", "fieldName": "image", "fieldValue": "https://cdn.example/reference.jpg"}, nodes[5])
-	assert.Equal(t, "None", nodes[6].(map[string]any)["fieldValue"])
-	assert.Equal(t, "None", nodes[14].(map[string]any)["fieldValue"])
-	assert.Equal(t, "1.5", nodes[4].(map[string]any)["fieldValue"])
+	assert.Equal(t, map[string]any{"nodeId": "261", "fieldName": "scheduler", "fieldValue": "simple"}, nodes[4])
+	assert.Equal(t, map[string]any{"nodeId": "261", "fieldName": "steps", "fieldValue": "12"}, nodes[5])
+	assert.Equal(t, map[string]any{"nodeId": "51", "fieldName": "image", "fieldValue": "https://cdn.example/reference.jpg"}, nodes[6])
+	assert.Equal(t, "None", nodes[7].(map[string]any)["fieldValue"])
+	assert.Equal(t, "None", nodes[15].(map[string]any)["fieldValue"])
 
 	value, err = plugin.Engine.Call(t.Context(), "parseSubmitResponse", ctx, map[string]any{
-		"body": map[string]any{"code": 0, "data": map[string]any{"taskId": "2108562974439596034", "taskStatus": "QUEUED"}},
+		"body": map[string]any{"taskId": "2108562974439596034", "status": "QUEUED"},
 	})
 	require.NoError(t, err)
 	parsed := alibabaObject(t, value)
 	assert.Equal(t, "2108562974439596034", parsed["taskId"])
 	assert.Equal(t, map[string]any{"seconds": float64(10)}, parsed["state"])
-	assert.Equal(t, map[string]any{"status": "QUEUED"}, parsed["taskData"])
+	assert.Equal(t, map[string]any{"taskId": "2108562974439596034", "status": "QUEUED"}, parsed["taskData"])
 	value, err = plugin.Engine.Call(t.Context(), "buildQueryRequest", map[string]any{
 		"baseUrl": "https://www.runninghub.cn", "apiKey": "test-vendor-key", "taskId": parsed["taskId"],
 	})
@@ -97,7 +98,7 @@ func TestRunningHubVideoSubmission(t *testing.T) {
 	// Preserve long UTF-16 input and normalize both resolution presets repeatedly.
 	prompt := strings.Repeat("猫🐈", 3000)
 	for _, modelName := range []string{"minimax-h3-standard", "minimax-h3-flash"} {
-		for _, tc := range []struct{ resolution, standardMP, flashMP string }{{"480", "0.17", "0.4"}, {"768", "0.45", "1"}} {
+		for _, tc := range []struct{ resolution, standardMP, flashMP string }{{"480", "0.4", "0.4"}, {"768", "1", "1"}} {
 			for _, ratio := range []string{"16:9", "9:16"} {
 				decoded, err := plugin.Engine.CallPath(t.Context(), "protocols", []string{"openai_video", "decodeRequest"}, map[string]any{
 					"model": modelName, "body": map[string]any{"kind": "json", "value": map[string]any{"prompt": prompt, "resolution": tc.resolution, "aspect_ratio": ratio}},
@@ -111,7 +112,8 @@ func TestRunningHubVideoSubmission(t *testing.T) {
 				if modelName == "minimax-h3-flash" {
 					expectedMP = tc.flashMP
 				} else {
-					assert.Equal(t, "1.5", nodes[4].(map[string]any)["fieldValue"])
+					assert.Equal(t, "simple", nodes[4].(map[string]any)["fieldValue"])
+					assert.Equal(t, "12", nodes[5].(map[string]any)["fieldValue"])
 				}
 				assert.Equal(t, expectedMP, nodes[1].(map[string]any)["fieldValue"])
 			}
@@ -261,11 +263,11 @@ func TestRunningHubMediaReferences(t *testing.T) {
 	value, err := plugin.Engine.Call(t.Context(), "buildSubmitRequest", ctx)
 	require.NoError(t, err)
 	nodes := alibabaObject(t, value)["body"].(map[string]any)["nodeInfoList"].([]any)
-	require.Len(t, nodes, 15)
-	assert.Equal(t, image, nodes[5].(map[string]any)["fieldValue"])
-	assert.Equal(t, audio, nodes[11].(map[string]any)["fieldValue"])
-	assert.Equal(t, video, nodes[14].(map[string]any)["fieldValue"])
-	for _, node := range append(nodes[6:11], nodes[12:14]...) {
+	require.Len(t, nodes, 16)
+	assert.Equal(t, image, nodes[6].(map[string]any)["fieldValue"])
+	assert.Equal(t, audio, nodes[12].(map[string]any)["fieldValue"])
+	assert.Equal(t, video, nodes[15].(map[string]any)["fieldValue"])
+	for _, node := range append(nodes[7:12], nodes[13:15]...) {
 		assert.Equal(t, "None", node.(map[string]any)["fieldValue"], "unused nodes stay cleared")
 	}
 
@@ -294,6 +296,76 @@ func TestRunningHubMediaReferences(t *testing.T) {
 		}},
 	})
 	require.Error(t, err)
+}
+
+func TestRunningHubAcceptsNativeH3Content(t *testing.T) {
+	plugin := newRunningHubPlugin(t)
+	const image = "https://media.example/uploads/reference.png"
+
+	// H3 native clients send content/duration/ratio and "768P"; both the prompt
+	// and reference media must reach the workflow nodes unchanged.
+	decoded, err := plugin.Engine.CallPath(t.Context(), "protocols", []string{"openai_video", "decodeRequest"}, map[string]any{
+		"model": "minimax-h3-standard", "body": map[string]any{"kind": "json", "value": map[string]any{
+			"model": "minimax-h3-standard",
+			"content": []any{
+				map[string]any{"type": "text", "text": "<Picture 1> 中的人物在花园散步。"},
+				map[string]any{"type": "image_url", "role": "reference_image", "image_url": map[string]any{"url": image}},
+			},
+			"resolution": "768P", "duration": 14, "ratio": "16:9",
+		}},
+	})
+	require.NoError(t, err)
+	request := alibabaObject(t, decoded)["requestBody"].(map[string]any)
+	assert.Equal(t, "<Picture 1> 中的人物在花园散步。", request["prompt"])
+	assert.Equal(t, float64(14), request["seconds"])
+	assert.Equal(t, "768", request["resolution"])
+	assert.Equal(t, "16:9", request["aspect_ratio"])
+	assert.Equal(t, []any{image}, request["reference_images"])
+
+	value, err := plugin.Engine.Call(t.Context(), "buildSubmitRequest", map[string]any{
+		"baseUrl": "https://www.runninghub.cn", "apiKey": "test-vendor-key", "requestBody": request,
+	})
+	require.NoError(t, err)
+	nodes := alibabaObject(t, value)["body"].(map[string]any)["nodeInfoList"].([]any)
+	assert.Equal(t, "1", nodes[1].(map[string]any)["fieldValue"])
+	assert.Equal(t, "16:9 (Widescreen)", nodes[2].(map[string]any)["fieldValue"])
+	assert.Equal(t, "14", nodes[3].(map[string]any)["fieldValue"])
+	assert.Equal(t, image, nodes[6].(map[string]any)["fieldValue"])
+
+	usage, err := plugin.Engine.Call(t.Context(), "extractUsage", map[string]any{"requestBody": request})
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"seconds": float64(14)}, alibabaObject(t, usage))
+
+	// The flash workflow takes several reference videos from the same array.
+	decoded, err = plugin.Engine.CallPath(t.Context(), "protocols", []string{"openai_video", "decodeRequest"}, map[string]any{
+		"model": "minimax-h3-flash", "body": map[string]any{"kind": "json", "value": map[string]any{
+			"content": []any{
+				map[string]any{"type": "text", "text": "a garden"},
+				map[string]any{"type": "video_url", "role": "reference_video", "video_url": map[string]any{"url": "https://media.example/1.mp4"}},
+				map[string]any{"type": "video_url", "video_url": map[string]any{"url": "https://media.example/2.mp4"}},
+			},
+			"duration": 5,
+		}},
+	})
+	require.NoError(t, err)
+	request = alibabaObject(t, decoded)["requestBody"].(map[string]any)
+	assert.Equal(t, []any{"https://media.example/1.mp4", "https://media.example/2.mp4"}, request["reference_videos"])
+
+	// Mixed encodings and frame roles would silently change the workflow input.
+	for _, body := range []map[string]any{
+		{"content": []any{map[string]any{"type": "text", "text": "garden"}}, "reference_images": []any{image}},
+		{"content": []any{map[string]any{"type": "text", "text": "garden"}}, "prompt": "other"},
+		{"content": []any{map[string]any{"type": "text", "text": "garden"}}, "duration": 5, "seconds": 6},
+		{"content": []any{map[string]any{"type": "text", "text": "garden"}}, "ratio": "9:16", "aspect_ratio": "16:9"},
+		{"content": []any{map[string]any{"type": "image_url", "role": "first_frame", "image_url": map[string]any{"url": image}}}},
+		{"content": []any{map[string]any{"type": "text", "text": " "}}},
+		{"content": []any{map[string]any{"type": "text", "text": "garden"}}, "resolution": "720P"},
+	} {
+		_, err := plugin.Engine.CallPath(t.Context(), "protocols", []string{"openai_video", "decodeRequest"}, map[string]any{
+			"model": "minimax-h3-standard", "body": map[string]any{"kind": "json", "value": body},
+		})
+		require.Error(t, err)
+	}
 }
 
 func TestRunningHubFlashWorkflow(t *testing.T) {

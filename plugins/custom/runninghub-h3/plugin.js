@@ -1,6 +1,6 @@
 const WORKFLOWS = {
   "minimax-h3-standard": {
-    id: "2093984226331938818",
+    id: "2110357037929558018",
     images: ["51", "49", "50", "43", "19", "23"],
     audio: ["48", "14", "15"],
     videos: ["27"],
@@ -10,7 +10,12 @@ const WORKFLOWS = {
     secondsNode: "259",
     aspectRatio: "16:9",
     resolution: "480",
-    megapixels: { 480: 0.17, 768: 0.45 },
+    megapixels: { 480: 0.4, 768: 1 },
+    apiV2: true,
+    schedulerNode: "261",
+    scheduler: "simple",
+    steps: 12,
+    instanceType: "plus",
   },
   "minimax-h3-flash": {
     id: "2108950814713798657",
@@ -37,7 +42,7 @@ export const meta = {
   key: "runninghub-h3",
   name: "MiniMax H3",
   icon: "text:H3",
-  version: "1.4.1",
+  version: "1.5.0",
   author: { name: "new-api" },
   description: { en: "MiniMax H3 video generation", zh: "生成 MiniMax H3 视频" },
   baseUrl: "https://www.runninghub.cn",
@@ -75,41 +80,111 @@ function mediaURLs(value, max, name) {
   });
 }
 
+// H3 native clients send the prompt and media inside a `content` array with
+// `duration` and `ratio`. Only reference roles map onto these workflows; frame
+// roles would silently become references, so they are rejected by name.
+function nativeContent(content) {
+  if (!Array.isArray(content) || content.length === 0) throw new Error("content must be a non-empty array");
+  const texts = [];
+  const images = [];
+  const audios = [];
+  const videos = [];
+  for (const item of content) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) throw new Error("content items must be objects");
+    const role = item.role === undefined ? "" : item.role;
+    if (typeof role !== "string") throw new Error("content role must be a string");
+    if (item.type === "text") {
+      if (typeof item.text !== "string" || !item.text.trim()) throw new Error("content text must not be empty");
+      texts.push(item.text);
+      continue;
+    }
+    let field;
+    let expectedRole;
+    let urls;
+    if (item.type === "image_url") {
+      field = "image_url";
+      expectedRole = "reference_image";
+      urls = images;
+    } else if (item.type === "video_url") {
+      field = "video_url";
+      expectedRole = "reference_video";
+      urls = videos;
+    } else if (item.type === "audio_url") {
+      field = "audio_url";
+      expectedRole = "reference_audio";
+      urls = audios;
+    } else {
+      throw new Error("Unsupported content type: " + String(item.type));
+    }
+    if (role !== "" && role !== expectedRole) throw new Error("content " + item.type + " role must be " + expectedRole);
+    const media = item[field];
+    if (!media || typeof media !== "object" || typeof media.url !== "string") throw new Error("content " + item.type + " must contain url");
+    urls.push(media.url);
+  }
+  return { prompt: texts.join("\n"), images: images, audios: audios, videos: videos };
+}
+
+// Accept both the workflow preset ("480"/"768") and the H3 native unit suffix
+// ("480P"/"768P").
+function videoResolution(value) {
+  const resolution = typeof value === "string" ? value.trim().replace(/[Pp]$/, "") : value;
+  if (!["480", "768"].includes(resolution)) throw new Error("resolution must be 480 or 768");
+  return resolution;
+}
+
 function videoRequest(body, model) {
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("JSON object required");
   const modelName = model || body.model || "minimax-h3-standard";
   if (!Object.hasOwn(WORKFLOWS, modelName)) throw new Error("Unsupported H3 model");
   const workflow = WORKFLOWS[modelName];
-  const fields = ["model", "prompt", "seconds", "resolution", "aspect_ratio", "reference_images", "reference_audio", "reference_video"];
+  const fields = ["model", "prompt", "seconds", "duration", "resolution", "aspect_ratio", "ratio", "content", "reference_images", "reference_audio", "reference_video"];
   if (workflow.v2) {
     fields.push("reference_videos");
   }
   for (const key of Object.keys(body)) {
     if (!fields.includes(key)) throw new Error("Unsupported H3 field: " + key);
   }
-  if (typeof body.prompt !== "string" || !body.prompt.trim()) throw new Error("prompt is required");
+  const content = body.content === undefined ? null : nativeContent(body.content);
+  if (content) {
+    for (const key of ["reference_images", "reference_audio", "reference_video", "reference_videos"]) {
+      if (body[key] !== undefined) throw new Error("Use content or " + key + ", not both");
+    }
+    if (content.prompt && body.prompt !== undefined && String(body.prompt).trim() !== content.prompt.trim())
+      throw new Error("Use prompt or content text, not both");
+    if (!workflow.v2 && content.videos.length > 1) throw new Error("This model accepts one reference video");
+  }
+  const prompt = content && content.prompt ? content.prompt : body.prompt;
+  if (typeof prompt !== "string" || !prompt.trim()) throw new Error("prompt is required");
   // Both workflows support 4–15 seconds; validate before usage reservation.
-  const seconds = numberField(body.seconds, 10, "seconds", 4, 15);
+  if (body.seconds !== undefined && body.duration !== undefined && Number(body.seconds) !== Number(body.duration))
+    throw new Error("Use seconds or duration, not both");
+  const seconds = numberField(body.seconds === undefined ? body.duration : body.seconds, 10, "seconds", 4, 15);
   if (!Number.isInteger(seconds)) throw new Error("seconds must be an integer");
-  const aspectRatio = body.aspect_ratio === undefined ? workflow.aspectRatio : body.aspect_ratio;
-  if (typeof aspectRatio !== "string" || !Object.hasOwn(ASPECT_RATIOS, aspectRatio)) throw new Error("Unsupported aspect_ratio");
+  if (body.aspect_ratio !== undefined && body.ratio !== undefined && body.aspect_ratio !== body.ratio)
+    throw new Error("Use aspect_ratio or ratio, not both");
+  const aspectRatio = body.aspect_ratio !== undefined ? body.aspect_ratio : body.ratio === undefined ? workflow.aspectRatio : body.ratio;
+  if (typeof aspectRatio !== "string" || !Object.hasOwn(ASPECT_RATIOS, aspectRatio)) throw new Error("aspect_ratio must be 16:9 or 9:16");
   const video = body.reference_video === undefined || body.reference_video === "" ? "" : mediaURLs([body.reference_video], 1, "reference_video")[0];
   const request = {
     model: modelName,
-    prompt: body.prompt,
+    prompt: prompt,
     seconds: seconds,
-    resolution: body.resolution === undefined ? workflow.resolution : body.resolution,
+    resolution: videoResolution(body.resolution === undefined ? workflow.resolution : body.resolution),
     aspect_ratio: aspectRatio,
-    reference_images: mediaURLs(body.reference_images, workflow.images.length, "reference_images"),
-    reference_audio: mediaURLs(body.reference_audio, 3, "reference_audio"),
+    reference_images: mediaURLs(content ? content.images : body.reference_images, workflow.images.length, "reference_images"),
+    reference_audio: mediaURLs(content ? content.audios : body.reference_audio, 3, "reference_audio"),
     // Clear unused nodes so the workflow's example images cannot leak into
     // a caller's generation. RunningHub uses None for optional media inputs.
     reference_video: video,
   };
-  if (!["480", "768"].includes(request.resolution)) throw new Error("resolution must be 480 or 768");
-  if (!workflow.v2) return request;
+  if (!workflow.v2) {
+    if (content && content.videos.length) request.reference_video = mediaURLs(content.videos, 1, "reference_video")[0];
+    return request;
+  }
   if (video && body.reference_videos !== undefined) throw new Error("Use reference_video or reference_videos, not both");
-  request.reference_videos = mediaURLs(body.reference_videos === undefined ? (video ? [video] : []) : body.reference_videos, 3, "reference_videos");
+  request.reference_videos = content && content.videos.length
+    ? mediaURLs(content.videos, 3, "reference_videos")
+    : mediaURLs(body.reference_videos === undefined ? (video ? [video] : []) : body.reference_videos, 3, "reference_videos");
   delete request.reference_video;
   return request;
 }
@@ -141,7 +216,10 @@ export function buildSubmitRequest(ctx) {
     { nodeId: workflow.resolutionNode, fieldName: "aspect_ratio", fieldValue: ASPECT_RATIOS[request.aspect_ratio] },
     { nodeId: workflow.secondsNode, fieldName: "value", fieldValue: String(request.seconds) },
   ];
-  if (!workflow.v2) nodes.push({ nodeId: "283", fieldName: "value", fieldValue: "1.5" });
+  if (workflow.schedulerNode) {
+    nodes.push({ nodeId: workflow.schedulerNode, fieldName: "scheduler", fieldValue: workflow.scheduler });
+    nodes.push({ nodeId: workflow.schedulerNode, fieldName: "steps", fieldValue: String(workflow.steps) });
+  }
   for (let i = 0; i < workflow.images.length; i++)
     nodes.push({ nodeId: workflow.images[i], fieldName: "image", fieldValue: request.reference_images[i] || "None" });
   for (let i = 0; i < workflow.audio.length; i++)
@@ -149,12 +227,12 @@ export function buildSubmitRequest(ctx) {
   const videos = workflow.v2 ? request.reference_videos : [request.reference_video];
   for (let i = 0; i < workflow.videos.length; i++)
     nodes.push({ nodeId: workflow.videos[i], fieldName: "video", fieldValue: videos[i] || "None" });
-  if (workflow.v2) {
+  if (workflow.apiV2 || workflow.v2) {
     return {
       url: ctx.baseUrl.replace(/\/+$/, "") + "/openapi/v2/run/ai-app/" + workflow.id,
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: "Bearer " + ctx.apiKey },
-      body: { nodeInfoList: nodes, instanceType: "default" },
+      body: { nodeInfoList: nodes, instanceType: workflow.instanceType || "default" },
     };
   }
   return {
@@ -171,15 +249,15 @@ export function parseSubmitResponse(ctx, response) {
   const workflow = WORKFLOWS[request.model];
   if (
     !body ||
-    (!workflow.v2 && body.code !== 0) ||
-    (workflow.v2 && (body.errorCode || body.status === "FAILED" || (body.code !== undefined && body.code !== 0)))
+    (!workflow.apiV2 && !workflow.v2 && body.code !== 0) ||
+    ((workflow.apiV2 || workflow.v2) && (body.errorCode || body.status === "FAILED" || (body.code !== undefined && body.code !== 0)))
   )
     throw new Error(submitFailureMessage(body));
-  const id = workflow.v2 ? body.taskId : body.data && body.data.taskId;
+  const id = workflow.apiV2 || workflow.v2 ? body.taskId : body.data && body.data.taskId;
   if (typeof id !== "string" || !/^\d+$/.test(id)) throw new Error("Video submission did not return a valid taskId");
   return {
     taskId: id,
-    taskData: workflow.v2 ? body : { status: body.data.taskStatus || "QUEUED" },
+    taskData: workflow.apiV2 || workflow.v2 ? body : { status: body.data.taskStatus || "QUEUED" },
     state: { seconds: request.seconds },
   };
 }
