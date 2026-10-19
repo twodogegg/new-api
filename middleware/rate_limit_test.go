@@ -290,3 +290,34 @@ func TestGlobalWebRateLimitCountsFrontendFilesInStaticBucket(t *testing.T) {
 		assert.Equal(t, "1", webCount)
 	})
 }
+
+// A zero limit disables the file transfer limiters instead of rejecting every
+// request. The Redis path would otherwise fail on a non-positive maximum and the
+// in-memory path would let nothing through.
+func TestFileTransferRateLimitsAreDisabledByZero(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, redisEnabled := range []bool{false, true} {
+		t.Run(map[bool]string{false: "in-memory", true: "redis"}[redisEnabled], func(t *testing.T) {
+			if redisEnabled {
+				useRateLimitMiniRedis(t)
+			}
+			previousUpload, previousDownload := common.UploadRateLimitNum, common.DownloadRateLimitNum
+			common.UploadRateLimitNum, common.DownloadRateLimitNum = 0, 0
+			t.Cleanup(func() {
+				common.UploadRateLimitNum, common.DownloadRateLimitNum = previousUpload, previousDownload
+			})
+
+			router := gin.New()
+			require.NoError(t, router.SetTrustedProxies(nil))
+			router.POST("/upload", UploadRateLimit(), func(c *gin.Context) { c.Status(http.StatusNoContent) })
+			router.GET("/download", DownloadRateLimit(), func(c *gin.Context) { c.Status(http.StatusNoContent) })
+
+			for range 3 {
+				assert.Equal(t, http.StatusNoContent, performRateLimitRequest(router, "/download", "192.0.2.60:12345").Code)
+			}
+			recorder := httptest.NewRecorder()
+			router.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/upload", nil))
+			assert.Equal(t, http.StatusNoContent, recorder.Code)
+		})
+	}
+}

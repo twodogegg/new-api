@@ -241,10 +241,12 @@ var (
 	CriticalRateLimitNum            = 20
 	CriticalRateLimitDuration int64 = 20 * 60
 
-	UploadRateLimitNum            = 10
+	// File transfer rate limits are disabled; authenticated file access still
+	// keeps payload-size and permission checks.
+	UploadRateLimitNum            = 0
 	UploadRateLimitDuration int64 = 60
 
-	DownloadRateLimitNum            = 10
+	DownloadRateLimitNum            = 0
 	DownloadRateLimitDuration int64 = 60
 
 	// Per-user search rate limit (applies after authentication, keyed by user ID)
