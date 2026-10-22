@@ -111,18 +111,47 @@ func taskPromptOptimizerUserMessage(prompt string, request map[string]any) strin
 			builder.WriteString(fmt.Sprintf("\n- %s: %v", field.label, value))
 		}
 	}
+	// Reference media decides the prompt structure: frames and references use
+	// different H3 field sets. A decoded plugin request holds these as []any
+	// (a JS array), not []string, so count by element rather than by Go type.
 	for _, field := range []struct{ key, label string }{
 		{"reference_images", "reference images"},
 		{"reference_audio", "reference audio"},
 		{"reference_video", "reference videos"},
 		{"reference_videos", "reference videos"},
 	} {
-		values, ok := request[field.key].([]string)
-		if ok && len(values) > 0 {
-			builder.WriteString(fmt.Sprintf("\n- %s: %d", field.label, len(values)))
+		if count := jsonArrayLength(request[field.key]); count > 0 {
+			builder.WriteString(fmt.Sprintf("\n- %s: %d", field.label, count))
 		}
 	}
+	hasVisualReference := jsonArrayLength(request["reference_images"]) > 0 ||
+		jsonArrayLength(request["reference_video"]) > 0 ||
+		jsonArrayLength(request["reference_videos"]) > 0
+	if hasVisualReference {
+		builder.WriteString("\n- reference media present: yes (a reference image or video is attached; use the reference field set, not the text-only one)")
+	} else {
+		builder.WriteString("\n- reference media present: no (text-only)")
+	}
 	return builder.String()
+}
+
+// jsonArrayLength counts the elements of a JSON array regardless of how it was
+// decoded: a task plugin hook returns []any, while an internal caller may build
+// []string. A non-array (or nil) counts as zero.
+func jsonArrayLength(value any) int {
+	switch values := value.(type) {
+	case []any:
+		return len(values)
+	case []string:
+		return len(values)
+	case string:
+		if strings.TrimSpace(values) == "" {
+			return 0
+		}
+		return 1
+	default:
+		return 0
+	}
 }
 
 func requestOptimizedTaskPrompt(ctx context.Context, client *http.Client, optimizer kitdto.TaskPromptOptimizer, userMessage string) (string, error) {

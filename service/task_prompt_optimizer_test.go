@@ -122,3 +122,70 @@ func TestTaskPromptOptimizerValidation(t *testing.T) {
 	resolved := valid()
 	assert.Equal(t, kitdto.DefaultTaskPromptOptimizerTimeoutSeconds, int(resolved.Timeout().Seconds()))
 }
+
+func TestTaskPromptOptimizerUserMessageCountsReferenceMedia(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		request map[string]any
+		want    []string
+		absent  []string
+	}{
+		{
+			// A decoded task plugin request holds a JS array as []any; the
+			// optimizer must recognize it, or it announces a text-only request
+			// and the model returns the three-field text-only structure.
+			name: "decoded plugin request with a reference image",
+			request: map[string]any{
+				"prompt": "a leaf", "seconds": 4,
+				"reference_images": []any{"https://media.example/a.png"},
+			},
+			want:   []string{"reference images: 1", "reference media present: yes"},
+			absent: []string{"reference media present: no"},
+		},
+		{
+			name: "reference video array",
+			request: map[string]any{
+				"prompt": "a leaf", "reference_videos": []any{"https://media.example/a.mp4", "https://media.example/b.mp4"},
+			},
+			want:   []string{"reference videos: 2", "reference media present: yes"},
+			absent: []string{"reference media present: no"},
+		},
+		{
+			name: "single reference video string",
+			request: map[string]any{
+				"prompt": "a leaf", "reference_video": "https://media.example/a.mp4",
+			},
+			want:   []string{"reference videos: 1", "reference media present: yes"},
+			absent: []string{"reference media present: no"},
+		},
+		{
+			name: "text only",
+			request: map[string]any{
+				"prompt": "a leaf", "seconds": 4, "reference_images": []any{},
+			},
+			want:   []string{"reference media present: no"},
+			absent: []string{"reference images:", "reference media present: yes"},
+		},
+		{
+			name: "audio reference does not make it a visual reference",
+			request: map[string]any{
+				"prompt": "a leaf", "reference_audio": []any{"https://media.example/a.flac"},
+			},
+			want:   []string{"reference audio: 1", "reference media present: no"},
+			absent: []string{"reference media present: yes"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			message := taskPromptOptimizerUserMessage(tc.request["prompt"].(string), tc.request)
+			for _, fragment := range tc.want {
+				assert.Contains(t, message, fragment)
+			}
+			for _, fragment := range tc.absent {
+				assert.NotContains(t, message, fragment)
+			}
+			if _, hasSeconds := tc.request["seconds"]; hasSeconds {
+				assert.Contains(t, message, "duration seconds")
+			}
+		})
+	}
+}
