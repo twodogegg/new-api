@@ -373,7 +373,7 @@ func TestRunningHubPromptOptimizedVariantSharesStandardWorkflow(t *testing.T) {
 	// The variant exists only as a routing identity: a channel's prompt
 	// optimizer matches on the model name, so the plain and optimized variants
 	// need distinct names while the vendor workflow stays identical.
-	for _, modelName := range []string{"minimax-h3-standard", "minimax-h3"} {
+	for _, modelName := range []string{"minimax-h3-standard", "minimax-h3-optimized"} {
 		decoded, err := plugin.Engine.CallPath(t.Context(), "protocols", []string{"openai_video", "decodeRequest"}, map[string]any{
 			"model": modelName, "body": map[string]any{"kind": "json", "value": map[string]any{
 				"model": modelName, "prompt": "a garden", "seconds": 4, "resolution": "768", "aspect_ratio": "9:16",
@@ -399,7 +399,7 @@ func TestRunningHubPromptOptimizedVariantSharesStandardWorkflow(t *testing.T) {
 func TestRunningHubFlashWorkflow(t *testing.T) {
 	plugin := newRunningHubPlugin(t)
 	assert.Contains(t, plugin.Meta.Models, "minimax-h3-standard")
-	assert.Contains(t, plugin.Meta.Models, "minimax-h3")
+	assert.Contains(t, plugin.Meta.Models, "minimax-h3-optimized")
 	assert.Contains(t, plugin.Meta.Models, "minimax-h3-flash")
 	body := map[string]any{
 		"model": "minimax-h3-flash", "prompt": strings.Repeat("猫🐈", 3000), "seconds": 13,

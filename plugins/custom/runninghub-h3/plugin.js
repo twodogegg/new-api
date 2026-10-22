@@ -20,8 +20,10 @@ const WORKFLOWS = {
   // Same workflow as minimax-h3-standard. The distinct name exists so a
   // channel can serve one variant whose prompt is rewritten by the channel's
   // task prompt optimizer and one that forwards the caller's wording verbatim;
-  // a shared model name would apply the optimizer to both.
-  "minimax-h3": {
+  // a shared model name would apply the optimizer to both. The name cannot be
+  // "minimax-h3": plugin model names are compared case-insensitively, and the
+  // built-in hailuo plugin already declares MiniMax-H3.
+  "minimax-h3-optimized": {
     id: "2110357037929558018",
     images: ["51", "49", "50", "43", "19", "23"],
     audio: ["48", "14", "15"],
