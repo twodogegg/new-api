@@ -26,6 +26,13 @@ func SetVideoRouter(router *gin.Engine) {
 	// Video content proxy is registered by SetTaskPluginProtocolRouter
 	// (GET /v1/videos/:task_id/content -> controller.VideoProxy).
 
+	// Prompt optimization returns the rewritten prompt without creating a
+	// video task. It resolves the channel itself, so no distributor runs here.
+	promptRouter := router.Group("/v1")
+	promptRouter.Use(middleware.RouteTag("relay"))
+	promptRouter.Use(middleware.TokenAuth(), middleware.SystemPerformanceCheck())
+	promptRouter.POST("/prompts/optimize", controller.OptimizePromptHandler)
+
 	videoV1Router := router.Group("/v1")
 	videoV1Router.Use(middleware.RouteTag("relay"))
 	videoV1Router.Use(middleware.TokenAuth(), middleware.Distribute())

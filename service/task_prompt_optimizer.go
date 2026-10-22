@@ -53,8 +53,28 @@ type taskPromptOptimizerChatRequest struct {
 }
 
 type taskPromptOptimizerChatMessage struct {
-	Role    string `json:"role"`
-	Content string `json:"content"`
+	Role string `json:"role"`
+	// Content is a plain string for text-only calls, or an OpenAI-compatible
+	// content array when reference frames are attached.
+	Content any `json:"content"`
+}
+
+// TaskPromptOptimizerContentPart is one entry of an OpenAI-compatible
+// multimodal content array.
+type TaskPromptOptimizerContentPart struct {
+	Type     string                           `json:"type"`
+	Text     string                           `json:"text,omitempty"`
+	ImageURL *TaskPromptOptimizerContentImage `json:"image_url,omitempty"`
+}
+
+type TaskPromptOptimizerContentImage struct {
+	URL    string `json:"url"`
+	Detail string `json:"detail,omitempty"`
+}
+
+// NewTaskPromptOptimizerContentImage builds an image part for a URL or data URI.
+func NewTaskPromptOptimizerContentImage(url string) *TaskPromptOptimizerContentImage {
+	return &TaskPromptOptimizerContentImage{URL: url, Detail: "high"}
 }
 
 type taskPromptOptimizerChatResponse struct {
@@ -85,7 +105,7 @@ func OptimizeTaskPrompt(ctx context.Context, optimizer kitdto.TaskPromptOptimize
 	if err != nil {
 		return err
 	}
-	optimized, err := requestOptimizedTaskPrompt(ctx, client, optimizer, taskPromptOptimizerUserMessage(prompt, request))
+	optimized, err := RequestOptimizedTaskPrompt(ctx, client, optimizer, taskPromptOptimizerUserMessage(prompt, request))
 	if err != nil {
 		return err
 	}
@@ -154,7 +174,10 @@ func jsonArrayLength(value any) int {
 	}
 }
 
-func requestOptimizedTaskPrompt(ctx context.Context, client *http.Client, optimizer kitdto.TaskPromptOptimizer, userMessage string) (string, error) {
+// RequestOptimizedTaskPrompt rewrites a prompt with the configured optimizer.
+// userContent is a plain string for text-only input, or a content-part array
+// that carries reference frames alongside their timestamps.
+func RequestOptimizedTaskPrompt(ctx context.Context, client *http.Client, optimizer kitdto.TaskPromptOptimizer, userContent any) (string, error) {
 	systemPrompt := strings.TrimSpace(optimizer.SystemPrompt)
 	if systemPrompt == "" {
 		systemPrompt = defaultTaskPromptOptimizerSystemPrompt
@@ -163,7 +186,7 @@ func requestOptimizedTaskPrompt(ctx context.Context, client *http.Client, optimi
 		Model: optimizer.Model,
 		Messages: []taskPromptOptimizerChatMessage{
 			{Role: "system", Content: systemPrompt},
-			{Role: "user", Content: userMessage},
+			{Role: "user", Content: userContent},
 		},
 	})
 	if err != nil {
