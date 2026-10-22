@@ -1109,14 +1109,25 @@ func UpdateChannel(c *gin.Context) {
 
 	baseURLFromPluginDefault := channel.Type == constant.ChannelTypeTaskPlugin &&
 		(channel.BaseURL == nil || strings.TrimSpace(*channel.BaseURL) == "")
-	// 使用统一的校验函数
-	if err := validateChannel(&channel.Channel, false); err != nil {
-		common.ApiError(c, err)
-		return
-	}
 	// Preserve existing ChannelInfo to ensure multi-key channels keep correct state even if the client does not send ChannelInfo in the request.
 	originChannel, err := model.GetChannelById(channel.Id, true)
 	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	// The read APIs never return a stored credential, so an empty one in an
+	// update means "unchanged" rather than "clear". This has to run before
+	// validation, or a save that leaves the key blank fails as incomplete.
+	if _, settingProvided := requestData["setting"]; settingProvided {
+		if setting := channel.GetSetting(); setting.TaskPromptOptimizer != nil && setting.TaskPromptOptimizer.APIKey == "" {
+			if origin := originChannel.GetSetting().TaskPromptOptimizer; origin != nil {
+				setting.TaskPromptOptimizer.APIKey = origin.APIKey
+				channel.SetSetting(setting)
+			}
+		}
+	}
+	// 使用统一的校验函数
+	if err := validateChannel(&channel.Channel, false); err != nil {
 		common.ApiError(c, err)
 		return
 	}
@@ -1143,16 +1154,6 @@ func UpdateChannel(c *gin.Context) {
 
 	// Always copy the original ChannelInfo so that fields like IsMultiKey and MultiKeySize are retained.
 	channel.ChannelInfo = originChannel.ChannelInfo
-	// The read APIs never return the optimizer key, so an empty one means
-	// "unchanged" rather than "clear": keep the stored credential.
-	if settingProvided {
-		if setting := channel.GetSetting(); setting.TaskPromptOptimizer != nil && setting.TaskPromptOptimizer.APIKey == "" {
-			if origin := originChannel.GetSetting().TaskPromptOptimizer; origin != nil {
-				setting.TaskPromptOptimizer.APIKey = origin.APIKey
-				channel.SetSetting(setting)
-			}
-		}
-	}
 
 	if channelHasSensitiveChanges(&channel, originChannel, requestData) &&
 		!authz.Can(c.GetInt("id"), c.GetInt("role"), authz.ChannelSensitiveWrite) {

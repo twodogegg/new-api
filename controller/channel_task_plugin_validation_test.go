@@ -1,12 +1,18 @@
 package controller
 
 import (
+	"bytes"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
+	kitdto "github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -112,4 +118,81 @@ export function parseTaskResult() { return {}; }
 	setting := `{"task_extend_plugin_keys":["gateway-ext-a"]}`
 	channel := &model.Channel{Type: constant.ChannelTypeOpenAI, Setting: &setting}
 	require.ErrorContains(t, validateChannel(channel, false), "only supported on New API channels")
+}
+
+// TestUpdateChannelKeepsStoredOptimizerKeyWhenBlank covers the drawer contract:
+// the read APIs never return the optimizer key, so submitting the form with the
+// field left blank must keep the stored credential instead of failing as an
+// incomplete configuration.
+func TestUpdateChannelKeepsStoredOptimizerKeyWhenBlank(t *testing.T) {
+	db := setupModelListControllerTestDB(t)
+	require.NoError(t, db.AutoMigrate(&model.Channel{}))
+
+	source := `
+export const meta = {apiVersion: 1, key: "runninghub-h3", name: "H3", version: "1.6.0", author: {name: "Test"}, models: ["minimax-h3-optimized"], fetchMode: "per_task"};
+export function buildSubmitRequest() { return {}; }
+export function parseSubmitResponse() { return {}; }
+export function buildQueryRequest() { return {}; }
+export function parseTaskResult() { return {}; }
+`
+	_, err := jsplugin.DefaultRegistry.Register(source, jsplugin.Options{})
+	require.NoError(t, err)
+	t.Cleanup(func() { jsplugin.DefaultRegistry.Unregister("runninghub-h3") })
+
+	baseURL := "https://www.runninghub.cn"
+	optimizer := kitdto.TaskPromptOptimizer{
+		Enabled: true, Models: []string{"minimax-h3-optimized"},
+		BaseURL: "https://api.example.com/v1", APIKey: "stored-key", Model: "deepseek-v4.1-flash",
+	}
+	require.NoError(t, optimizer.Validate())
+	setting := kitdto.ChannelSettings{TaskPluginKey: "runninghub-h3", TaskPromptOptimizer: &optimizer}
+	stored, err := common.Marshal(setting)
+	require.NoError(t, err)
+
+	channel := &model.Channel{
+		Type: constant.ChannelTypeTaskPlugin, Name: "h3", Key: "vendor-key",
+		BaseURL: &baseURL, Models: "minimax-h3-optimized", Group: "default", Setting: common.GetPointer(string(stored)),
+	}
+	require.NoError(t, db.Create(channel).Error)
+
+	// The drawer resubmits the same setting with an empty key.
+	blank := optimizer
+	blank.APIKey = ""
+	resubmitted := kitdto.ChannelSettings{TaskPluginKey: "runninghub-h3", TaskPromptOptimizer: &blank}
+	body, err := common.Marshal(map[string]any{
+		"id": channel.Id, "type": channel.Type, "name": channel.Name,
+		"base_url": baseURL, "models": channel.Models, "group": channel.Group,
+		"setting": string(mustMarshal(t, resubmitted)),
+	})
+	require.NoError(t, err)
+
+	gin.SetMode(gin.TestMode)
+	recorder := httptest.NewRecorder()
+	ctx, _ := gin.CreateTestContext(recorder)
+	ctx.Request = httptest.NewRequest(http.MethodPut, "/api/channel/", bytes.NewBuffer(body))
+	ctx.Request.Header.Set("Content-Type", "application/json")
+	ctx.Set("id", 1)
+	ctx.Set("role", common.RoleRootUser)
+	UpdateChannel(ctx)
+
+	var response struct {
+		Success bool   `json:"success"`
+		Message string `json:"message"`
+	}
+	require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &response))
+	require.True(t, response.Success, response.Message)
+
+	saved, err := model.GetChannelById(channel.Id, true)
+	require.NoError(t, err)
+	persisted := saved.GetSetting().TaskPromptOptimizer
+	require.NotNil(t, persisted)
+	assert.Equal(t, "stored-key", persisted.APIKey, "a blank key must keep the stored credential")
+	assert.Equal(t, []string{"minimax-h3-optimized"}, persisted.Models)
+}
+
+func mustMarshal(t *testing.T, value any) []byte {
+	t.Helper()
+	encoded, err := common.Marshal(value)
+	require.NoError(t, err)
+	return encoded
 }
