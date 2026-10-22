@@ -7397,6 +7397,20 @@
     "Prompt requests will appear here after they are captured.": "Запросы появятся здесь после сохранения.",
     "The request body was truncated.": "Тело запроса было усечено.",
     "Try again later.": "Повторите попытку позже.",
-    "Ended": "Окончание"
+    "Ended": "Окончание",
+    "Task prompt optimizer": "Оптимизатор запроса задачи",
+    "Rewrite the prompt of the listed models with a chat model before submitting the task": "Переписывать запрос указанных моделей с помощью чат-модели перед отправкой задачи",
+    "Optimized models": "Оптимизируемые модели",
+    "Comma-separated model names. Other models on this channel keep the original prompt.": "Имена моделей через запятую. Остальные модели этого канала используют исходный запрос.",
+    "Optimizer base URL": "Базовый URL оптимизатора",
+    "OpenAI-compatible base URL. The request is sent to /chat/completions.": "Базовый URL, совместимый с OpenAI. Запрос отправляется на /chat/completions.",
+    "Optimizer model": "Модель оптимизатора",
+    "Optimizer API key": "Ключ API оптимизатора",
+    "Leave blank to keep the saved key": "Оставьте пустым, чтобы сохранить текущий ключ",
+    "Optimizer instructions": "Инструкции оптимизатора",
+    "Leave blank to use the built-in H3 prompt writing instructions": "Оставьте пустым, чтобы использовать встроенные инструкции H3",
+    "Optimizer timeout (seconds)": "Тайм-аут оптимизатора (секунды)",
+    "Zero uses the default of {{seconds}} seconds.": "Ноль означает значение по умолчанию — {{seconds}} секунд.",
+    "A failed optimization keeps the original prompt and only logs a warning.": "При неудачной оптимизации сохраняется исходный запрос и записывается только предупреждение."
   }
 }

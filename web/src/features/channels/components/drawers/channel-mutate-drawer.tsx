@@ -304,6 +304,13 @@ const SENSITIVE_FORM_FIELDS = [
   'responses_websocket_enabled',
   'system_prompt',
   'system_prompt_override',
+  'task_prompt_optimizer_enabled',
+  'task_prompt_optimizer_models',
+  'task_prompt_optimizer_base_url',
+  'task_prompt_optimizer_api_key',
+  'task_prompt_optimizer_model',
+  'task_prompt_optimizer_system_prompt',
+  'task_prompt_optimizer_timeout_seconds',
   'allow_service_tier',
   'disable_store',
   'allow_safety_identifier',
@@ -1947,6 +1954,172 @@ export function ChannelMutateDrawer({
         </FormItem>
       )}
     />
+  )
+
+  const taskPromptOptimizerFields = (
+    <div className='space-y-4'>
+      <FormField
+        control={form.control}
+        name='task_prompt_optimizer_enabled'
+        render={({ field }) => (
+          <FormItem className='flex items-center justify-between px-4 py-3'>
+            <div className='space-y-0.5'>
+              <FormLabel>{t('Task prompt optimizer')}</FormLabel>
+              <FormDescription>
+                {t(
+                  'Rewrite the prompt of the listed models with a chat model before submitting the task'
+                )}
+              </FormDescription>
+            </div>
+            <FormControl>
+              <Switch
+                disabled={sensitiveLocked}
+                checked={field.value}
+                onCheckedChange={field.onChange}
+              />
+            </FormControl>
+          </FormItem>
+        )}
+      />
+      {form.watch('task_prompt_optimizer_enabled') && (
+        <>
+          <FormField
+            control={form.control}
+            name='task_prompt_optimizer_models'
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel required>{t('Optimized models')}</FormLabel>
+                <FormControl>
+                  <Input
+                    placeholder='minimax-h3'
+                    disabled={sensitiveLocked}
+                    {...field}
+                  />
+                </FormControl>
+                <FormDescription>
+                  {t(
+                    'Comma-separated model names. Other models on this channel keep the original prompt.'
+                  )}
+                </FormDescription>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+          <FormField
+            control={form.control}
+            name='task_prompt_optimizer_base_url'
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel required>{t('Optimizer base URL')}</FormLabel>
+                <FormControl>
+                  <Input
+                    placeholder='https://api.example.com/v1'
+                    disabled={sensitiveLocked}
+                    {...field}
+                  />
+                </FormControl>
+                <FormDescription>
+                  {t(
+                    'OpenAI-compatible base URL. The request is sent to /chat/completions.'
+                  )}
+                </FormDescription>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+          <FormField
+            control={form.control}
+            name='task_prompt_optimizer_model'
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel required>{t('Optimizer model')}</FormLabel>
+                <FormControl>
+                  <Input
+                    placeholder='deepseek-v4.1-flash'
+                    disabled={sensitiveLocked}
+                    {...field}
+                  />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+          <FormField
+            control={form.control}
+            name='task_prompt_optimizer_api_key'
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>{t('Optimizer API key')}</FormLabel>
+                <FormControl>
+                  <Input
+                    type='password'
+                    autoComplete='new-password'
+                    placeholder={t('Leave blank to keep the saved key')}
+                    disabled={sensitiveLocked}
+                    {...field}
+                  />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+          <FormField
+            control={form.control}
+            name='task_prompt_optimizer_system_prompt'
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>{t('Optimizer instructions')}</FormLabel>
+                <FormControl>
+                  <Textarea
+                    rows={4}
+                    placeholder={t(
+                      'Leave blank to use the built-in H3 prompt writing instructions'
+                    )}
+                    disabled={sensitiveLocked}
+                    {...field}
+                  />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+          <FormField
+            control={form.control}
+            name='task_prompt_optimizer_timeout_seconds'
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>{t('Optimizer timeout (seconds)')}</FormLabel>
+                <FormControl>
+                  <Input
+                    type='number'
+                    min={0}
+                    placeholder='30'
+                    disabled={sensitiveLocked}
+                    value={field.value ?? 0}
+                    onChange={(event) =>
+                      field.onChange(Number(event.target.value) || 0)
+                    }
+                  />
+                </FormControl>
+                <FormDescription>
+                  {t('Zero uses the default of {{seconds}} seconds.', {
+                    seconds: 30,
+                  })}
+                </FormDescription>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+          <Alert>
+            <AlertDescription>
+              {t(
+                'A failed optimization keeps the original prompt and only logs a warning.'
+              )}
+            </AlertDescription>
+          </Alert>
+        </>
+      )}
+    </div>
   )
 
   const formatFields = currentType === 1 && (
@@ -4689,6 +4862,7 @@ export function ChannelMutateDrawer({
                   passthroughFields}
                 {systemPromptFields}
                 {systemPromptOverrideFields}
+                {taskPromptOptimizerFields}
               </fieldset>
             </div>
             {fieldPassthroughFields}

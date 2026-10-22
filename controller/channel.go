@@ -71,6 +71,17 @@ func clearChannelInfo(channel *model.Channel) {
 		channel.ChannelInfo.MultiKeyDisabledReason = nil
 		channel.ChannelInfo.MultiKeyDisabledTime = nil
 	}
+	// A task prompt optimizer key is a usable credential: the read APIs omit
+	// the whole channel key, so it must not leave through the setting JSON
+	// either. The drawer keeps the saved key unless the administrator types a
+	// new one, which costs no extra permission compared with the channel key.
+	if channel.Setting != nil {
+		setting := channel.GetSetting()
+		if setting.TaskPromptOptimizer != nil {
+			setting.TaskPromptOptimizer.APIKey = ""
+			channel.SetSetting(setting)
+		}
+	}
 }
 
 func channelIDsFromChannels(channels []*model.Channel) []int {
@@ -1132,6 +1143,16 @@ func UpdateChannel(c *gin.Context) {
 
 	// Always copy the original ChannelInfo so that fields like IsMultiKey and MultiKeySize are retained.
 	channel.ChannelInfo = originChannel.ChannelInfo
+	// The read APIs never return the optimizer key, so an empty one means
+	// "unchanged" rather than "clear": keep the stored credential.
+	if settingProvided {
+		if setting := channel.GetSetting(); setting.TaskPromptOptimizer != nil && setting.TaskPromptOptimizer.APIKey == "" {
+			if origin := originChannel.GetSetting().TaskPromptOptimizer; origin != nil {
+				setting.TaskPromptOptimizer.APIKey = origin.APIKey
+				channel.SetSetting(setting)
+			}
+		}
+	}
 
 	if channelHasSensitiveChanges(&channel, originChannel, requestData) &&
 		!authz.Can(c.GetInt("id"), c.GetInt("role"), authz.ChannelSensitiveWrite) {

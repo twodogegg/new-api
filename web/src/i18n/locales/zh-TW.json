@@ -7397,6 +7397,20 @@
     "Prompt requests will appear here after they are captured.": "請求被擷取後會顯示在這裡。",
     "The request body was truncated.": "請求內容已被截斷。",
     "Try again later.": "請稍後再試。",
-    "Ended": "結束時間"
+    "Ended": "結束時間",
+    "Task prompt optimizer": "任務提示詞最佳化",
+    "Rewrite the prompt of the listed models with a chat model before submitting the task": "提交任務前，用對話模型改寫指定模型的提示詞",
+    "Optimized models": "啟用最佳化的模型",
+    "Comma-separated model names. Other models on this channel keep the original prompt.": "模型名稱以逗號分隔。此渠道的其他模型仍使用原始提示詞。",
+    "Optimizer base URL": "最佳化服務 Base URL",
+    "OpenAI-compatible base URL. The request is sent to /chat/completions.": "相容 OpenAI 的 Base URL，請求會傳送到 /chat/completions。",
+    "Optimizer model": "最佳化模型",
+    "Optimizer API key": "最佳化服務金鑰",
+    "Leave blank to keep the saved key": "留空則保留已儲存的金鑰",
+    "Optimizer instructions": "最佳化指令",
+    "Leave blank to use the built-in H3 prompt writing instructions": "留空則使用內建的 H3 提示詞撰寫規範",
+    "Optimizer timeout (seconds)": "最佳化逾時（秒）",
+    "Zero uses the default of {{seconds}} seconds.": "填 0 使用預設的 {{seconds}} 秒。",
+    "A failed optimization keeps the original prompt and only logs a warning.": "最佳化失敗時保留原始提示詞，僅記錄警告日誌。"
   }
 }

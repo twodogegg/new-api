@@ -7397,6 +7397,20 @@
     "Prompt requests will appear here after they are captured.": "Les requêtes apparaîtront ici après leur capture.",
     "The request body was truncated.": "Le corps de la requête a été tronqué.",
     "Try again later.": "Réessayez plus tard.",
-    "Ended": "Fin"
+    "Ended": "Fin",
+    "Task prompt optimizer": "Optimiseur de prompt de tâche",
+    "Rewrite the prompt of the listed models with a chat model before submitting the task": "Réécrire le prompt des modèles listés avec un modèle de chat avant de soumettre la tâche",
+    "Optimized models": "Modèles optimisés",
+    "Comma-separated model names. Other models on this channel keep the original prompt.": "Noms de modèles séparés par des virgules. Les autres modèles de ce canal conservent le prompt d’origine.",
+    "Optimizer base URL": "URL de base de l’optimiseur",
+    "OpenAI-compatible base URL. The request is sent to /chat/completions.": "URL de base compatible OpenAI. La requête est envoyée à /chat/completions.",
+    "Optimizer model": "Modèle de l’optimiseur",
+    "Optimizer API key": "Clé API de l’optimiseur",
+    "Leave blank to keep the saved key": "Laisser vide pour conserver la clé enregistrée",
+    "Optimizer instructions": "Instructions de l’optimiseur",
+    "Leave blank to use the built-in H3 prompt writing instructions": "Laisser vide pour utiliser les instructions H3 intégrées",
+    "Optimizer timeout (seconds)": "Délai de l’optimiseur (secondes)",
+    "Zero uses the default of {{seconds}} seconds.": "Zéro utilise la valeur par défaut de {{seconds}} secondes.",
+    "A failed optimization keeps the original prompt and only logs a warning.": "Une optimisation échouée conserve le prompt d’origine et n’enregistre qu’un avertissement."
   }
 }

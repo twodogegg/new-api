@@ -7397,6 +7397,20 @@
     "Prompt requests will appear here after they are captured.": "Prompt requests will appear here after they are captured.",
     "The request body was truncated.": "The request body was truncated.",
     "Try again later.": "Try again later.",
-    "Ended": "Ended"
+    "Ended": "Ended",
+    "Task prompt optimizer": "Task prompt optimizer",
+    "Rewrite the prompt of the listed models with a chat model before submitting the task": "Rewrite the prompt of the listed models with a chat model before submitting the task",
+    "Optimized models": "Optimized models",
+    "Comma-separated model names. Other models on this channel keep the original prompt.": "Comma-separated model names. Other models on this channel keep the original prompt.",
+    "Optimizer base URL": "Optimizer base URL",
+    "OpenAI-compatible base URL. The request is sent to /chat/completions.": "OpenAI-compatible base URL. The request is sent to /chat/completions.",
+    "Optimizer model": "Optimizer model",
+    "Optimizer API key": "Optimizer API key",
+    "Leave blank to keep the saved key": "Leave blank to keep the saved key",
+    "Optimizer instructions": "Optimizer instructions",
+    "Leave blank to use the built-in H3 prompt writing instructions": "Leave blank to use the built-in H3 prompt writing instructions",
+    "Optimizer timeout (seconds)": "Optimizer timeout (seconds)",
+    "Zero uses the default of {{seconds}} seconds.": "Zero uses the default of {{seconds}} seconds.",
+    "A failed optimization keeps the original prompt and only logs a warning.": "A failed optimization keeps the original prompt and only logs a warning."
   }
 }

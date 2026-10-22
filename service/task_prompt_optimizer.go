@@ -1,0 +1,202 @@
+package service
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/logger"
+	kitdto "github.com/QuantumNous/new-api/relaykit/dto"
+)
+
+// maxTaskPromptOptimizerResponseBytes bounds the rewriting response so a
+// misbehaving endpoint cannot stream an unbounded body into a task request.
+const maxTaskPromptOptimizerResponseBytes = 256 << 10
+
+// maxTaskPromptOptimizerChars bounds the rewritten prompt. The value is well
+// above any real H3 prompt and keeps a runaway completion from reaching a
+// vendor workflow node.
+const maxTaskPromptOptimizerChars = 20000
+
+// defaultTaskPromptOptimizerSystemPrompt asks for the H3 prompt structure the
+// video workflows consume. A channel may replace it with its own instruction.
+const defaultTaskPromptOptimizerSystemPrompt = `You rewrite video generation requests into a MiniMax H3 prompt.
+Output only the finished prompt, with no preamble, explanation or code fence.
+
+Reply in English, but keep every dialogue, lyric and on-screen text line in its original language.
+
+When the request has no reference media, use exactly these three fields in order:
+integrated_multimodal_description: [Shot 1] ...
+overall_soundscape: ...
+non_diegetic_music: ...
+
+When the request has reference media, use exactly these six fields in order:
+subject_definitions:
+summary:
+retention_analysis:
+detailed_description:
+overall_soundscape:
+non_diegetic_music:
+
+Write shot by shot in playback order. Describe what is visible, how the subject moves, how the camera moves and follows, the physical feedback of the action, the lighting, and the synchronized sound. Keep timestamps inside the requested duration and bind every reference picture to the shot it anchors. Preserve the user's identity, wardrobe, blocking, dialogue and reference roles; add concrete detail only when the input or physical continuity supports it. Use N/A for music when none is requested.`
+
+type taskPromptOptimizerChatRequest struct {
+	Model    string                           `json:"model"`
+	Messages []taskPromptOptimizerChatMessage `json:"messages"`
+	Stream   bool                             `json:"stream"`
+}
+
+type taskPromptOptimizerChatMessage struct {
+	Role    string `json:"role"`
+	Content string `json:"content"`
+}
+
+type taskPromptOptimizerChatResponse struct {
+	Choices []struct {
+		Message struct {
+			Content string `json:"content"`
+		} `json:"message"`
+	} `json:"choices"`
+	Error *struct {
+		Message string `json:"message"`
+	} `json:"error"`
+}
+
+// OptimizeTaskPrompt rewrites the text prompt of a decoded task request in
+// place, using the channel's OpenAI-compatible chat endpoint. The caller has
+// already decided that the optimizer applies to this request.
+//
+// Only the top-level "prompt" member is read and written: a task plugin
+// decoder has already normalized native request shapes into that field, so the
+// optimizer stays independent of any vendor request body and of the parts of
+// the request that carry billing quantities.
+func OptimizeTaskPrompt(ctx context.Context, optimizer kitdto.TaskPromptOptimizer, proxy string, request map[string]any) error {
+	prompt, ok := request["prompt"].(string)
+	if !ok || strings.TrimSpace(prompt) == "" {
+		return nil
+	}
+	client, err := GetHttpClientWithProxySettings(proxy, kitdto.ChannelSettings{})
+	if err != nil {
+		return err
+	}
+	optimized, err := requestOptimizedTaskPrompt(ctx, client, optimizer, taskPromptOptimizerUserMessage(prompt, request))
+	if err != nil {
+		return err
+	}
+	request["prompt"] = optimized
+	logger.LogInfo(ctx, common.LogText("task prompt optimized model=%s prompt_chars=%d optimized_chars=%d", optimizer.Model, utf8.RuneCountInString(prompt), utf8.RuneCountInString(optimized)))
+	return nil
+}
+
+// taskPromptOptimizerUserMessage hands the model the prompt together with the
+// hard constraints of the target video, which the prompt text alone does not
+// carry.
+func taskPromptOptimizerUserMessage(prompt string, request map[string]any) string {
+	var builder strings.Builder
+	builder.WriteString("User prompt:\n")
+	builder.WriteString(prompt)
+	builder.WriteString("\n\nTarget video constraints:")
+	for _, field := range []struct{ key, label string }{
+		{"seconds", "duration seconds"},
+		{"aspect_ratio", "aspect ratio"},
+		{"resolution", "short side pixels"},
+	} {
+		if value, present := request[field.key]; present {
+			builder.WriteString(fmt.Sprintf("\n- %s: %v", field.label, value))
+		}
+	}
+	for _, field := range []struct{ key, label string }{
+		{"reference_images", "reference images"},
+		{"reference_audio", "reference audio"},
+		{"reference_video", "reference videos"},
+		{"reference_videos", "reference videos"},
+	} {
+		values, ok := request[field.key].([]string)
+		if ok && len(values) > 0 {
+			builder.WriteString(fmt.Sprintf("\n- %s: %d", field.label, len(values)))
+		}
+	}
+	return builder.String()
+}
+
+func requestOptimizedTaskPrompt(ctx context.Context, client *http.Client, optimizer kitdto.TaskPromptOptimizer, userMessage string) (string, error) {
+	systemPrompt := strings.TrimSpace(optimizer.SystemPrompt)
+	if systemPrompt == "" {
+		systemPrompt = defaultTaskPromptOptimizerSystemPrompt
+	}
+	payload, err := common.Marshal(taskPromptOptimizerChatRequest{
+		Model: optimizer.Model,
+		Messages: []taskPromptOptimizerChatMessage{
+			{Role: "system", Content: systemPrompt},
+			{Role: "user", Content: userMessage},
+		},
+	})
+	if err != nil {
+		return "", err
+	}
+	requestContext, cancel := context.WithTimeout(ctx, optimizer.Timeout())
+	defer cancel()
+	url := strings.TrimSuffix(strings.TrimSpace(optimizer.BaseURL), "/") + "/chat/completions"
+	httpRequest, err := http.NewRequestWithContext(requestContext, http.MethodPost, url, bytes.NewReader(payload))
+	if err != nil {
+		return "", err
+	}
+	httpRequest.Header.Set("Content-Type", "application/json")
+	httpRequest.Header.Set("Accept", "application/json")
+	httpRequest.Header.Set("Authorization", "Bearer "+strings.TrimSpace(optimizer.APIKey))
+	response, err := client.Do(httpRequest)
+	if err != nil {
+		return "", fmt.Errorf("prompt optimizer request failed: %w", err)
+	}
+	defer response.Body.Close()
+	body, readErr := io.ReadAll(io.LimitReader(response.Body, maxTaskPromptOptimizerResponseBytes+1))
+	if readErr != nil {
+		return "", fmt.Errorf("prompt optimizer response unreadable: %w", readErr)
+	}
+	if len(body) > maxTaskPromptOptimizerResponseBytes {
+		return "", fmt.Errorf("prompt optimizer response exceeds %d bytes", maxTaskPromptOptimizerResponseBytes)
+	}
+	var parsed taskPromptOptimizerChatResponse
+	if err = common.Unmarshal(body, &parsed); err != nil {
+		return "", fmt.Errorf("prompt optimizer returned a non-JSON response (HTTP %d)", response.StatusCode)
+	}
+	if response.StatusCode != http.StatusOK {
+		detail := response.Status
+		if parsed.Error != nil && strings.TrimSpace(parsed.Error.Message) != "" {
+			detail = strings.TrimSpace(parsed.Error.Message)
+		}
+		return "", fmt.Errorf("prompt optimizer failed: %s", detail)
+	}
+	if len(parsed.Choices) == 0 {
+		return "", errors.New("prompt optimizer returned no completion")
+	}
+	optimized := unwrapOptimizedPrompt(parsed.Choices[0].Message.Content)
+	if optimized == "" {
+		return "", errors.New("prompt optimizer returned an empty prompt")
+	}
+	if utf8.RuneCountInString(optimized) > maxTaskPromptOptimizerChars {
+		return "", fmt.Errorf("prompt optimizer returned more than %d characters", maxTaskPromptOptimizerChars)
+	}
+	return optimized, nil
+}
+
+// unwrapOptimizedPrompt drops a Markdown fence and surrounding whitespace that
+// some models add even when asked for plain text.
+func unwrapOptimizedPrompt(value string) string {
+	trimmed := strings.TrimSpace(value)
+	opening, after, found := strings.Cut(trimmed, "\n")
+	if !found || !strings.HasPrefix(opening, "```") {
+		return trimmed
+	}
+	closing := strings.LastIndex(after, "```")
+	if closing < 0 {
+		return trimmed
+	}
+	return strings.TrimSpace(after[:closing])
+}

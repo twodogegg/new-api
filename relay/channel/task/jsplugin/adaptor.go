@@ -159,6 +159,18 @@ func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycom
 	}
 	request, hasRequest := c.Get("task_request")
 	hasUsageProfiles := len(a.plugin.Meta.UsageProfiles) > 0
+	// A channel-level optimizer rewrites the decoded prompt before the submit
+	// descriptor is built, so the vendor nodes and the task log both carry the
+	// optimized text. A failure leaves the user's own prompt in place: paying
+	// for a video is worse than shipping the prompt the caller wrote.
+	if hasRequest && info.HasChannelMeta() && info.ChannelSetting.TaskPromptOptimizer.AppliesTo(info.OriginModelName) {
+		body, isObject := request.(map[string]any)
+		if isObject {
+			if err := service.OptimizeTaskPrompt(c.Request.Context(), *info.ChannelSetting.TaskPromptOptimizer, info.ChannelSetting.Proxy, body); err != nil {
+				logger.LogWarn(c, common.LogText("task_prompt_optimizer model=%s channel_id=%d failed, keeping the original prompt: %s", info.OriginModelName, info.ChannelId, err.Error()))
+			}
+		}
+	}
 	if hasRequest && !hasUsageProfiles {
 		if err := a.validateResolvedUsageRequest(request); err != nil {
 			return service.TaskErrorWrapperLocal(err, "plugin_usage_invalid", http.StatusBadRequest)

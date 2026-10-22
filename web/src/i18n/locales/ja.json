@@ -7397,6 +7397,20 @@
     "Prompt requests will appear here after they are captured.": "プロンプトは記録後にここへ表示されます。",
     "The request body was truncated.": "リクエスト本文は切り詰められています。",
     "Try again later.": "後でもう一度お試しください。",
-    "Ended": "終了"
+    "Ended": "終了",
+    "Task prompt optimizer": "タスクプロンプト最適化",
+    "Rewrite the prompt of the listed models with a chat model before submitting the task": "タスク送信前に、対象モデルのプロンプトをチャットモデルで書き換えます",
+    "Optimized models": "最適化するモデル",
+    "Comma-separated model names. Other models on this channel keep the original prompt.": "モデル名はカンマ区切り。このチャネルの他のモデルは元のプロンプトを使用します。",
+    "Optimizer base URL": "最適化サービスのベース URL",
+    "OpenAI-compatible base URL. The request is sent to /chat/completions.": "OpenAI 互換のベース URL。リクエストは /chat/completions に送信されます。",
+    "Optimizer model": "最適化モデル",
+    "Optimizer API key": "最適化サービスの API キー",
+    "Leave blank to keep the saved key": "空欄の場合は保存済みのキーを使用します",
+    "Optimizer instructions": "最適化の指示",
+    "Leave blank to use the built-in H3 prompt writing instructions": "空欄の場合は組み込みの H3 プロンプト作成ガイドを使用します",
+    "Optimizer timeout (seconds)": "最適化のタイムアウト（秒）",
+    "Zero uses the default of {{seconds}} seconds.": "0 の場合は既定の {{seconds}} 秒を使用します。",
+    "A failed optimization keeps the original prompt and only logs a warning.": "最適化に失敗した場合は元のプロンプトを使用し、警告ログのみを記録します。"
   }
 }

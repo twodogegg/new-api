@@ -274,6 +274,14 @@ export const channelFormSchema = z
     responses_websocket_enabled: z.boolean().optional(),
     system_prompt: z.string().optional(),
     system_prompt_override: z.boolean().optional(),
+    // Task prompt optimizer (stored in setting JSON)
+    task_prompt_optimizer_enabled: z.boolean().optional(),
+    task_prompt_optimizer_models: z.string().optional(),
+    task_prompt_optimizer_base_url: z.string().optional(),
+    task_prompt_optimizer_api_key: z.string().optional(),
+    task_prompt_optimizer_model: z.string().optional(),
+    task_prompt_optimizer_system_prompt: z.string().optional(),
+    task_prompt_optimizer_timeout_seconds: z.number().int().optional(),
     // Type-specific settings (stored in settings JSON)
     is_enterprise_account: z.boolean().optional(), // OpenRouter specific
     vertex_key_type: z.enum(['json', 'api_key']).optional(), // Vertex AI specific
@@ -466,6 +474,13 @@ export const CHANNEL_FORM_DEFAULT_VALUES: ChannelFormValues = {
   responses_websocket_enabled: false,
   system_prompt: '',
   system_prompt_override: false,
+  task_prompt_optimizer_enabled: false,
+  task_prompt_optimizer_models: '',
+  task_prompt_optimizer_base_url: '',
+  task_prompt_optimizer_api_key: '',
+  task_prompt_optimizer_model: '',
+  task_prompt_optimizer_system_prompt: '',
+  task_prompt_optimizer_timeout_seconds: 0,
   // Type-specific settings
   is_enterprise_account: false,
   vertex_key_type: 'json',
@@ -511,6 +526,13 @@ export function transformChannelToFormDefaults(
     responses_websocket_enabled: false,
     system_prompt: '',
     system_prompt_override: false,
+    task_prompt_optimizer_enabled: false,
+    task_prompt_optimizer_models: '',
+    task_prompt_optimizer_base_url: '',
+    task_prompt_optimizer_api_key: '',
+    task_prompt_optimizer_model: '',
+    task_prompt_optimizer_system_prompt: '',
+    task_prompt_optimizer_timeout_seconds: 0,
   }
 
   if (channel.setting) {
@@ -534,6 +556,7 @@ export function transformChannelToFormDefaults(
           parsed.responses_websocket_enabled === true,
         system_prompt: parsed.system_prompt || '',
         system_prompt_override: parsed.system_prompt_override || false,
+        ...parseTaskPromptOptimizer(parsed.task_prompt_optimizer),
       }
     } catch (error) {
       // eslint-disable-next-line no-console
@@ -644,6 +667,58 @@ export function transformChannelToFormDefaults(
 }
 
 /**
+ * Flattens the stored task prompt optimizer into the drawer's flat fields. The
+ * channel read APIs never return the optimizer key, so the form starts empty and
+ * an unchanged empty value means "keep the stored credential".
+ */
+function parseTaskPromptOptimizer(value: unknown) {
+  const optimizer =
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : {}
+  const models = Array.isArray(optimizer.models)
+    ? optimizer.models.filter(
+        (model): model is string => typeof model === 'string'
+      )
+    : []
+  return {
+    task_prompt_optimizer_enabled: optimizer.enabled === true,
+    task_prompt_optimizer_models: models.join(','),
+    task_prompt_optimizer_base_url:
+      typeof optimizer.base_url === 'string' ? optimizer.base_url : '',
+    task_prompt_optimizer_api_key: '',
+    task_prompt_optimizer_model:
+      typeof optimizer.model === 'string' ? optimizer.model : '',
+    task_prompt_optimizer_system_prompt:
+      typeof optimizer.system_prompt === 'string'
+        ? optimizer.system_prompt
+        : '',
+    task_prompt_optimizer_timeout_seconds:
+      typeof optimizer.timeout_seconds === 'number'
+        ? optimizer.timeout_seconds
+        : 0,
+  }
+}
+
+function buildTaskPromptOptimizer(formData: ChannelFormValues) {
+  if (!formData.task_prompt_optimizer_enabled) return undefined
+  const models = (formData.task_prompt_optimizer_models || '')
+    .split(/[,\n]/)
+    .map((model) => model.trim())
+    .filter(Boolean)
+  return {
+    enabled: true,
+    models,
+    base_url: (formData.task_prompt_optimizer_base_url || '').trim(),
+    // An empty key keeps the stored credential instead of clearing it.
+    api_key: (formData.task_prompt_optimizer_api_key || '').trim(),
+    model: (formData.task_prompt_optimizer_model || '').trim(),
+    system_prompt: (formData.task_prompt_optimizer_system_prompt || '').trim(),
+    timeout_seconds: formData.task_prompt_optimizer_timeout_seconds || 0,
+  }
+}
+
+/**
  * Build the setting JSON string from form extra settings
  */
 export function buildSettingJSON(formData: ChannelFormValues): string {
@@ -668,6 +743,7 @@ export function buildSettingJSON(formData: ChannelFormValues): string {
       formData.responses_websocket_enabled === true,
     system_prompt: formData.system_prompt || '',
     system_prompt_override: formData.system_prompt_override || false,
+    task_prompt_optimizer: buildTaskPromptOptimizer(formData),
   }
 
   const protocol = normalizeHttpProtocol(formData.http_protocol)

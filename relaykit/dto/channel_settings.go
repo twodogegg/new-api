@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/QuantumNous/new-api/relaykit/types"
 )
@@ -35,6 +36,86 @@ type ChannelSettings struct {
 	// TLSInsecureSkipVerify accepts upstream certificates that fail
 	// verification, such as self-signed ones, for this channel only.
 	TLSInsecureSkipVerify bool `json:"tls_insecure_skip_verify,omitempty"`
+	// TaskPromptOptimizer rewrites the text prompt of matching task requests
+	// with an OpenAI-compatible chat completion before the request is decoded
+	// into a vendor submission. Credentials stay on the channel and never
+	// travel into task plugin source.
+	TaskPromptOptimizer *TaskPromptOptimizer `json:"task_prompt_optimizer,omitempty"`
+}
+
+// TaskPromptOptimizer configures the per-channel task prompt optimizer.
+// Enabled alone would be a silent no-op, so a usable configuration also needs
+// a base URL, a model and an API key; validation happens when the channel is
+// saved.
+type TaskPromptOptimizer struct {
+	Enabled bool `json:"enabled,omitempty"`
+	// Models lists the models whose text prompt is rewritten. A request for any
+	// other model keeps its prompt and skips the extra call, so one channel may
+	// serve both an optimized and a plain variant of the same vendor workflow.
+	Models  []string `json:"models,omitempty"`
+	BaseURL string   `json:"base_url,omitempty"`
+	APIKey  string   `json:"api_key,omitempty"`
+	Model   string   `json:"model,omitempty"`
+	// SystemPrompt is the rewriting instruction. Empty falls back to the
+	// optimizer's built-in H3 prompt-writing instructions.
+	SystemPrompt string `json:"system_prompt,omitempty"`
+	// TimeoutSeconds bounds the rewriting call. Zero uses the default.
+	TimeoutSeconds int `json:"timeout_seconds,omitempty"`
+}
+
+const (
+	DefaultTaskPromptOptimizerTimeoutSeconds = 30
+	MaxTaskPromptOptimizerTimeoutSeconds     = 300
+)
+
+// AppliesTo reports whether the optimizer rewrites requests for the model.
+func (o *TaskPromptOptimizer) AppliesTo(model string) bool {
+	if o == nil || !o.Enabled {
+		return false
+	}
+	for _, declared := range o.Models {
+		if declared == model {
+			return true
+		}
+	}
+	return false
+}
+
+func (o *TaskPromptOptimizer) Timeout() time.Duration {
+	seconds := o.TimeoutSeconds
+	if seconds <= 0 {
+		seconds = DefaultTaskPromptOptimizerTimeoutSeconds
+	}
+	return time.Duration(seconds) * time.Second
+}
+
+// Validate rejects a configuration that could not rewrite anything, and bounds
+// the timeout before it can reach a request.
+func (o *TaskPromptOptimizer) Validate() error {
+	if o == nil || !o.Enabled {
+		return nil
+	}
+	for _, model := range o.Models {
+		if strings.TrimSpace(model) != model || model == "" {
+			return fmt.Errorf("task prompt optimizer models must be non-empty names")
+		}
+	}
+	if len(o.Models) == 0 {
+		return fmt.Errorf("task prompt optimizer requires at least one model")
+	}
+	if parsed, err := url.Parse(strings.TrimSpace(o.BaseURL)); err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+		return fmt.Errorf("task prompt optimizer base URL must be an absolute http(s) URL")
+	}
+	if strings.TrimSpace(o.APIKey) == "" {
+		return fmt.Errorf("task prompt optimizer requires an API key")
+	}
+	if strings.TrimSpace(o.Model) == "" {
+		return fmt.Errorf("task prompt optimizer requires a model")
+	}
+	if o.TimeoutSeconds < 0 || o.TimeoutSeconds > MaxTaskPromptOptimizerTimeoutSeconds {
+		return fmt.Errorf("task prompt optimizer timeout must be between 0 and %d seconds", MaxTaskPromptOptimizerTimeoutSeconds)
+	}
+	return nil
 }
 
 // BindsTaskPlugin reports whether the channel is bound to the task plugin,

@@ -64,6 +64,13 @@ const CONFIGURATION_BLOCKS = {
       'ollama_openai_chat',
       'system_prompt',
       'system_prompt_override',
+      'task_prompt_optimizer_enabled',
+      'task_prompt_optimizer_models',
+      'task_prompt_optimizer_base_url',
+      'task_prompt_optimizer_model',
+      'task_prompt_optimizer_api_key',
+      'task_prompt_optimizer_system_prompt',
+      'task_prompt_optimizer_timeout_seconds',
     ],
   },
   fieldPassthrough: {
@@ -159,7 +166,8 @@ export function getChannelConfigurationState(
         values.responses_websocket_enabled) ||
       (values.type === CHANNEL_TYPE_OLLAMA && values.ollama_openai_chat) ||
       values.system_prompt?.trim() ||
-      values.system_prompt_override
+      values.system_prompt_override ||
+      values.task_prompt_optimizer_enabled
     ),
     fieldPassthrough: Boolean(
       ((openaiPassthrough || claudePassthrough) &&

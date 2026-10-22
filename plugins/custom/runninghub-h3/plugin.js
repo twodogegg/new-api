@@ -17,6 +17,28 @@ const WORKFLOWS = {
     steps: 12,
     instanceType: "plus",
   },
+  // Same workflow as minimax-h3-standard. The distinct name exists so a
+  // channel can serve one variant whose prompt is rewritten by the channel's
+  // task prompt optimizer and one that forwards the caller's wording verbatim;
+  // a shared model name would apply the optimizer to both.
+  "minimax-h3": {
+    id: "2110357037929558018",
+    images: ["51", "49", "50", "43", "19", "23"],
+    audio: ["48", "14", "15"],
+    videos: ["27"],
+    promptNode: "263",
+    promptField: "text",
+    resolutionNode: "252",
+    secondsNode: "259",
+    aspectRatio: "16:9",
+    resolution: "480",
+    megapixels: { 480: 0.4, 768: 1 },
+    apiV2: true,
+    schedulerNode: "261",
+    scheduler: "simple",
+    steps: 12,
+    instanceType: "plus",
+  },
   "minimax-h3-flash": {
     id: "2108950814713798657",
     images: ["172", "173", "139", "167", "137", "171", "186", "188", "187"],
@@ -42,7 +64,7 @@ export const meta = {
   key: "runninghub-h3",
   name: "MiniMax H3",
   icon: "text:H3",
-  version: "1.5.0",
+  version: "1.6.0",
   author: { name: "new-api" },
   description: { en: "MiniMax H3 video generation", zh: "生成 MiniMax H3 视频" },
   baseUrl: "https://www.runninghub.cn",

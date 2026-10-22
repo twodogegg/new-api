@@ -7397,6 +7397,20 @@
     "Prompt requests will appear here after they are captured.": "Yêu cầu sẽ xuất hiện tại đây sau khi được ghi lại.",
     "The request body was truncated.": "Nội dung yêu cầu đã bị cắt bớt.",
     "Try again later.": "Vui lòng thử lại sau.",
-    "Ended": "Kết thúc"
+    "Ended": "Kết thúc",
+    "Task prompt optimizer": "Tối ưu prompt tác vụ",
+    "Rewrite the prompt of the listed models with a chat model before submitting the task": "Viết lại prompt của các mô hình được liệt kê bằng mô hình hội thoại trước khi gửi tác vụ",
+    "Optimized models": "Mô hình được tối ưu",
+    "Comma-separated model names. Other models on this channel keep the original prompt.": "Tên mô hình cách nhau bằng dấu phẩy. Các mô hình khác trên kênh này giữ nguyên prompt gốc.",
+    "Optimizer base URL": "Base URL của bộ tối ưu",
+    "OpenAI-compatible base URL. The request is sent to /chat/completions.": "Base URL tương thích OpenAI. Yêu cầu được gửi tới /chat/completions.",
+    "Optimizer model": "Mô hình tối ưu",
+    "Optimizer API key": "Khóa API của bộ tối ưu",
+    "Leave blank to keep the saved key": "Để trống để giữ khóa đã lưu",
+    "Optimizer instructions": "Hướng dẫn tối ưu",
+    "Leave blank to use the built-in H3 prompt writing instructions": "Để trống để dùng hướng dẫn viết prompt H3 có sẵn",
+    "Optimizer timeout (seconds)": "Thời gian chờ tối ưu (giây)",
+    "Zero uses the default of {{seconds}} seconds.": "Giá trị 0 dùng mặc định {{seconds}} giây.",
+    "A failed optimization keeps the original prompt and only logs a warning.": "Khi tối ưu thất bại, prompt gốc được giữ lại và chỉ ghi cảnh báo."
   }
 }
