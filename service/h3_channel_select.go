@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/model"
 )
@@ -50,7 +52,32 @@ func getSatisfiedChannel(param *RetryParam, group string, retry int) (*model.Cha
 	}
 
 	filters := GetChannelConstraints(param.Ctx).Filters
-	fallback, err := model.GetRandomSatisfiedChannel(group, param.ModelName, retry, filters)
+	var fallback *model.Channel
+	var err error
+	used := param.Ctx.GetStringSlice("use_channel")
+	_, pinned, _ := GetChannelConstraints(param.Ctx).ResolvedPin()
+	if len(used) > 0 && !pinned {
+		excluded := make([]int, 0, len(used))
+		for _, value := range used {
+			if id, err := strconv.Atoi(value); err == nil {
+				excluded = append(excluded, id)
+			}
+		}
+		candidateFilters := append([]dto.ChannelFilter(nil), filters...)
+		candidateFilters = append(candidateFilters, dto.ChannelFilter{Kind: dto.FilterExcludeChannels, ExcludedChannelIDs: excluded})
+		fallback, err = model.GetRandomSatisfiedChannel(group, param.ModelName, 0, candidateFilters)
+		if err != nil {
+			return nil, err
+		}
+		if fallback != nil {
+			// Keep H3 load selection within the same untried candidate pool.
+			filters = candidateFilters
+		}
+	}
+	if fallback == nil {
+		// Preserve existing retries when every eligible channel has been tried.
+		fallback, err = model.GetRandomSatisfiedChannel(group, param.ModelName, retry, filters)
+	}
 	if err != nil || fallback == nil || !isUnifiedVideo || fallback.Type != constant.ChannelTypeMiniMax {
 		return fallback, err
 	}

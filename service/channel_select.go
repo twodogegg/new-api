@@ -146,7 +146,11 @@ func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, 
 			}
 			logger.LogDebug(param.Ctx, "Auto selecting group: %s, priorityRetry: %d", autoGroup, priorityRetry)
 
-			channel, _ = getSatisfiedChannel(param, autoGroup, priorityRetry)
+			channel, err = getSatisfiedChannel(param, autoGroup, priorityRetry)
+			if err != nil {
+				logger.LogError(param.Ctx, common.LogText("Auto group %s channel selection failed: %v", autoGroup, err))
+				channel = nil
+			}
 			if channel == nil {
 				// Current group has no available channel for this model, try next group
 				// 当前分组没有该模型的可用渠道，尝试下一个分组
