@@ -56,6 +56,8 @@ const WORKFLOWS = {
     v2: true,
   },
 };
+// A separate routing identity lets the channel optimizer target only this variant.
+WORKFLOWS["minimax-h3-flash-optimized"] = WORKFLOWS["minimax-h3-flash"];
 const ASPECT_RATIOS = {
   "9:16": "9:16 (Portrait Widescreen)",
   "16:9": "16:9 (Widescreen)",
@@ -66,7 +68,7 @@ export const meta = {
   key: "runninghub-h3",
   name: "MiniMax H3",
   icon: "text:H3",
-  version: "1.6.0",
+  version: "1.7.0",
   author: { name: "new-api" },
   description: { en: "MiniMax H3 video generation", zh: "生成 MiniMax H3 视频" },
   baseUrl: "https://www.runninghub.cn",

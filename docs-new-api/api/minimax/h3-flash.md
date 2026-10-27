@@ -47,6 +47,23 @@ curl 'https://api.darl.cn/v1/videos' \
 
 也接受 H3 原生请求体：`content` 数组承载提示词与参考素材，`duration` 代替 `seconds`，`ratio` 代替 `aspect_ratio`，`resolution` 可写 `"768P"`。`content` 与扁平的 `reference_*` 字段不能混用；`first_frame`、`last_frame` 角色不支持。字段对照见 [MiniMax H3](./h3#h3-原生请求体)。
 
+## 提示词自动优化
+
+将 `model` 改为 `minimax-h3-flash-optimized`，即可使用 Flash 的提示词优化版。它与 `minimax-h3-flash` 共用工作流、参数限制和默认值，提交前由渠道配置的提示词优化器改写 `prompt`。
+
+渠道需要同时支持 `minimax-h3-flash-optimized`，并将它加入已启用的提示词优化器的模型名单。优化器可复用 `minimax-h3-optimized` 的对话模型、密钥和系统提示词；仅更换请求模型名不会自动启用优化。
+
+```json
+{
+  "model": "minimax-h3-flash-optimized",
+  "prompt": "<Picture 1> 中的人物在花园散步。",
+  "seconds": 4,
+  "reference_images": ["https://media.example.com/reference.jpg"]
+}
+```
+
+优化只改写提示词，参考素材、时长、分辨率和比例保持不变；优化失败时保留原文继续生成。未启用优化或未匹配模型名单时，按普通 Flash 请求处理。只获取优化后的提示词、不创建视频任务时，可使用 [提示词优化接口](./h3)，`model` 同样传 `minimax-h3-flash-optimized`。
+
 ## 查询与下载
 
 使用创建返回的网关任务 ID：

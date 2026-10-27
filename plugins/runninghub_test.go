@@ -368,31 +368,43 @@ func TestRunningHubAcceptsNativeH3Content(t *testing.T) {
 	}
 }
 
-func TestRunningHubPromptOptimizedVariantSharesStandardWorkflow(t *testing.T) {
+func TestRunningHubPromptOptimizedVariantsShareBaseWorkflows(t *testing.T) {
 	plugin := newRunningHubPlugin(t)
-	// The variant exists only as a routing identity: a channel's prompt
-	// optimizer matches on the model name, so the plain and optimized variants
-	// need distinct names while the vendor workflow stays identical.
-	for _, modelName := range []string{"minimax-h3-standard", "minimax-h3-optimized"} {
-		decoded, err := plugin.Engine.CallPath(t.Context(), "protocols", []string{"openai_video", "decodeRequest"}, map[string]any{
-			"model": modelName, "body": map[string]any{"kind": "json", "value": map[string]any{
-				"model": modelName, "prompt": "a garden", "seconds": 4, "resolution": "768", "aspect_ratio": "9:16",
-			}},
+	for _, tc := range []struct{ base, optimized, workflow string }{
+		{"minimax-h3-standard", "minimax-h3-optimized", "2110357037929558018"},
+		{"minimax-h3-flash", "minimax-h3-flash-optimized", "2108950814713798657"},
+	} {
+		t.Run(tc.optimized, func(t *testing.T) {
+			optimizer := kitdto.TaskPromptOptimizer{Enabled: true, Models: []string{tc.optimized}}
+			assert.True(t, optimizer.AppliesTo(tc.optimized))
+			assert.False(t, optimizer.AppliesTo(tc.base), "the plain variant keeps the caller's prompt")
+			var descriptors []map[string]any
+			for _, modelName := range []string{tc.base, tc.optimized} {
+				assert.Contains(t, plugin.Meta.Models, modelName)
+				decoded, err := plugin.Engine.CallPath(t.Context(), "protocols", []string{"openai_video", "decodeRequest"}, map[string]any{
+					"model": modelName, "body": map[string]any{"kind": "json", "value": map[string]any{
+						"model": modelName, "prompt": "a garden", "seconds": 4, "resolution": "768", "aspect_ratio": "9:16",
+						"reference_images": []any{"https://media.example/a.jpg"}, "reference_video": "https://media.example/a.mp4",
+					}},
+				})
+				require.NoError(t, err)
+				intent := alibabaObject(t, decoded)
+				assert.Equal(t, modelName, intent["model"])
+				ctx := map[string]any{
+					"model": modelName, "baseUrl": "https://www.runninghub.cn", "apiKey": "test-vendor-key",
+					"requestBody": intent["requestBody"],
+				}
+				value, err := plugin.Engine.Call(t.Context(), "buildSubmitRequest", ctx)
+				require.NoError(t, err)
+				descriptor := alibabaObject(t, value)
+				assert.Equal(t, "https://www.runninghub.cn/openapi/v2/run/ai-app/"+tc.workflow, descriptor["url"])
+				descriptors = append(descriptors, descriptor)
+				usage, err := plugin.Engine.Call(t.Context(), "extractUsage", ctx)
+				require.NoError(t, err)
+				assert.Equal(t, map[string]any{"seconds": float64(4)}, alibabaObject(t, usage))
+			}
+			assert.Equal(t, descriptors[0], descriptors[1], "optimized variants must preserve every upstream field")
 		})
-		require.NoError(t, err)
-		value, err := plugin.Engine.Call(t.Context(), "buildSubmitRequest", map[string]any{
-			"model": modelName, "baseUrl": "https://www.runninghub.cn", "apiKey": "test-vendor-key",
-			"requestBody": alibabaObject(t, decoded)["requestBody"],
-		})
-		require.NoError(t, err)
-		descriptor := alibabaObject(t, value)
-		assert.Equal(t, "https://www.runninghub.cn/openapi/v2/run/ai-app/2110357037929558018", descriptor["url"], modelName)
-		nodes := descriptor["body"].(map[string]any)["nodeInfoList"].([]any)
-		assert.Equal(t, "a garden", nodes[0].(map[string]any)["fieldValue"], modelName)
-		assert.Equal(t, "1", nodes[1].(map[string]any)["fieldValue"], modelName)
-		assert.Equal(t, "9:16 (Portrait Widescreen)", nodes[2].(map[string]any)["fieldValue"], modelName)
-		assert.Equal(t, "4", nodes[3].(map[string]any)["fieldValue"], modelName)
-		assert.Equal(t, "simple", nodes[4].(map[string]any)["fieldValue"], modelName)
 	}
 }
 
