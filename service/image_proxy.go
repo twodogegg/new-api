@@ -23,7 +23,7 @@ const (
 )
 
 var ErrImageProxyInvalid = errors.New("image proxy token is invalid")
-var ErrImageProxySecretRequired = errors.New("image URL proxy requires a persistent CRYPTO_SECRET or SESSION_SECRET")
+var ErrImageProxySecretRequired = errors.New("image URL proxy requires a persistent IMAGE_PROXY_SECRET, CRYPTO_SECRET or SESSION_SECRET")
 
 type ImageProxyTarget struct {
 	URL       string `json:"url"`
@@ -32,6 +32,9 @@ type ImageProxyTarget struct {
 
 // ValidateImageProxySecret requires the effective key to come from deployment configuration.
 func ValidateImageProxySecret() error {
+	if os.Getenv("IMAGE_PROXY_SECRET") != "" {
+		return nil
+	}
 	secret := os.Getenv("CRYPTO_SECRET")
 	if secret == "" {
 		secret = os.Getenv("SESSION_SECRET")
@@ -63,10 +66,14 @@ func ValidateImageProxyConfiguration() error {
 }
 
 func imageProxyCipher() (cipher.AEAD, error) {
-	if common.CryptoSecret == "" {
+	secret := os.Getenv("IMAGE_PROXY_SECRET")
+	if secret == "" {
+		secret = common.CryptoSecret
+	}
+	if secret == "" {
 		return nil, ErrImageProxyInvalid
 	}
-	key := sha256.Sum256([]byte(imageProxyPurpose + "\x00" + common.CryptoSecret))
+	key := sha256.Sum256([]byte(imageProxyPurpose + "\x00" + secret))
 	block, err := aes.NewCipher(key[:])
 	if err != nil {
 		return nil, ErrImageProxyInvalid
