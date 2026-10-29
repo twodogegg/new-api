@@ -66,6 +66,8 @@ curl 'https://your-api-domain.example/v1/images/generations' \
 
 当 `response_format` 为 `b64_json` 且模型支持时，结果位于 `data[].b64_json`。
 
+如果管理员为渠道开启了图片链接代理，`data[].url` 指向本站，由服务器向上游取图并转发。图片不会因此保存，上游地址失效后代理链接也将失效；持有链接的人可以访问图片，请妥善保管。
+
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
 | `created` | integer | Unix 秒级时间戳 |

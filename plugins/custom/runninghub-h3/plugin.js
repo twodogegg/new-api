@@ -151,11 +151,27 @@ function nativeContent(content) {
 }
 
 // Accept both the workflow preset ("480"/"768") and the H3 native unit suffix
-// ("480P"/"768P").
+// ("480P"/"768P"). The unified document also calls this "size".
 function videoResolution(value) {
   const resolution = typeof value === "string" ? value.trim().replace(/[Pp]$/, "") : value;
-  if (!["480", "768"].includes(resolution)) throw new Error("resolution must be 480 or 768");
+  if (!["480", "768"].includes(resolution)) {
+    if (resolution === "1080") throw new Error("resolution 1080P is not supported by these workflows; use 480P or 768P");
+    throw new Error("resolution must be 480 or 768");
+  }
   return resolution;
+}
+
+// The unified document carries reference media and frame hints under
+// `metadata`, uses `size` for resolution and `images` for reference images.
+// These workflows only run reference media (no first/last-frame nodes), so
+// frame hints are rejected by name instead of being silently dropped.
+function documentMetadata(body) {
+  const metadata = body.metadata;
+  if (metadata === undefined) return {};
+  if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) throw new Error("metadata must be an object");
+  if (metadata.first_frame_image !== undefined || metadata.last_frame_image !== undefined)
+    throw new Error("first and last frame images are not supported by these workflows; use reference images, video, or audio");
+  return metadata;
 }
 
 function videoRequest(body, model) {
@@ -163,16 +179,24 @@ function videoRequest(body, model) {
   const modelName = model || body.model || "minimax-h3-standard";
   if (!Object.hasOwn(WORKFLOWS, modelName)) throw new Error("Unsupported H3 model");
   const workflow = WORKFLOWS[modelName];
-  const fields = ["model", "prompt", "seconds", "duration", "resolution", "aspect_ratio", "ratio", "content", "reference_images", "reference_audio", "reference_video"];
+  const fields = ["model", "prompt", "seconds", "duration", "resolution", "aspect_ratio", "ratio", "content", "reference_images", "reference_audio", "reference_video", "size", "images", "metadata"];
   if (workflow.v2) {
     fields.push("reference_videos");
   }
   for (const key of Object.keys(body)) {
     if (!fields.includes(key)) throw new Error("Unsupported H3 field: " + key);
   }
+  // Unified-document aliases: size -> resolution, images -> reference_images,
+  // metadata.reference_video/reference_audio -> reference fields. Same-meaning
+  // fields must not be mixed across the two styles.
+  const metadata = documentMetadata(body);
+  if (body.size !== undefined && body.resolution !== undefined) throw new Error("Use size or resolution, not both");
+  if (body.images !== undefined && body.reference_images !== undefined) throw new Error("Use images or reference_images, not both");
+  if (metadata.reference_video !== undefined && body.reference_video !== undefined) throw new Error("Use metadata.reference_video or reference_video, not both");
+  if (metadata.reference_audio !== undefined && body.reference_audio !== undefined) throw new Error("Use metadata.reference_audio or reference_audio, not both");
   const content = body.content === undefined ? null : nativeContent(body.content);
   if (content) {
-    for (const key of ["reference_images", "reference_audio", "reference_video", "reference_videos"]) {
+    for (const key of ["reference_images", "images", "reference_audio", "reference_video", "reference_videos", "metadata"]) {
       if (body[key] !== undefined) throw new Error("Use content or " + key + ", not both");
     }
     if (content.prompt && body.prompt !== undefined && String(body.prompt).trim() !== content.prompt.trim())
@@ -190,27 +214,35 @@ function videoRequest(body, model) {
     throw new Error("Use aspect_ratio or ratio, not both");
   const aspectRatio = body.aspect_ratio !== undefined ? body.aspect_ratio : body.ratio === undefined ? workflow.aspectRatio : body.ratio;
   if (typeof aspectRatio !== "string" || !Object.hasOwn(ASPECT_RATIOS, aspectRatio)) throw new Error("aspect_ratio must be 16:9 or 9:16");
-  const video = body.reference_video === undefined || body.reference_video === "" ? "" : mediaURLs([body.reference_video], 1, "reference_video")[0];
+  // Flat reference_video is a single URL; metadata.reference_video is an array.
+  // Normalize both into one list; the non-v2 workflows keep only the first.
+  const videoList = metadata.reference_video !== undefined
+    ? mediaURLs(metadata.reference_video, 3, "metadata.reference_video")
+    : body.reference_video === undefined || body.reference_video === ""
+      ? []
+      : mediaURLs([body.reference_video], 1, "reference_video");
+  const referenceImages = content ? content.images : body.images !== undefined ? body.images : body.reference_images;
+  const referenceAudio = content ? content.audios : body.reference_audio !== undefined ? body.reference_audio : metadata.reference_audio;
   const request = {
     model: modelName,
     prompt: prompt,
     seconds: seconds,
-    resolution: videoResolution(body.resolution === undefined ? workflow.resolution : body.resolution),
+    resolution: modelName === "minimax-h3-flash" ? "480" : videoResolution(body.resolution === undefined ? body.size === undefined ? workflow.resolution : body.size : body.resolution),
     aspect_ratio: aspectRatio,
-    reference_images: mediaURLs(content ? content.images : body.reference_images, workflow.images.length, "reference_images"),
-    reference_audio: mediaURLs(content ? content.audios : body.reference_audio, 3, "reference_audio"),
+    reference_images: mediaURLs(referenceImages, workflow.images.length, "reference_images"),
+    reference_audio: mediaURLs(referenceAudio, 3, "reference_audio"),
     // Clear unused nodes so the workflow's example images cannot leak into
     // a caller's generation. RunningHub uses None for optional media inputs.
-    reference_video: video,
+    reference_video: videoList[0] || "",
   };
   if (!workflow.v2) {
     if (content && content.videos.length) request.reference_video = mediaURLs(content.videos, 1, "reference_video")[0];
     return request;
   }
-  if (video && body.reference_videos !== undefined) throw new Error("Use reference_video or reference_videos, not both");
+  if (videoList.length && body.reference_videos !== undefined) throw new Error("Use reference_video or reference_videos, not both");
   request.reference_videos = content && content.videos.length
     ? mediaURLs(content.videos, 3, "reference_videos")
-    : mediaURLs(body.reference_videos === undefined ? (video ? [video] : []) : body.reference_videos, 3, "reference_videos");
+    : mediaURLs(body.reference_videos === undefined ? videoList : body.reference_videos, 3, "reference_videos");
   delete request.reference_video;
   return request;
 }
