@@ -68,7 +68,7 @@ export const meta = {
   key: "runninghub-h3",
   name: "MiniMax H3",
   icon: "text:H3",
-  version: "1.7.0",
+  version: "1.7.2",
   author: { name: "new-api" },
   description: { en: "MiniMax H3 video generation", zh: "生成 MiniMax H3 视频" },
   baseUrl: "https://www.runninghub.cn",
@@ -171,6 +171,9 @@ function documentMetadata(body) {
   if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) throw new Error("metadata must be an object");
   if (metadata.first_frame_image !== undefined || metadata.last_frame_image !== undefined)
     throw new Error("first and last frame images are not supported by these workflows; use reference images, video, or audio");
+  for (const key of Object.keys(metadata)) {
+    if (!["reference_video", "reference_audio"].includes(key)) throw new Error("Unsupported H3 metadata field: " + key);
+  }
   return metadata;
 }
 
@@ -215,9 +218,9 @@ function videoRequest(body, model) {
   const aspectRatio = body.aspect_ratio !== undefined ? body.aspect_ratio : body.ratio === undefined ? workflow.aspectRatio : body.ratio;
   if (typeof aspectRatio !== "string" || !Object.hasOwn(ASPECT_RATIOS, aspectRatio)) throw new Error("aspect_ratio must be 16:9 or 9:16");
   // Flat reference_video is a single URL; metadata.reference_video is an array.
-  // Normalize both into one list; the non-v2 workflows keep only the first.
+  // Normalize both into one list while enforcing each workflow's video limit.
   const videoList = metadata.reference_video !== undefined
-    ? mediaURLs(metadata.reference_video, 3, "metadata.reference_video")
+    ? mediaURLs(metadata.reference_video, workflow.videos.length, "metadata.reference_video")
     : body.reference_video === undefined || body.reference_video === ""
       ? []
       : mediaURLs([body.reference_video], 1, "reference_video");
