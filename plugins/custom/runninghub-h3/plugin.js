@@ -1,4 +1,31 @@
+// API graph exported from workflow 2115734062940909570. Reference nodes are added per request.
+const H3_GRAPH = {
+  "115": {"inputs": {"aspect_ratio": "16:9 (Widescreen)", "megapixels": 1, "multiple": 32}, "class_type": "ResolutionSelector"},
+  "119": {"inputs": {"vae_name": "minimax_h3_video_vae_fp16.safetensors"}, "class_type": "VAELoader"},
+  "120": {"inputs": {"vae_name": "minimax_h3_audio_vae_fp32.safetensors"}, "class_type": "VAELoader"},
+  "121": {"inputs": {"samples": ["125", 0], "vae": ["120", 0]}, "class_type": "VAEDecodeAudio"},
+  "122": {"inputs": {"samples": ["125", 0], "vae": ["119", 0]}, "class_type": "VAEDecode"},
+  "123": {"inputs": {"sampler_name": "euler"}, "class_type": "KSamplerSelect"},
+  "124": {"inputs": {"scheduler": "simple", "steps": 8, "denoise": 1, "model": ["146", 0]}, "class_type": "BasicScheduler"},
+  "125": {"inputs": {"noise": ["129", 0], "guider": ["126", 0], "sampler": ["123", 0], "sigmas": ["149", 0], "latent_image": ["136", 1]}, "class_type": "SamplerCustomAdvanced"},
+  "126": {"inputs": {"model": ["146", 0], "conditioning": ["136", 0]}, "class_type": "BasicGuider"},
+  "127": {"inputs": {"unet_name": "singularityV2X10eros_prism.safetensors", "weight_dtype": "default"}, "class_type": "UNETLoader"},
+  "128": {"inputs": {"clip_name": "qwen3vl_32b_h3_ultra_uncensored_heretic_int8_convrot.safetensors", "type": "minimax", "device": "default"}, "class_type": "CLIPLoader"},
+  "129": {"inputs": {"noise_seed": 471523005978424}, "class_type": "RandomNoise"},
+  "130": {"inputs": {"fps": 24, "bit_depth": 8, "color_space": "sRGB", "codec": "none", "images": ["122", 0], "audio": ["121", 0]}, "class_type": "CreateVideo"},
+  "131": {"inputs": {"expression": "max(5, round(a * 24)) + (5 - (max(5, round(a * 24)) % 17)) % 17", "values.a": ["132", 0]}, "class_type": "ComfyMathExpression"},
+  "132": {"inputs": {"value": 10}, "class_type": "PrimitiveFloat"},
+  "136": {"inputs": {"prompt": ["138", 0], "width": ["115", 0], "height": ["115", 1], "length": ["131", 1], "ref_image_size": "match", "clip": ["128", 0], "vae": ["119", 0], "audio_vae": ["120", 0]}, "class_type": "MiniMaxH3ReferenceToVideo"},
+  "138": {"inputs": {"value": ""}, "class_type": "PrimitiveStringMultiline"},
+  "145": {"inputs": {"filename_prefix": "video/ComfyUI", "format": "auto", "format.codec": "auto", "codec": "auto", "fw_video_preview": "", "video-preview": "", "video": ["130", 0]}, "class_type": "SaveVideo"},
+  "146": {"inputs": {"selection": "sol-attn", "selection.tau": 1, "start_percent": 0.2, "end_percent": 1, "dense_blocks": "", "min_tokens": 12288, "extra_tokens": 256, "sink_conditioning": "exact_kv_and_rows", "verbose": false, "model": ["147", 0]}, "class_type": "BlockSparseAttention"},
+  "147": {"inputs": {"attention": "comfy kitchen attention", "model": ["148", 0]}, "class_type": "ModelAttentionBackend"},
+  "148": {"inputs": {"lora_name": "minimax_h3_ref2v_turbo_8step_v1.1_768p_comfyui_bf16.safetensors", "strength_model": 1, "model": ["127", 0]}, "class_type": "LoraLoaderModelOnly"},
+  "149": {"inputs": {"steps": 3, "start_at_sigma": 0.65, "end_at_sigma": 0, "spacing": "linear", "sigmas": ["124", 0]}, "class_type": "ExtendIntermediateSigmas"}
+};
+
 const WORKFLOWS = {
+  "h3": { id: "2115734062940909570", images: Array(9), audio: Array(3), videos: Array(3), aspectRatio: "16:9", resolution: "480", megapixels: { 480: 0.4, 768: 1, 1080: 2 }, v2: true, graph: true },
   "minimax-h3-standard": {
     id: "2110357037929558018",
     images: ["51", "49", "50", "43", "19", "23"],
@@ -68,7 +95,7 @@ export const meta = {
   key: "runninghub-h3",
   name: "MiniMax H3",
   icon: "text:H3",
-  version: "1.7.2",
+  version: "1.7.3",
   author: { name: "new-api" },
   description: { en: "MiniMax H3 video generation", zh: "生成 MiniMax H3 视频" },
   baseUrl: "https://www.runninghub.cn",
@@ -152,9 +179,9 @@ function nativeContent(content) {
 
 // Accept both the workflow preset ("480"/"768") and the H3 native unit suffix
 // ("480P"/"768P"). The unified document also calls this "size".
-function videoResolution(value) {
+function videoResolution(value, allow1080) {
   const resolution = typeof value === "string" ? value.trim().replace(/[Pp]$/, "") : value;
-  if (!["480", "768"].includes(resolution)) {
+  if (!["480", "768"].includes(resolution) && !(allow1080 && resolution === "1080")) {
     if (resolution === "1080") throw new Error("resolution 1080P is not supported by these workflows; use 480P or 768P");
     throw new Error("resolution must be 480 or 768");
   }
@@ -230,7 +257,7 @@ function videoRequest(body, model) {
     model: modelName,
     prompt: prompt,
     seconds: seconds,
-    resolution: modelName === "minimax-h3-flash" ? "480" : videoResolution(body.resolution === undefined ? body.size === undefined ? workflow.resolution : body.size : body.resolution),
+    resolution: modelName === "minimax-h3-flash" ? "480" : videoResolution(body.resolution === undefined ? body.size === undefined ? workflow.resolution : body.size : body.resolution, workflow.graph),
     aspect_ratio: aspectRatio,
     reference_images: mediaURLs(referenceImages, workflow.images.length, "reference_images"),
     reference_audio: mediaURLs(referenceAudio, 3, "reference_audio"),
@@ -271,6 +298,41 @@ function submitFailureMessage(body) {
 export function buildSubmitRequest(ctx) {
   const request = videoRequest(ctx.requestBody, ctx.upstreamModel || ctx.model);
   const workflow = WORKFLOWS[request.model];
+  if (workflow.graph) {
+    const graph = JSON.parse(JSON.stringify(H3_GRAPH));
+    const nodes = [
+      { nodeId: "138", fieldName: "value", fieldValue: request.prompt },
+      { nodeId: "115", fieldName: "megapixels", fieldValue: workflow.megapixels[request.resolution] },
+      { nodeId: "115", fieldName: "aspect_ratio", fieldValue: ASPECT_RATIOS[request.aspect_ratio] },
+      { nodeId: "132", fieldName: "value", fieldValue: request.seconds },
+    ];
+    for (let i = 0; i < request.reference_images.length; i++) {
+      const id = String(200 + i);
+      graph[id] = { class_type: "LoadImage", inputs: { image: "" } };
+      graph["136"].inputs["ref_images.ref_image_" + i] = [id, 0];
+      nodes.push({ nodeId: id, fieldName: "image", fieldValue: request.reference_images[i] });
+    }
+    for (let i = 0; i < request.reference_videos.length; i++) {
+      const id = String(220 + i * 2);
+      const frames = String(221 + i * 2);
+      graph[id] = { class_type: "LoadVideo", inputs: { file: "" } };
+      graph[frames] = { class_type: "GetVideoComponents", inputs: { video: [id, 0] } };
+      graph["136"].inputs["ref_videos.ref_video_" + i] = [frames, 0];
+      nodes.push({ nodeId: id, fieldName: "file", fieldValue: request.reference_videos[i] });
+    }
+    for (let i = 0; i < request.reference_audio.length; i++) {
+      const id = String(240 + i);
+      graph[id] = { class_type: "LoadAudio", inputs: { audio: "" } };
+      graph["136"].inputs["ref_audios.ref_audio_" + i] = [id, 0];
+      nodes.push({ nodeId: id, fieldName: "audio", fieldValue: request.reference_audio[i] });
+    }
+    return {
+      url: ctx.baseUrl.replace(/\/+$/, "") + "/task/openapi/create",
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: { apiKey: ctx.apiKey, workflowId: workflow.id, workflow: JSON.stringify(graph), nodeInfoList: nodes, instanceType: request.resolution === "480" ? "default" : "plus" },
+    };
+  }
   const nodes = [
     { nodeId: workflow.promptNode, fieldName: workflow.promptField, fieldValue: request.prompt },
     { nodeId: workflow.resolutionNode, fieldName: "megapixels", fieldValue: String(workflow.megapixels[request.resolution]) },
@@ -310,15 +372,15 @@ export function parseSubmitResponse(ctx, response) {
   const workflow = WORKFLOWS[request.model];
   if (
     !body ||
-    (!workflow.apiV2 && !workflow.v2 && body.code !== 0) ||
-    ((workflow.apiV2 || workflow.v2) && (body.errorCode || body.status === "FAILED" || (body.code !== undefined && body.code !== 0)))
+    ((workflow.graph || (!workflow.apiV2 && !workflow.v2)) && body.code !== 0) ||
+    (!workflow.graph && (workflow.apiV2 || workflow.v2) && (body.errorCode || body.status === "FAILED" || (body.code !== undefined && body.code !== 0)))
   )
     throw new Error(submitFailureMessage(body));
-  const id = workflow.apiV2 || workflow.v2 ? body.taskId : body.data && body.data.taskId;
+  const id = !workflow.graph && (workflow.apiV2 || workflow.v2) ? body.taskId : body.data && body.data.taskId;
   if (typeof id !== "string" || !/^\d+$/.test(id)) throw new Error("Video submission did not return a valid taskId");
   return {
     taskId: id,
-    taskData: workflow.apiV2 || workflow.v2 ? body : { status: body.data.taskStatus || "QUEUED" },
+    taskData: !workflow.graph && (workflow.apiV2 || workflow.v2) ? body : { status: body.data.taskStatus || "QUEUED" },
     state: { seconds: request.seconds },
   };
 }

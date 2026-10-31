@@ -428,6 +428,77 @@ func TestRunningHubAcceptsUnifiedVideoAliases(t *testing.T) {
 	}
 }
 
+func TestRunningHubH3Workflow(t *testing.T) {
+	plugin := newRunningHubPlugin(t)
+	images := make([]any, 9)
+	videos := make([]any, 3)
+	audios := make([]any, 3)
+	for i := range images {
+		images[i] = "https://media.example/image.png"
+	}
+	for i := range videos {
+		videos[i] = "https://media.example/video.mp4"
+		audios[i] = "https://media.example/audio.mp3"
+	}
+	for _, tc := range []struct {
+		size, instance string
+		megapixels     float64
+	}{
+		{"480P", "default", 0.4}, {"768P", "plus", 1}, {"1080P", "plus", 2},
+	} {
+		t.Run(tc.size, func(t *testing.T) {
+			input := map[string]any{"model": "h3", "prompt": "garden", "seconds": 11, "size": tc.size, "ratio": "16:9", "images": images,
+				"metadata": map[string]any{"reference_video": videos, "reference_audio": audios}}
+			decoded, err := plugin.Engine.CallPath(t.Context(), "protocols", []string{"openai_video", "decodeRequest"}, map[string]any{
+				"model": "h3", "body": map[string]any{"kind": "json", "value": input},
+			})
+			require.NoError(t, err)
+			request := alibabaObject(t, decoded)["requestBody"]
+			ctx := map[string]any{"model": "h3", "baseUrl": "https://www.runninghub.cn", "apiKey": "test-key", "requestBody": request}
+			result, err := plugin.Engine.Call(t.Context(), "buildSubmitRequest", ctx)
+			require.NoError(t, err)
+			descriptor := alibabaObject(t, result)
+			assert.Equal(t, "https://www.runninghub.cn/task/openapi/create", descriptor["url"])
+			body := descriptor["body"].(map[string]any)
+			assert.Equal(t, "2115734062940909570", body["workflowId"])
+			assert.Equal(t, tc.instance, body["instanceType"])
+			nodes := body["nodeInfoList"].([]any)
+			require.Len(t, nodes, 19)
+			assert.Equal(t, tc.megapixels, nodes[1].(map[string]any)["fieldValue"])
+			assert.Equal(t, "https://media.example/image.png", nodes[4].(map[string]any)["fieldValue"])
+			assert.Equal(t, "https://media.example/video.mp4", nodes[13].(map[string]any)["fieldValue"])
+			assert.Equal(t, "https://media.example/audio.mp3", nodes[16].(map[string]any)["fieldValue"])
+			var graph map[string]any
+			require.NoError(t, common.UnmarshalJsonStr(body["workflow"].(string), &graph))
+			inputs := graph["136"].(map[string]any)["inputs"].(map[string]any)
+			assert.Equal(t, []any{"208", float64(0)}, inputs["ref_images.ref_image_8"])
+			assert.Equal(t, []any{"225", float64(0)}, inputs["ref_videos.ref_video_2"])
+			assert.Equal(t, []any{"242", float64(0)}, inputs["ref_audios.ref_audio_2"])
+			usage, err := plugin.Engine.Call(t.Context(), "extractUsage", ctx)
+			require.NoError(t, err)
+			assert.Equal(t, float64(11), alibabaObject(t, usage)["seconds"])
+			parsed, err := plugin.Engine.Call(t.Context(), "parseSubmitResponse", ctx, map[string]any{"body": map[string]any{
+				"code": 0, "data": map[string]any{"taskId": "123456", "taskStatus": "QUEUED"},
+			}})
+			require.NoError(t, err)
+			assert.Equal(t, "123456", alibabaObject(t, parsed)["taskId"])
+		})
+	}
+	for _, invalid := range []map[string]any{
+		{"images": append(images, images[0])},
+		{"metadata": map[string]any{"reference_video": append(videos, videos[0])}},
+		{"metadata": map[string]any{"reference_audio": append(audios, audios[0])}},
+		{"size": "2K"}, {"seconds": 16},
+	} {
+		body := map[string]any{"model": "h3", "prompt": "garden"}
+		maps.Copy(body, invalid)
+		_, err := plugin.Engine.CallPath(t.Context(), "protocols", []string{"openai_video", "decodeRequest"}, map[string]any{
+			"model": "h3", "body": map[string]any{"kind": "json", "value": body},
+		})
+		require.Error(t, err)
+	}
+}
+
 func TestRunningHubPromptOptimizedVariantsShareBaseWorkflows(t *testing.T) {
 	plugin := newRunningHubPlugin(t)
 	for _, tc := range []struct{ base, optimized, workflow string }{
