@@ -3,6 +3,7 @@ package plugins_test
 import (
 	"maps"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
@@ -496,6 +497,40 @@ func TestRunningHubH3Workflow(t *testing.T) {
 			"model": "h3", "body": map[string]any{"kind": "json", "value": body},
 		})
 		require.Error(t, err)
+	}
+}
+
+func TestRunningHubH3ReferenceImagesReachPromptOptimizer(t *testing.T) {
+	plugin := newRunningHubPlugin(t)
+	const image = "https://media.example/reference.png"
+	for _, tc := range []struct {
+		name string
+		body map[string]any
+	}{
+		{"images", map[string]any{"prompt": "garden", "images": []any{image}}},
+		{"reference_images", map[string]any{"prompt": "garden", "reference_images": []any{image}}},
+		{"native_content", map[string]any{"content": []any{map[string]any{"type": "text", "text": "garden"}, map[string]any{"type": "image_url", "image_url": map[string]any{"url": image}}}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			decoded, err := plugin.Engine.CallPath(t.Context(), "protocols", []string{"openai_video", "decodeRequest"}, map[string]any{
+				"model": "h3", "body": map[string]any{"kind": "json", "value": tc.body},
+			})
+			require.NoError(t, err)
+			request := alibabaObject(t, decoded)["requestBody"].(map[string]any)
+			var received map[string]any
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				require.NoError(t, common.DecodeJson(r.Body, &received))
+				_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"optimized"}}]}`))
+			}))
+			defer upstream.Close()
+			optimizer := kitdto.TaskPromptOptimizer{BaseURL: upstream.URL, APIKey: "test", Model: "vision"}
+			require.NoError(t, service.OptimizeTaskPrompt(t.Context(), optimizer, "", request))
+			messages := received["messages"].([]any)
+			parts := messages[1].(map[string]any)["content"].([]any)
+			require.Len(t, parts, 3)
+			assert.Equal(t, image, parts[2].(map[string]any)["image_url"].(map[string]any)["url"])
+			assert.Equal(t, "optimized", request["prompt"])
+		})
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"unicode/utf8"
 
@@ -105,13 +106,55 @@ func OptimizeTaskPrompt(ctx context.Context, optimizer kitdto.TaskPromptOptimize
 	if err != nil {
 		return err
 	}
-	optimized, err := RequestOptimizedTaskPrompt(ctx, client, optimizer, taskPromptOptimizerUserMessage(prompt, request))
+	userContent, err := taskPromptOptimizerContent(prompt, request)
+	if err != nil {
+		return err
+	}
+	optimized, err := RequestOptimizedTaskPrompt(ctx, client, optimizer, userContent)
 	if err != nil {
 		return err
 	}
 	request["prompt"] = optimized
 	logger.LogInfo(ctx, common.LogText("task prompt optimized model=%s prompt_chars=%d optimized_chars=%d", optimizer.Model, utf8.RuneCountInString(prompt), utf8.RuneCountInString(optimized)))
 	return nil
+}
+
+func taskPromptOptimizerContent(prompt string, request map[string]any) (any, error) {
+	header := taskPromptOptimizerUserMessage(prompt, request)
+	var images []string
+	switch refs := request["reference_images"].(type) {
+	case nil:
+	case []string:
+		images = refs
+	case []any:
+		for _, ref := range refs {
+			value, ok := ref.(string)
+			if !ok {
+				return nil, errors.New("reference image must be a URL")
+			}
+			images = append(images, value)
+		}
+	default:
+		return nil, errors.New("reference images must be an array of URLs")
+	}
+	if len(images) == 0 {
+		return header, nil
+	}
+	if len(images) > 9 {
+		return nil, errors.New("prompt optimizer accepts at most 9 reference images")
+	}
+	parts := []TaskPromptOptimizerContentPart{{Type: "text", Text: header}}
+	for index, image := range images {
+		parsed, err := url.Parse(image)
+		if err != nil || len(image) > 2048 || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" || parsed.User != nil {
+			return nil, errors.New("reference image must be an http(s) URL")
+		}
+		parts = append(parts,
+			TaskPromptOptimizerContentPart{Type: "text", Text: fmt.Sprintf("<Picture %d> (reference_image):", index+1)},
+			TaskPromptOptimizerContentPart{Type: "image_url", ImageURL: NewTaskPromptOptimizerContentImage(image)},
+		)
+	}
+	return parts, nil
 }
 
 // taskPromptOptimizerUserMessage hands the model the prompt together with the

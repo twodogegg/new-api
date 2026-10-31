@@ -1,11 +1,11 @@
 package service
 
 import (
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
+	"github.com/QuantumNous/new-api/common"
 	kitdto "github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -17,9 +17,9 @@ func TestTaskPromptOptimizerReplacesOnlyThePrompt(t *testing.T) {
 		require.Equal(t, http.MethodPost, r.Method)
 		require.Equal(t, "/v1/chat/completions", r.URL.Path)
 		require.Equal(t, "Bearer optimizer-key", r.Header.Get("Authorization"))
-		require.NoError(t, json.NewDecoder(r.Body).Decode(&received))
+		require.NoError(t, common.DecodeJson(r.Body, &received))
 		fenced := "```text\nintegrated_multimodal_description: [Shot 1] rewritten\noverall_soundscape: waves\nnon_diegetic_music: N/A\n```"
-		payload, err := json.Marshal(map[string]any{"choices": []any{map[string]any{"message": map[string]any{"content": fenced}}}})
+		payload, err := common.Marshal(map[string]any{"choices": []any{map[string]any{"message": map[string]any{"content": fenced}}}})
 		require.NoError(t, err)
 		_, _ = w.Write(payload)
 	}))
@@ -45,8 +45,34 @@ func TestTaskPromptOptimizerReplacesOnlyThePrompt(t *testing.T) {
 	require.Len(t, received.Messages, 2)
 	assert.Equal(t, "system", received.Messages[0].Role)
 	assert.Contains(t, received.Messages[0].Content, "non_diegetic_music")
-	assert.Contains(t, received.Messages[1].Content, "海边散步")
-	assert.Contains(t, received.Messages[1].Content, "reference images: 1")
+	parts, ok := received.Messages[1].Content.([]any)
+	require.True(t, ok)
+	require.Len(t, parts, 3)
+	assert.Contains(t, parts[0].(map[string]any)["text"], "海边散步")
+	assert.Contains(t, parts[0].(map[string]any)["text"], "reference images: 1")
+	assert.Equal(t, "<Picture 1> (reference_image):", parts[1].(map[string]any)["text"])
+	assert.Equal(t, map[string]any{"url": "https://media.example/a.jpg", "detail": "high"}, parts[2].(map[string]any)["image_url"])
+}
+
+func TestTaskPromptOptimizerDecodedImages(t *testing.T) {
+	content, err := taskPromptOptimizerContent("compare", map[string]any{
+		"reference_images": []any{"https://media.example/1.png", "https://media.example/2.png"},
+	})
+	require.NoError(t, err)
+	parts, ok := content.([]TaskPromptOptimizerContentPart)
+	require.True(t, ok)
+	require.Len(t, parts, 5)
+	assert.Equal(t, "<Picture 1> (reference_image):", parts[1].Text)
+	assert.Equal(t, "https://media.example/1.png", parts[2].ImageURL.URL)
+	assert.Equal(t, "<Picture 2> (reference_image):", parts[3].Text)
+	assert.Equal(t, "https://media.example/2.png", parts[4].ImageURL.URL)
+	for _, refs := range []any{[]any{42}, []any{"file://private"}, []any{"https://user:pass@example.com/a"}, make([]string, 10)} {
+		_, err = taskPromptOptimizerContent("prompt", map[string]any{"reference_images": refs})
+		require.Error(t, err)
+	}
+	text, err := taskPromptOptimizerContent("prompt", nil)
+	require.NoError(t, err)
+	assert.IsType(t, "", text)
 }
 
 func TestTaskPromptOptimizerFailuresLeaveTheRequestUntouched(t *testing.T) {
