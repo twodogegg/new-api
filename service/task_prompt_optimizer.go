@@ -3,6 +3,7 @@ package service
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -221,6 +222,32 @@ func jsonArrayLength(value any) int {
 // userContent is a plain string for text-only input, or a content-part array
 // that carries reference frames alongside their timestamps.
 func RequestOptimizedTaskPrompt(ctx context.Context, client *http.Client, optimizer kitdto.TaskPromptOptimizer, userContent any) (string, error) {
+	requestContext, cancel := context.WithTimeout(ctx, optimizer.Timeout())
+	defer cancel()
+	if strings.EqualFold(strings.TrimSpace(optimizer.Model), "deepseek-v4.1-flash") {
+		parts, ok := userContent.([]TaskPromptOptimizerContentPart)
+		if ok {
+			parts = append([]TaskPromptOptimizerContentPart(nil), parts...)
+			imageIndex := 0
+			for i := range parts {
+				if parts[i].ImageURL == nil {
+					continue
+				}
+				imageIndex++
+				if strings.HasPrefix(parts[i].ImageURL.URL, "data:") {
+					continue
+				}
+				image, err := taskPromptOptimizerImageDataURL(requestContext, parts[i].ImageURL.URL)
+				if err != nil {
+					return "", fmt.Errorf("prompt optimizer reference image #%d: %w", imageIndex, err)
+				}
+				copy := *parts[i].ImageURL
+				copy.URL = image
+				parts[i].ImageURL = &copy
+			}
+			userContent = parts
+		}
+	}
 	systemPrompt := strings.TrimSpace(optimizer.SystemPrompt)
 	if systemPrompt == "" {
 		systemPrompt = defaultTaskPromptOptimizerSystemPrompt
@@ -235,8 +262,6 @@ func RequestOptimizedTaskPrompt(ctx context.Context, client *http.Client, optimi
 	if err != nil {
 		return "", err
 	}
-	requestContext, cancel := context.WithTimeout(ctx, optimizer.Timeout())
-	defer cancel()
 	url := strings.TrimSuffix(strings.TrimSpace(optimizer.BaseURL), "/") + "/chat/completions"
 	httpRequest, err := http.NewRequestWithContext(requestContext, http.MethodPost, url, bytes.NewReader(payload))
 	if err != nil {
@@ -279,6 +304,40 @@ func RequestOptimizedTaskPrompt(ctx context.Context, client *http.Client, optimi
 		return "", fmt.Errorf("prompt optimizer returned more than %d characters", maxTaskPromptOptimizerChars)
 	}
 	return optimized, nil
+}
+
+// taskPromptOptimizerImageDataURL fetches user-supplied URLs through the
+// protected client: this DeepSeek route accepts image bytes, not image URLs.
+func taskPromptOptimizerImageDataURL(ctx context.Context, imageURL string) (string, error) {
+	parsed, err := url.Parse(imageURL)
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" || parsed.User != nil {
+		return "", errors.New("invalid image URL")
+	}
+	if err := ValidateSSRFProtectedFetchURL(imageURL); err != nil {
+		return "", errors.New("image URL is not allowed")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, imageURL, nil)
+	if err != nil {
+		return "", errors.New("invalid image URL")
+	}
+	resp, err := GetSSRFProtectedHTTPClient().Do(req)
+	if err != nil {
+		return "", errors.New("image download failed")
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("image download returned HTTP %d", resp.StatusCode)
+	}
+	const maxImageBytes = 20 << 20
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxImageBytes+1))
+	if err != nil || len(body) == 0 || len(body) > maxImageBytes {
+		return "", errors.New("image is empty, unreadable, or exceeds 20 MB")
+	}
+	contentType := http.DetectContentType(body)
+	if !strings.HasPrefix(contentType, "image/") {
+		return "", errors.New("reference is not a supported image")
+	}
+	return "data:" + contentType + ";base64," + base64.StdEncoding.EncodeToString(body), nil
 }
 
 // unwrapOptimizedPrompt drops a Markdown fence and surrounding whitespace that

@@ -1,12 +1,14 @@
 package service
 
 import (
+	"encoding/base64"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
 	kitdto "github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/QuantumNous/new-api/setting/system_setting"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -26,7 +28,7 @@ func TestTaskPromptOptimizerReplacesOnlyThePrompt(t *testing.T) {
 	defer upstream.Close()
 
 	optimizer := kitdto.TaskPromptOptimizer{
-		Enabled: true, Models: []string{"minimax-h3"}, BaseURL: upstream.URL + "/v1/", APIKey: "optimizer-key", Model: "deepseek-v4.1-flash",
+		Enabled: true, Models: []string{"minimax-h3"}, BaseURL: upstream.URL + "/v1/", APIKey: "optimizer-key", Model: "vision",
 	}
 	require.NoError(t, optimizer.Validate())
 	require.True(t, optimizer.AppliesTo("minimax-h3"))
@@ -41,7 +43,7 @@ func TestTaskPromptOptimizerReplacesOnlyThePrompt(t *testing.T) {
 	assert.Equal(t, 5, request["seconds"])
 	assert.Equal(t, []string{"https://media.example/a.jpg"}, request["reference_images"])
 
-	assert.Equal(t, "deepseek-v4.1-flash", received.Model)
+	assert.Equal(t, "vision", received.Model)
 	require.Len(t, received.Messages, 2)
 	assert.Equal(t, "system", received.Messages[0].Role)
 	assert.Contains(t, received.Messages[0].Content, "non_diegetic_music")
@@ -52,6 +54,43 @@ func TestTaskPromptOptimizerReplacesOnlyThePrompt(t *testing.T) {
 	assert.Contains(t, parts[0].(map[string]any)["text"], "reference images: 1")
 	assert.Equal(t, "<Picture 1> (reference_image):", parts[1].(map[string]any)["text"])
 	assert.Equal(t, map[string]any{"url": "https://media.example/a.jpg", "detail": "high"}, parts[2].(map[string]any)["image_url"])
+}
+
+func TestTaskPromptOptimizerDeepSeekDownloadsImages(t *testing.T) {
+	fetch := system_setting.GetFetchSetting()
+	originalFetch, originalClient := *fetch, httpClient
+	fetch.EnableSSRFProtection = false
+	httpClient = http.DefaultClient
+	t.Cleanup(func() { *fetch, httpClient = originalFetch, originalClient })
+
+	png, err := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aFoAAAAASUVORK5CYII=")
+	require.NoError(t, err)
+	var received taskPromptOptimizerChatRequest
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/image" {
+			_, _ = w.Write(png)
+			return
+		}
+		if r.URL.Path != "/chat/completions" {
+			http.NotFound(w, r)
+			return
+		}
+		require.NoError(t, common.DecodeJson(r.Body, &received))
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"optimized"}}]}`))
+	}))
+	defer upstream.Close()
+	optimizer := kitdto.TaskPromptOptimizer{BaseURL: upstream.URL, APIKey: "k", Model: "deepseek-v4.1-flash"}
+	request := map[string]any{"prompt": "describe", "reference_images": []string{upstream.URL + "/image"}}
+	require.NoError(t, OptimizeTaskPrompt(t.Context(), optimizer, "", request))
+	parts := received.Messages[1].Content.([]any)
+	assert.Equal(t, "data:image/png;base64,"+base64.StdEncoding.EncodeToString(png), parts[2].(map[string]any)["image_url"].(map[string]any)["url"])
+	assert.Equal(t, "optimized", request["prompt"])
+	assert.Equal(t, []string{upstream.URL + "/image"}, request["reference_images"])
+
+	request["prompt"] = "original"
+	request["reference_images"] = []string{upstream.URL + "/missing"}
+	require.Error(t, OptimizeTaskPrompt(t.Context(), optimizer, "", request))
+	assert.Equal(t, "original", request["prompt"])
 }
 
 func TestTaskPromptOptimizerDecodedImages(t *testing.T) {
