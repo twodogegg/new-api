@@ -114,6 +114,35 @@ func TestTaskPromptOptimizerDecodedImages(t *testing.T) {
 	assert.IsType(t, "", text)
 }
 
+func TestTaskPromptOptimizerUsesConfiguredInstructions(t *testing.T) {
+	var received taskPromptOptimizerChatRequest
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.NoError(t, common.DecodeJson(r.Body, &received))
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"optimized"}}]}`))
+	}))
+	defer upstream.Close()
+
+	for _, tc := range []struct {
+		name       string
+		configured string
+		want       string
+	}{
+		{"configured", "User's own optimizer instruction", "User's own optimizer instruction"},
+		{"empty", "", defaultTaskPromptOptimizerSystemPrompt},
+		{"whitespace only", " \n\t ", defaultTaskPromptOptimizerSystemPrompt},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			optimizer := kitdto.TaskPromptOptimizer{BaseURL: upstream.URL, APIKey: "k", Model: "vision", SystemPrompt: tc.configured}
+			_, err := RequestOptimizedTaskPrompt(t.Context(), upstream.Client(), optimizer, "original user prompt")
+			require.NoError(t, err)
+			require.Len(t, received.Messages, 2)
+			assert.Equal(t, "system", received.Messages[0].Role)
+			assert.Equal(t, tc.want, received.Messages[0].Content)
+			assert.Equal(t, "original user prompt", received.Messages[1].Content)
+		})
+	}
+}
+
 func TestTaskPromptOptimizerFailuresLeaveTheRequestUntouched(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
