@@ -11,6 +11,7 @@ var filterEvalOrder = []dto.ChannelFilterKind{
 	dto.FilterExcludeChannels,
 	dto.FilterRequestPath,
 	dto.FilterTaskPluginIdentity,
+	dto.FilterOrdinaryRelay,
 	dto.FilterResponsesWebSocket,
 }
 
@@ -117,6 +118,14 @@ func channelMatchesFilter(ch *Channel, modelName string, filter dto.ChannelFilte
 			return setting.BindsTaskPlugin(filter.TaskPluginKey) || slices.ContainsFunc(filter.TaskPluginKeys, setting.BindsTaskPlugin)
 		}
 		return slices.Contains(filter.TaskPluginChannelTypes, ch.Type)
+	case dto.FilterOrdinaryRelay:
+		if ch.Type == constant.ChannelTypeTaskPlugin || slices.Contains(filter.TaskPluginChannelTypes, ch.Type) {
+			return false
+		}
+		if ch.Type == constant.ChannelTypeNewAPI {
+			return !slices.ContainsFunc(filter.TaskPluginKeys, ch.GetSetting().BindsTaskPlugin)
+		}
+		return true
 	case dto.FilterResponsesWebSocket:
 		if !ch.GetSetting().ResponsesWebSocketEnabled {
 			return false

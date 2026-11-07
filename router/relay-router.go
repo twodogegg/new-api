@@ -17,6 +17,8 @@ func SetRelayRouter(router *gin.Engine) {
 	router.Use(middleware.DecompressRequestMiddleware())
 	router.Use(middleware.BodyStorageCleanup()) // 清理请求体存储
 	router.Use(middleware.StatsMiddleware())
+	router.GET("/media/uploads/:token", middleware.DownloadRateLimit(), controller.ServeLocalUpload)
+	router.HEAD("/media/uploads/:token", middleware.DownloadRateLimit(), controller.ServeLocalUpload)
 
 	filesRouter := router.Group("/v1/files")
 	filesRouter.Use(middleware.RouteTag("relay"))

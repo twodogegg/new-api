@@ -80,3 +80,25 @@ HTTP `200`，以下展示主要字段：
 ```
 
 此接口的多轮文本调用需要携带所需历史消息。失败响应见[错误说明](./errors)。
+
+## 图片理解
+
+`deepseek-v4.1-flash-n` 支持在聊天请求中提供参考图片。图片使用公开可访问的 HTTPS URL，也可以使用本服务上传后返回的素材 URL。最多 10 张图片；`messages` 中需要提供文本问题。
+
+```json
+{
+  "model": "deepseek-v4.1-flash-n",
+  "messages": [
+    {
+      "role": "user",
+      "content": [
+        {"type": "text", "text": "请描述图片中的内容。"},
+        {"type": "image_url", "image_url": {"url": "https://media.example.com/reference.jpg"}}
+      ]
+    }
+  ],
+  "stream": false
+}
+```
+
+支持 `stream: true` 的事件流。带图请求需要等待模型完成后返回事件，不能据此判断实时生成速度；多轮请求须携带所需历史。图片模式接受 `store: false`，不支持 `store: true`；不支持的请求参数会返回错误。

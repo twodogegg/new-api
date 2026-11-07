@@ -57,7 +57,8 @@ export default defineConfig({
             { text: 'GPT Image 2 图片 API', link: '/api/gpt-image' },
             { text: 'Grok Imagine Image 2.0', link: '/api/grok-image' },
             { text: 'Google Gemini 图片 API', link: '/api/google-image' },
-            { text: 'Dola Seedream 5.0 Pro', link: '/api/dola-seedream-5' }
+            { text: 'Dola Seedream 5.0 Pro', link: '/api/dola-seedream-5' },
+            { text: 'Qwen / GPT Image 2.5 / Seedream', link: '/api/image-generation' }
           ]
         },
         {
@@ -72,7 +73,8 @@ export default defineConfig({
           text: 'MiniMax',
           collapsed: false,
           items: [
-            { text: 'MiniMax H3 视频 API', link: '/api/minimax/' }
+            { text: 'MiniMax H3 视频 API', link: '/api/minimax/' },
+            { text: 'H3 NSFW 视频 API', link: '/api/minimax/h3-nsfw' }
           ]
         }
       ]

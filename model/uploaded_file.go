@@ -3,7 +3,7 @@ package model
 import "github.com/QuantumNous/new-api/common"
 
 // UploadedFile records a platform-managed media object. The object itself is
-// stored in COS; this model owns the public file ID and user boundary.
+// stored in COS or local storage; this model owns the public file ID and user boundary.
 type UploadedFile struct {
 	ID          string `json:"id" gorm:"primaryKey;size:64"`
 	UserId      int    `json:"user_id" gorm:"not null;index"`

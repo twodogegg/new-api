@@ -1,6 +1,8 @@
 package service
 
 import (
+	"net/http"
+	"strings"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
@@ -39,6 +41,11 @@ func DecideRelayRetry(c *gin.Context, err *types.NewAPIError, retryTimes int) Po
 	}
 	if retryTimes <= 0 {
 		return PolicyDecision{Action: "stop", Reason: "attempt_budget_exhausted", Source: "global"}
+	}
+	// Some upstream gateways incorrectly report their own billing configuration
+	// failures as client errors. Retrying another channel can recover these.
+	if err.StatusCode == http.StatusBadRequest && strings.Contains(err.Error(), "tiered expr run failed: expr compile error:") {
+		return PolicyDecision{Action: "retry", Reason: "upstream_billing_expression_error", Source: "system"}
 	}
 	code := err.StatusCode
 	if code >= 200 && code < 300 {

@@ -377,6 +377,15 @@ func PinTaskPluginEndpoint() gin.HandlerFunc {
 			c.Next()
 			return
 		}
+		candidates := generation.LookupEndpointCandidates(c.Request.Method, c.Request.URL.Path, lookupModel)
+		if len(candidates) == 0 {
+			candidates = []pluginruntime.ProtocolBinding{binding}
+		}
+		if binding.Protocol == pluginruntime.ProtocolOpenAIImage && useOrdinaryImageRelay(c, generation, candidates, pinModel, claimedModel) {
+			c.Set(contextKeyTaskPluginEndpointModel, *modelRequest)
+			c.Next()
+			return
+		}
 		if rewriteTo != "" {
 			if rewriteErr := rewriteTaskPluginJSONModel(c, rewriteTo); rewriteErr != nil {
 				abortWithOpenAiMessage(c, http.StatusBadRequest, "Invalid task protocol request")
@@ -385,10 +394,6 @@ func PinTaskPluginEndpoint() gin.HandlerFunc {
 		}
 		modelRequest.Model = pinModel
 		c.Set(contextKeyTaskPluginEndpointModel, *modelRequest)
-		candidates := generation.LookupEndpointCandidates(c.Request.Method, c.Request.URL.Path, lookupModel)
-		if len(candidates) == 0 {
-			candidates = []pluginruntime.ProtocolBinding{binding}
-		}
 		if definition, known := pluginruntime.HostProtocol(binding.Protocol); known && len(definition.DefinedModes()) > 0 {
 			stream, background := jsonBodyBoolFlags(c)
 			required := make([]string, 0, 2)
@@ -450,6 +455,60 @@ func PinTaskPluginEndpoint() gin.HandlerFunc {
 		)
 		c.Next()
 	}
+}
+
+// An image plugin without an eligible channel must not hide ordinary channels
+// for the same model. Decide before decoding so the original request reaches
+// the ordinary image relay unchanged.
+func useOrdinaryImageRelay(c *gin.Context, generation *pluginruntime.RoutingGeneration, candidates []pluginruntime.ProtocolBinding, pluginModel, ordinaryModel string) bool {
+	constraints := service.GetChannelConstraints(c)
+	if _, pinned, _ := constraints.ResolvedPin(); pinned {
+		return false
+	}
+	group := common.GetContextKeyString(c, constant.ContextKeyUsingGroup)
+	if group == "" {
+		return false
+	}
+	groups := []string{group}
+	if group == "auto" {
+		groups = service.GetRequestAutoGroups(c, common.GetContextKeyString(c, constant.ContextKeyUserGroup))
+	}
+	filter := dto.ChannelFilter{Kind: dto.FilterOrdinaryRelay}
+	for _, candidate := range candidates {
+		if candidate.Plugin == nil {
+			continue
+		}
+		filter.TaskPluginKeys = append(filter.TaskPluginKeys, candidate.Plugin.Meta.Key)
+		for _, channelType := range candidate.Plugin.Meta.ChannelTypes {
+			if plugin, ok := generation.GetByChannelType(channelType); ok && plugin == candidate.Plugin {
+				filter.TaskPluginChannelTypes = append(filter.TaskPluginChannelTypes, channelType)
+			}
+		}
+	}
+	if len(filter.TaskPluginKeys) == 0 {
+		return false
+	}
+	pluginFilter := filter
+	pluginFilter.Kind = dto.FilterTaskPluginIdentity
+	pluginFilter.TaskPluginKey = filter.TaskPluginKeys[0]
+	pluginFilters := append(slices.Clone(constraints.Filters), dto.ChannelFilter{Kind: dto.FilterRequestPath, RequestPath: c.Request.URL.Path, TaskPluginKey: pluginFilter.TaskPluginKey}, pluginFilter)
+	ordinaryFilters := append(slices.Clone(constraints.Filters), dto.ChannelFilter{Kind: dto.FilterRequestPath, RequestPath: c.Request.URL.Path}, filter)
+	ordinaryAvailable := false
+	for _, group := range groups {
+		channels, err := model.GetAllSatisfiedChannels(group, pluginModel, pluginFilters)
+		if err != nil || len(channels) > 0 {
+			return false
+		}
+		channels, err = model.GetAllSatisfiedChannels(group, ordinaryModel, ordinaryFilters)
+		if err != nil {
+			return false
+		}
+		ordinaryAvailable = ordinaryAvailable || len(channels) > 0
+	}
+	if ordinaryAvailable {
+		constraints.AddFilter(filter)
+	}
+	return ordinaryAvailable
 }
 
 func jsonBodyBoolFlags(c *gin.Context) (stream, background bool) {

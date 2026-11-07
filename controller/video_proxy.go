@@ -410,6 +410,7 @@ func proxyTaskMedia(c *gin.Context, task *model.Task, descriptor *relaychannel.T
 
 	proxy := ""
 	client := service.GetSSRFProtectedHTTPClient()
+	trustedLocalH3 := false
 	if !storedCOSObject {
 		channel, channelErr := model.CacheGetChannel(task.ChannelId)
 		if channelErr != nil {
@@ -420,6 +421,14 @@ func proxyTaskMedia(c *gin.Context, task *model.Task, descriptor *relaychannel.T
 		}
 		setting := channel.GetSetting()
 		proxy = strings.TrimSpace(setting.Proxy)
+		base := strings.TrimRight(channel.GetBaseURL(), "/")
+		trustedLocalH3 = string(task.Platform) == "local-h3" && setting.TaskPluginKey == "local-h3" &&
+			base == "http://127.0.0.1:18100" && proxy == "" &&
+			rawURL == base+"/v2/video_generation/"+url.PathEscape(task.GetUpstreamTaskID())+"/content" &&
+			(method == http.MethodGet || method == http.MethodHead) && len(descriptor.Body) == 0
+		if trustedLocalH3 {
+			client = service.GetHttpClient()
+		}
 		if proxy != "" {
 			client, err = service.GetHttpClientWithProxySettings(proxy, setting)
 			if err != nil {
@@ -430,7 +439,7 @@ func proxyTaskMedia(c *gin.Context, task *model.Task, descriptor *relaychannel.T
 			}
 		}
 	}
-	if err := validateTaskMediaURL(rawURL, proxy); err != nil {
+	if err := validateTaskMediaURL(rawURL, proxy); err != nil && !trustedLocalH3 {
 		return &taskMediaProxyError{
 			status: http.StatusBadGateway, code: "artifact_request_rejected",
 			message: "Artifact request was rejected", err: err,
@@ -459,6 +468,9 @@ func proxyTaskMedia(c *gin.Context, task *model.Task, descriptor *relaychannel.T
 	}
 
 	client = taskMediaRedirectClient(client, proxy, c, clientHeaders, descriptor.Credentialless)
+	if trustedLocalH3 {
+		client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	}
 	clientWithoutBodyTimeout := *client
 	clientWithoutBodyTimeout.Timeout = 0
 	resp, err := doTaskMediaRequest(&clientWithoutBodyTimeout, req, taskMediaResponseHeaderTimeout)

@@ -39,6 +39,7 @@ const (
 	FilterExcludeChannels    ChannelFilterKind = "exclude_channels"
 	FilterRequestPath        ChannelFilterKind = "request_path"
 	FilterTaskPluginIdentity ChannelFilterKind = "task_plugin_identity"
+	FilterOrdinaryRelay      ChannelFilterKind = "ordinary_relay"
 	FilterResponsesWebSocket ChannelFilterKind = "responses_websocket"
 )
 

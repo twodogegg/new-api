@@ -333,7 +333,7 @@ curl --fail-with-body "$BASE_URL/v1/videos/task_example/second-sampling" \
 
 ## 续接下一段视频
 
-续接复用原任务保存的运动上下文，不是把原 MP4 再上传作为参考视频。先在支持续接的首段创建请求中增加：
+续接复用原任务保存的运动上下文。`h3-nsfw` 和 `h3-nsfw-opt` 的首段默认开启续接准备，无需添加字段；显式传 `false` 会关闭，关闭后无法续接。其他支持续接的模型按各自的首段接口要求设置，例如：
 
 ```json
 {
@@ -341,7 +341,7 @@ curl --fail-with-body "$BASE_URL/v1/videos/task_example/second-sampling" \
 }
 ```
 
-这是添加到完整创建请求的字段，不能单独作为创建请求提交。补充资料列出的续接模型为 `MiniMax-H3`、`h3-goldfish`、`h3-singularity`、`h3-test-model`。可靠的对接起点是带参考素材的首段；首尾帧模式不用于续接首段。
+上述字段用于其他需要显式开启的模型，添加到完整创建请求中，不能单独作为创建请求提交。补充资料列出的续接模型为 `MiniMax-H3`、`h3-goldfish`、`h3-singularity`、`h3-test-model`。可靠的对接起点是带参考素材的首段；首尾帧模式不用于续接首段。
 
 首段成功后：
 
@@ -360,9 +360,9 @@ curl --fail-with-body "$BASE_URL/v1/videos/task_example/continue" \
 
 | `reference_mode` | 行为 |
 | --- | --- |
-| `inherit` | 默认，继承已有参考素材；本段只提供新提示词即可 |
+| `inherit` | 默认，继承上一段参考素材；本段新增参考素材不会加入 |
 | `append` | 保留已有参考素材并追加本段素材 |
-| `replace` | 使用本段素材替换已有参考素材 |
+| `replace` | 使用本段素材替换上一段全部参考素材；不提供素材时不保留原素材 |
 
 续接返回新的公开任务 ID，可继续轮询、下载、二采，也可用该 ID 再续接下一段。
 
@@ -457,3 +457,15 @@ curl --fail-with-body "$BASE_URL/api/task/token?p=1&page_size=20&status=succeede
 - 本地补充资料：`/Users/goudan/Documents/minimax-h3/docs/apifox/MiniMax-H3-本地部署版本-接口说明.md`。
 - 实现核对：中转的 `controller/file.go`、`router/video-router.go`、`relay/common/relay_utils.go`、`relay/relay_task.go`、`relay/channel/task/hailuo_v2/adaptor.go`；上游的 `api/app.py` 与 `docs/H3-Cross-Model-Continuation.md`。
 - 全模型二采依据：服务维护者于 2026-10-03 的最新确认，优先于旧补充资料中的模型排除项；本文未据此声称各环境均已实测。
+
+## H3 NSFW 视频模型
+
+调用说明与示例见 [H3 NSFW 视频生成 API](./h3-nsfw.md)。
+
+提供 `h3-nsfw` 和 `h3-nsfw-opt`：前者保留原提示词，后者自动优化提示词；优化时会处理参考图片，音频和视频仅提供数量，优化失败时沿用原提示词。 优化规则采用 Ref2VA 六段结构，图片作为参考素材处理。 查询的 `progress` 表示采样步数百分比；采样结束时可显示 99，任务成功后显示 100。无法获取新进度时可能保留已有值，应以 `status` 判断任务是否完成。
+
+创建参数接受 `prompt`、`seconds` / `duration`、`resolution` / `size`、`aspect_ratio` / `ratio`、`reference_images` / `images`、`reference_video` / `reference_videos`、`reference_audio`、`metadata` 或原生 `content`；`enable_continuation` 默认开启；显式传 `false` 可关闭。支持 768P 多参考首采、查询、下载、二采和续接。下载时使用查询结果的相对路径 `video_url` 并拼接当前网关地址；返回的绝对地址取决于网关的对外地址配置。
+
+二采与续接分别使用 `POST /v1/videos/{id}/second-sampling` 和 `POST /v1/videos/{id}/continue`。每次生成、二采和续接各返回独立任务。续接只支持首段相同模型；二采必须等首段成功并保留所需数据。
+
+二采省略 `scale` 时，按源与目标尺寸自动计算。768P 首采后二采默认目标仍为 768P，自动倍率为 1；要提升分辨率可将 `target_resolution` 设为 `1080P` 或 `2K`。显式指定 `scale` 会覆盖自动倍率。上文通用默认 `scale=2` 的说明适用于其他渠道。

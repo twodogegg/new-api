@@ -206,7 +206,13 @@ func PrepareTaskVideoReferences(c *gin.Context, info *relaycommon.RelayInfo) {
 		if strings.HasPrefix(source, "file_") {
 			file, found, err := model.GetUploadedFile(info.UserId, source)
 			if err == nil && found {
-				snapshot.Content[i].URL = COSObjectKeyReferencePrefix + file.ObjectKey
+				if strings.HasPrefix(file.ObjectKey, LocalUploadPrefix) {
+					if fileURL, err := LocalUploadURL(file.ObjectKey); err == nil {
+						snapshot.Content[i].URL = fileURL
+					}
+				} else {
+					snapshot.Content[i].URL = COSObjectKeyReferencePrefix + file.ObjectKey
+				}
 			}
 			continue
 		}

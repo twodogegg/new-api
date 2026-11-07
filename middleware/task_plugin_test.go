@@ -20,6 +20,7 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	builtinplugins "github.com/QuantumNous/new-api/plugins"
+	kitdto "github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
@@ -1031,6 +1032,108 @@ func TestPrepareTaskPluginEndpointExposesIndexedRefsForRepeatedImageFiles(t *tes
 	unclaimed.ServeHTTP(recorder, plain)
 	assert.Equal(t, http.StatusNoContent, recorder.Code)
 	assert.True(t, reachedRelay, "an unclaimed image model keeps the built-in relay")
+}
+
+func TestImagePluginFallsBackToOrdinaryChannelWhenDisabled(t *testing.T) {
+	require.NoError(t, appI18n.Init())
+	const pluginKey = "image-fallback-test"
+	const modelName = "image-fallback-model"
+	_, err := jsplugin.DefaultRegistry.Register(taskProtocolPluginSource(
+		pluginKey, "1.0.0", `["image-fallback-model"]`, "/v1/images/generations",
+		`return {model: ctx.model, requestBody: ctx.requestBody};`,
+	), jsplugin.Options{})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, jsplugin.DefaultRegistry.Unregister(pluginKey)) })
+
+	oldDB, oldCache := model.DB, common.MemoryCacheEnabled
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&model.Channel{}, &model.Ability{}))
+	model.DB = db
+	common.MemoryCacheEnabled = true
+	t.Cleanup(func() {
+		model.DB, common.MemoryCacheEnabled = oldDB, oldCache
+		if oldDB != nil && oldCache {
+			model.InitChannelCache()
+		}
+	})
+
+	pluginChannel := model.Channel{Id: 101, Type: constant.ChannelTypeTaskPlugin, Name: "plugin", Key: "key", Status: common.ChannelStatusManuallyDisabled, Group: "default", Models: modelName}
+	pluginChannel.SetSetting(kitdto.ChannelSettings{TaskPluginKey: pluginKey})
+	ordinaryChannel := model.Channel{Id: 102, Type: constant.ChannelTypeOpenAI, Name: "ordinary", Key: "key", Status: common.ChannelStatusEnabled, Group: "default", Models: modelName}
+	require.NoError(t, db.Create(&pluginChannel).Error)
+	require.NoError(t, db.Create(&ordinaryChannel).Error)
+	require.NoError(t, db.Create(&model.Ability{Group: "default", Model: modelName, ChannelId: 101, Enabled: false}).Error)
+	require.NoError(t, db.Create(&model.Ability{Group: "default", Model: modelName, ChannelId: 102, Enabled: true}).Error)
+	require.NoError(t, db.Create(&model.Ability{Group: "other", Model: modelName, ChannelId: 102, Enabled: true}).Error)
+
+	for _, tc := range []struct {
+		name          string
+		pluginStatus  int
+		ordinaryGroup string
+		ordinaryType  int
+		pinPlugin     bool
+		excludePlain  bool
+		wantChannel   int
+		wantPlugin    bool
+		wantStatus    int
+	}{
+		{name: "disabled plugin uses ordinary channel", pluginStatus: common.ChannelStatusManuallyDisabled, ordinaryGroup: "default", wantChannel: 102},
+		{name: "disabled plugin uses unbound gateway", pluginStatus: common.ChannelStatusManuallyDisabled, ordinaryGroup: "default", ordinaryType: constant.ChannelTypeNewAPI, wantChannel: 102},
+		{name: "enabled plugin keeps plugin routing", pluginStatus: common.ChannelStatusEnabled, ordinaryGroup: "default", wantChannel: 101, wantPlugin: true},
+		{name: "other groups are not eligible", pluginStatus: common.ChannelStatusManuallyDisabled, ordinaryGroup: "other", wantPlugin: true},
+		{name: "pinned disabled channel stays disabled", pluginStatus: common.ChannelStatusManuallyDisabled, ordinaryGroup: "default", pinPlugin: true, wantStatus: http.StatusForbidden},
+		{name: "excluded ordinary channel is not used", pluginStatus: common.ChannelStatusManuallyDisabled, ordinaryGroup: "default", excludePlain: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			require.NoError(t, db.Model(&model.Channel{}).Where("id = ?", 101).Update("status", tc.pluginStatus).Error)
+			require.NoError(t, db.Model(&model.Channel{}).Where("id = ?", 102).Update("group", tc.ordinaryGroup).Error)
+			channelType := tc.ordinaryType
+			if channelType == 0 {
+				channelType = constant.ChannelTypeOpenAI
+			}
+			require.NoError(t, db.Model(&model.Channel{}).Where("id = ?", 102).Update("type", channelType).Error)
+			model.InitChannelCache()
+			router := gin.New()
+			var selected int
+			var pluginPinned bool
+			var actualBody []byte
+			router.POST("/v1/images/generations", func(c *gin.Context) {
+				common.SetContextKey(c, constant.ContextKeyUsingGroup, "default")
+				if tc.pinPlugin {
+					service.GetChannelConstraints(c).AddPin(dto.ChannelPin{ChannelId: 101, Source: dto.PinSourceToken})
+				}
+				if tc.excludePlain {
+					service.GetChannelConstraints(c).AddFilter(dto.ChannelFilter{Kind: dto.FilterExcludeChannels, ExcludedChannelIDs: []int{102}})
+				}
+			}, PinTaskPluginEndpoint(), PrepareTaskPluginEndpoint(), Distribute(), func(c *gin.Context) {
+				selected = common.GetContextKeyInt(c, constant.ContextKeyChannelId)
+				_, pluginPinned = c.Get(jsplugin.ContextKeyPinnedEndpoint)
+				storage, storageErr := common.GetBodyStorage(c)
+				require.NoError(t, storageErr)
+				actualBody, storageErr = storage.Bytes()
+				require.NoError(t, storageErr)
+				c.Status(http.StatusNoContent)
+			})
+			body := `{"model":"image-fallback-model","prompt":"test","n":1}`
+			req := httptest.NewRequest(http.MethodPost, "/v1/images/generations", strings.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, req)
+			if tc.wantChannel == 0 {
+				status := tc.wantStatus
+				if status == 0 {
+					status = http.StatusServiceUnavailable
+				}
+				assert.Equal(t, status, response.Code)
+				return
+			}
+			require.Equal(t, http.StatusNoContent, response.Code, response.Body.String())
+			assert.Equal(t, tc.wantChannel, selected)
+			assert.Equal(t, tc.wantPlugin, pluginPinned)
+			assert.Equal(t, body, string(actualBody))
+		})
+	}
 }
 
 func TestVideoGenerationsIsNotClaimedByOpenAIVideoProtocol(t *testing.T) {

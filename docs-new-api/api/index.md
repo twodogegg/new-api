@@ -20,6 +20,7 @@ Content-Type: application/json
 | Grok 图像 | [Grok Imagine Image 2.0 图片 API](./grok-image) | `POST /v1/images/generations` |
 | Google 图像 | [Google Gemini 图片 API](./google-image) | `POST /v1beta/models/{model}:generateContent` |
 | Dola 图像 | [Dola Seedream 5.0 Pro](./dola-seedream-5) | `POST /v1/images/generations` |
+| Qwen / GPT Image 2.5 / Seedream | [图片生成与编辑 API](./image-generation) | `POST /v1/images/generations`、`POST /v1/images/edits` |
 | Seedance 视频 | [Seedance 视频 API](./seedance/) | `POST /v1/videos`、`GET /v1/videos/{id}` |
 | Seedance 素材 | [素材文件 API](./seedance/files) | `POST /v1/files`、`GET /v1/files/{file_id}` |
 | MiniMax H3 | [MiniMax H3 视频 API](./minimax/) | 创建、查询、取消、下载和二次采样 |

@@ -6,6 +6,7 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"unicode/utf8"
@@ -13,6 +14,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting/system_setting"
 
 	"github.com/gin-gonic/gin"
 )
@@ -38,10 +40,14 @@ func CreateNoTokenFile(c *gin.Context) {
 }
 
 func createUploadedFile(c *gin.Context, includePurpose bool) {
-	storage, err := service.NewCOSStorage()
-	if err != nil {
-		fileAPIError(c, http.StatusServiceUnavailable, "server_error", err.Error(), "")
-		return
+	var storage *service.COSStorage
+	if system_setting.GetCOSStorageSetting().Enabled {
+		var err error
+		storage, err = service.NewCOSStorage()
+		if err != nil {
+			fileAPIError(c, http.StatusServiceUnavailable, "server_error", err.Error(), "")
+			return
+		}
 	}
 
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxUploadedFileBytes+(1<<20))
@@ -92,15 +98,28 @@ func createUploadedFile(c *gin.Context, includePurpose bool) {
 		ContentType: contentType,
 		Bytes:       fileHeader.Size,
 	}
-	objectKey, err := storage.Upload(c.Request.Context(), file.ID, file.Filename, file.ContentType, content, file.Bytes)
+	var objectKey string
+	if storage != nil {
+		objectKey, err = storage.Upload(c.Request.Context(), file.ID, file.Filename, file.ContentType, content, file.Bytes)
+	} else {
+		objectKey, err = service.SaveLocalUpload(content)
+	}
 	if err != nil {
-		fileAPIError(c, http.StatusBadGateway, "server_error", "上传文件到 COS 失败", "")
+		fileAPIError(c, http.StatusBadGateway, "server_error", "保存上传文件失败", "")
 		return
 	}
 	file.ObjectKey = objectKey
 	if err := file.Insert(); err != nil {
-		if storage.Delete(c.Request.Context(), objectKey) != nil {
-			common.SysLog(fmt.Sprintf("failed to delete orphaned COS upload after database insert failure (file_id=%s)", file.ID))
+		var deleteErr error
+		if storage != nil {
+			deleteErr = storage.Delete(c.Request.Context(), objectKey)
+		} else if path, pathErr := service.LocalUploadPath(objectKey); pathErr == nil {
+			deleteErr = os.Remove(path)
+		} else {
+			deleteErr = pathErr
+		}
+		if deleteErr != nil {
+			common.SysLog(fmt.Sprintf("failed to delete orphaned upload after database insert failure (file_id=%s)", file.ID))
 		}
 		fileAPIError(c, http.StatusInternalServerError, "server_error", "保存文件记录失败", "")
 		return
@@ -127,13 +146,12 @@ func getUploadedFile(c *gin.Context, includePurpose bool) {
 		fileAPIError(c, http.StatusNotFound, "invalid_request_error", "文件不存在", "file_id")
 		return
 	}
-	storage, err := service.NewCOSStorage()
+	fileURL, err := uploadedFileURL(c, file.ObjectKey)
 	if err != nil {
-		fileAPIError(c, http.StatusServiceUnavailable, "server_error", err.Error(), "")
-		return
-	}
-	fileURL, err := storage.URL(c.Request.Context(), file.ObjectKey)
-	if err != nil {
+		if errors.Is(err, service.ErrCOSStorageNotConfigured) {
+			fileAPIError(c, http.StatusServiceUnavailable, "server_error", err.Error(), "")
+			return
+		}
 		fileAPIError(c, http.StatusBadGateway, "server_error", "生成文件访问地址失败", "")
 		return
 	}
@@ -151,18 +169,50 @@ func DownloadFile(c *gin.Context) {
 		fileAPIError(c, http.StatusNotFound, "invalid_request_error", "文件不存在", "file_id")
 		return
 	}
-	storage, err := service.NewCOSStorage()
+	fileURL, err := uploadedFileURL(c, file.ObjectKey)
 	if err != nil {
-		fileAPIError(c, http.StatusServiceUnavailable, "server_error", err.Error(), "")
-		return
-	}
-	fileURL, err := storage.URL(c.Request.Context(), file.ObjectKey)
-	if err != nil {
+		if errors.Is(err, service.ErrCOSStorageNotConfigured) {
+			fileAPIError(c, http.StatusServiceUnavailable, "server_error", err.Error(), "")
+			return
+		}
 		fileAPIError(c, http.StatusBadGateway, "server_error", "生成文件访问地址失败", "")
 		return
 	}
 	c.Header("Cache-Control", "no-store")
 	c.Redirect(http.StatusTemporaryRedirect, fileURL)
+}
+
+func uploadedFileURL(c *gin.Context, key string) (string, error) {
+	if strings.HasPrefix(key, service.LocalUploadPrefix) {
+		return service.LocalUploadURL(key)
+	}
+	storage, err := service.NewCOSStorage()
+	if err != nil {
+		return "", err
+	}
+	return storage.URL(c.Request.Context(), key)
+}
+
+func ServeLocalUpload(c *gin.Context) {
+	path, err := service.LocalUploadPath(service.LocalUploadPrefix + c.Param("token"))
+	if err != nil {
+		c.Status(http.StatusNotFound)
+		return
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		c.Status(http.StatusNotFound)
+		return
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		c.Status(http.StatusNotFound)
+		return
+	}
+	c.Header("Cache-Control", "private, no-store")
+	c.Header("X-Content-Type-Options", "nosniff")
+	http.ServeContent(c.Writer, c.Request, "", info.ModTime(), file)
 }
 
 func uploadedMediaContentType(content multipart.File) (string, error) {

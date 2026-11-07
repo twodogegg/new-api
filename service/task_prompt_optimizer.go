@@ -9,12 +9,14 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/logger"
 	kitdto "github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/QuantumNous/new-api/setting/system_setting"
 )
 
 // maxTaskPromptOptimizerResponseBytes bounds the rewriting response so a
@@ -107,13 +109,42 @@ func OptimizeTaskPrompt(ctx context.Context, optimizer kitdto.TaskPromptOptimize
 	if err != nil {
 		return err
 	}
-	userContent, err := taskPromptOptimizerContent(prompt, request)
+	plainReferenceInput := request["model"] == "h3-nsfw-opt"
+	userContent, err := taskPromptOptimizerContentWithOptions(prompt, request, plainReferenceInput)
 	if err != nil {
 		return err
 	}
+	if plainReferenceInput {
+		optimizer.SystemPrompt += "\n\nFor this request, images are provided in order as <Picture 1>, <Picture 2>, and so on. They are references, not keyframes."
+		for _, field := range []struct{ key, label string }{
+			{"seconds", "duration in seconds"}, {"aspect_ratio", "aspect ratio"}, {"resolution", "short side pixels"},
+		} {
+			if value, present := request[field.key]; present {
+				optimizer.SystemPrompt += fmt.Sprintf("\n%s: %v", field.label, value)
+			}
+		}
+		for _, field := range []struct{ key, label string }{
+			{"reference_video", "reference video count"}, {"reference_videos", "reference video count"}, {"reference_audio", "reference audio count"},
+		} {
+			if count := jsonArrayLength(request[field.key]); count > 0 {
+				optimizer.SystemPrompt += fmt.Sprintf("\n%s: %d (content not provided)", field.label, count)
+			}
+		}
+	}
+	if plainReferenceInput {
+		optimizer.Model = "deepseek-v4.1-flash-n"
+	}
 	optimized, err := RequestOptimizedTaskPrompt(ctx, client, optimizer, userContent)
+	if plainReferenceInput && (err != nil || !strings.Contains(optimized, "subject_definitions") || !strings.Contains(optimized, "summary")) {
+		logger.LogWarn(ctx, common.LogText("task prompt optimizer primary failed or returned missing fields; trying fallback"))
+		optimizer.Model = "grok-4.7"
+		optimized, err = RequestOptimizedTaskPrompt(ctx, client, optimizer, userContent)
+	}
 	if err != nil {
 		return err
+	}
+	if plainReferenceInput && (!strings.Contains(optimized, "subject_definitions") || !strings.Contains(optimized, "summary")) {
+		return errors.New("prompt optimizer returned missing required fields")
 	}
 	request["prompt"] = optimized
 	logger.LogInfo(ctx, common.LogText("task prompt optimized model=%s prompt_chars=%d optimized_chars=%d", optimizer.Model, utf8.RuneCountInString(prompt), utf8.RuneCountInString(optimized)))
@@ -121,7 +152,14 @@ func OptimizeTaskPrompt(ctx context.Context, optimizer kitdto.TaskPromptOptimize
 }
 
 func taskPromptOptimizerContent(prompt string, request map[string]any) (any, error) {
-	header := taskPromptOptimizerUserMessage(prompt, request)
+	return taskPromptOptimizerContentWithOptions(prompt, request, false)
+}
+
+func taskPromptOptimizerContentWithOptions(prompt string, request map[string]any, plainReferenceInput bool) (any, error) {
+	header := prompt
+	if !plainReferenceInput {
+		header = taskPromptOptimizerUserMessage(prompt, request)
+	}
 	var images []string
 	switch refs := request["reference_images"].(type) {
 	case nil:
@@ -150,10 +188,19 @@ func taskPromptOptimizerContent(prompt string, request map[string]any) (any, err
 		if err != nil || len(image) > 2048 || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" || parsed.User != nil {
 			return nil, errors.New("reference image must be an http(s) URL")
 		}
-		parts = append(parts,
-			TaskPromptOptimizerContentPart{Type: "text", Text: fmt.Sprintf("<Picture %d> (reference_image):", index+1)},
-			TaskPromptOptimizerContentPart{Type: "image_url", ImageURL: NewTaskPromptOptimizerContentImage(image)},
-		)
+		if plainReferenceInput && parsed.Scheme == "http" {
+			base, baseErr := url.Parse(strings.TrimRight(strings.TrimSpace(system_setting.ServerAddress), "/"))
+			secureBase, secureErr := url.Parse(strings.TrimRight(strings.TrimSpace(os.Getenv("H3_OPTIMIZER_MEDIA_HTTPS_ORIGIN")), "/"))
+			token, local := strings.CutPrefix(parsed.Path, "/media/uploads/")
+			_, validToken := LocalUploadPath(LocalUploadPrefix + token)
+			if baseErr == nil && secureErr == nil && base != nil && secureBase != nil && base.Host == parsed.Host && base.Scheme == parsed.Scheme && base.Path == "" && local && validToken == nil && parsed.RawQuery == "" && parsed.Fragment == "" && secureBase.Scheme == "https" && secureBase.Host != "" && secureBase.User == nil && secureBase.Path == "" && secureBase.RawQuery == "" && secureBase.Fragment == "" {
+				image = secureBase.String() + parsed.Path
+			}
+		}
+		if !plainReferenceInput {
+			parts = append(parts, TaskPromptOptimizerContentPart{Type: "text", Text: fmt.Sprintf("<Picture %d> (reference_image):", index+1)})
+		}
+		parts = append(parts, TaskPromptOptimizerContentPart{Type: "image_url", ImageURL: NewTaskPromptOptimizerContentImage(image)})
 	}
 	return parts, nil
 }
@@ -224,6 +271,9 @@ func jsonArrayLength(value any) int {
 func RequestOptimizedTaskPrompt(ctx context.Context, client *http.Client, optimizer kitdto.TaskPromptOptimizer, userContent any) (string, error) {
 	requestContext, cancel := context.WithTimeout(ctx, optimizer.Timeout())
 	defer cancel()
+	if strings.EqualFold(strings.TrimSpace(optimizer.Model), "deepseek-v4.1-flash-n") && strings.TrimSpace(os.Getenv("H3_OPTIMIZER_WIRO_CHANNEL_ID")) != "" {
+		return requestWiroTaskPrompt(requestContext, client, optimizer, userContent)
+	}
 	if strings.EqualFold(strings.TrimSpace(optimizer.Model), "deepseek-v4.1-flash") {
 		parts, ok := userContent.([]TaskPromptOptimizerContentPart)
 		if ok {

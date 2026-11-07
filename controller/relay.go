@@ -823,6 +823,13 @@ func respondTaskError(c *gin.Context, taskErr *taskdto.TaskError) {
 	if taskErr.StatusCode == http.StatusTooManyRequests {
 		taskErr.Message = i18n.T(c, i18n.MsgRelayGroupUpstreamSaturated)
 	}
+	if strings.HasPrefix(c.Request.URL.Path, "/v1/videos") {
+		c.JSON(taskErr.StatusCode, gin.H{
+			"code": taskErr.Code, "message": taskErr.Message, "data": taskErr.Data,
+			"error": gin.H{"code": taskErr.Code, "message": taskErr.Message},
+		})
+		return
+	}
 	c.JSON(taskErr.StatusCode, taskErr)
 }
 

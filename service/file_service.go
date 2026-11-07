@@ -11,12 +11,15 @@ import (
 	_ "image/png"
 	"io"
 	"net/http"
+	neturl "net/url"
+	"os"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/relaykit/types"
+	"github.com/QuantumNous/new-api/setting/system_setting"
 
 	"github.com/gin-gonic/gin"
 	"golang.org/x/image/webp"
@@ -161,7 +164,22 @@ func loadFromURL(c *gin.Context, url string, reason ...string) (*types.CachedFil
 	if common.DebugEnabled {
 		logger.LogDebug(c, "loadFromURL: initiating download")
 	}
-	resp, err := DoDownloadRequest(url, reason...)
+	var resp *http.Response
+	var err error
+	requested, parseErr := neturl.Parse(url)
+	base, baseErr := neturl.Parse(strings.TrimRight(strings.TrimSpace(system_setting.ServerAddress), "/"))
+	if parseErr == nil && baseErr == nil && requested.Scheme == base.Scheme && requested.Host == base.Host && requested.User == nil && base.Path == "" && requested.RawQuery == "" && requested.Fragment == "" {
+		if token, ok := strings.CutPrefix(requested.Path, "/media/uploads/"); ok {
+			if path, pathErr := LocalUploadPath(LocalUploadPrefix + token); pathErr == nil {
+				if file, openErr := os.Open(path); openErr == nil {
+					resp = &http.Response{StatusCode: http.StatusOK, Body: file, Header: make(http.Header)}
+				}
+			}
+		}
+	}
+	if resp == nil {
+		resp, err = DoDownloadRequest(url, reason...)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("failed to download file from %s: %w", url, err)
 	}
