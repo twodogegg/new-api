@@ -170,6 +170,12 @@ func ResolveOriginTask(c *gin.Context, info *relaycommon.RelayInfo) *dto.TaskErr
 		if err := common.Unmarshal(body, &req); err != nil {
 			return service.TaskErrorWrapperLocal(err, "invalid_request", http.StatusBadRequest)
 		}
+		var supplied map[string]any
+		if err := common.Unmarshal(body, &supplied); err != nil {
+			return service.TaskErrorWrapperLocal(err, "invalid_request", http.StatusBadRequest)
+		}
+		_, scaleSupplied := supplied["scale"]
+		c.Set("second_sampling_scale_supplied", scaleSupplied)
 		if req.TargetResolution == "" {
 			req.TargetResolution = "768P"
 		}
@@ -283,6 +289,32 @@ func ResolveOriginTask(c *gin.Context, info *relaycommon.RelayInfo) *dto.TaskErr
 		return service.TaskErrorWrapperLocal(errors.New("the channel of the origin task is disabled"), "task_channel_disable", http.StatusBadRequest)
 	}
 	info.LockedChannel = ch
+	if ch.Type == constant.ChannelTypeTaskPlugin && (info.Action == constant.TaskActionSecondSampling || info.Action == constant.TaskActionContinuation) {
+		key := ch.GetSetting().TaskPluginKey
+		if key == "" || key != string(originTask.Platform) {
+			return service.TaskErrorWrapperLocal(errors.New("origin task plugin does not match channel"), "task_channel_mismatch", http.StatusBadRequest)
+		}
+		generation := jsplugin.DefaultRegistry.Generation()
+		plugin, ok := ResolveTaskPluginForPlatform(generation, originTask.Platform)
+		if !ok {
+			return service.TaskErrorWrapperLocal(errors.New("origin task plugin is unavailable"), "task_plugin_disabled", http.StatusBadRequest)
+		}
+		c.Set("task_plugin_key", key)
+		c.Set(jsplugin.ContextKeyPinnedPlugin, jsplugin.PinnedPlugin{Generation: generation, Plugin: plugin})
+		if key == "local-h3" && info.Action == constant.TaskActionSecondSampling && !c.GetBool("second_sampling_scale_supplied") {
+			request, _ := c.Get("second_sampling_request")
+			requestData, err := common.Marshal(request)
+			if err != nil {
+				return service.TaskErrorWrapperLocal(err, "invalid_request", http.StatusBadRequest)
+			}
+			var fields map[string]any
+			if err := common.Unmarshal(requestData, &fields); err != nil {
+				return service.TaskErrorWrapperLocal(err, "invalid_request", http.StatusBadRequest)
+			}
+			delete(fields, "scale")
+			c.Set("second_sampling_request", fields)
+		}
+	}
 
 	if originTask.ChannelId != info.ChannelId {
 		key, _, newAPIError := ch.GetNextEnabledKey()
@@ -826,6 +858,10 @@ func videoFetchByIDRespBodyBuilder(c *gin.Context) (respBody []byte, taskResp *d
 				video.SetVideoURL(taskcommon.BuildProxyURL(originTask.TaskID))
 			}
 			rendered["status"] = video.Status
+			_, cancellable := adaptor.(channel.TaskPluginCancellationAdaptor)
+			if originTask.Status == model.TaskStatusFailure && originTask.FailReason == "cancelled by user" && (string(originTask.Platform) == "local-h3" || cancellable) {
+				rendered["status"] = "cancelled"
+			}
 			delete(rendered, "content")
 			if video.Content != nil {
 				rendered["content"] = video.Content

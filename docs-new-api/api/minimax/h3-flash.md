@@ -36,7 +36,7 @@ curl 'https://api.darl.cn/v1/videos' \
 | `model` | — | 必填，`minimax-h3-flash` |
 | `prompt` | — | 必填，非空字符串 |
 | `seconds` | `10` | 整数，4–15 秒；也接受数字字符串 |
-| `resolution` | `"480"` | `minimax-h3-flash` 固定使用 `480P`，即使请求中传入 `768P` 也按 `480P` 处理 |
+| `resolution` | `"480"` | 可选 `"480"`、`"768"` 或 `"1080"`，表示最终视频短边/像素档位，也接受 `"480P"`、`"768P"`、`"1080P"` 写法 |
 | `aspect_ratio` | `9:16` | 只支持 `16:9`、`9:16` |
 | `reference_images` | `[]` | 最多 9 个图片 URL，按顺序对应提示词中的 `<Picture N>` |
 | `reference_audio` | `[]` | 最多 3 个音频 URL |
@@ -45,13 +45,13 @@ curl 'https://api.darl.cn/v1/videos' \
 
 创建仅接受 JSON。参考 URL 须能被公网直接下载，不支持本地路径或 base64。不接受 `megapixels`、`upscale` 或其他未列出的字段。
 
-也接受 H3 原生请求体：`content` 数组承载提示词与参考素材，`duration` 代替 `seconds`，`ratio` 代替 `aspect_ratio`，`resolution` 可写 `"768P"`。`content` 与扁平的 `reference_*` 字段不能混用；`first_frame`、`last_frame` 角色不支持。字段对照见 [MiniMax H3](./h3#h3-原生请求体)。
+也接受 H3 原生请求体：`content` 数组承载提示词与参考素材，`duration` 代替 `seconds`，`ratio` 代替 `aspect_ratio`，`resolution` 可写 `"768P"`、`"1080P"`。`content` 与扁平的 `reference_*` 字段不能混用；`first_frame`、`last_frame` 角色不支持。字段对照见 [MiniMax H3](./h3#h3-原生请求体)。
 
 也接受 `size`、`images` 和 `metadata.reference_video` / `metadata.reference_audio` 格式，限制和互斥规则见 [MiniMax H3](./h3#创建视频)。
 
 ## 提示词自动优化
 
-将 `model` 改为 `minimax-h3-flash-optimized`，即可使用 Flash 的提示词优化版。它与 `minimax-h3-flash` 共用工作流，提交前由渠道配置的提示词优化器改写 `prompt`。分辨率可选 `480` 或 `768`，默认 `768`。
+将 `model` 改为 `minimax-h3-flash-optimized`，即可使用 Flash 的提示词优化版。它与 `minimax-h3-flash` 共用工作流，提交前由渠道配置的提示词优化器改写 `prompt`。分辨率可选 `480`、`768` 或 `1080`，默认 `480`。
 
 渠道需要同时支持 `minimax-h3-flash-optimized`，并将它加入已启用的提示词优化器的模型名单。优化器可复用 `minimax-h3-optimized` 的对话模型、密钥和系统提示词；仅更换请求模型名不会自动启用优化。
 
@@ -79,3 +79,14 @@ curl 'https://api.darl.cn/v1/videos/YOUR_TASK_ID/content' \
 ```
 
 状态为 `queued`、`in_progress`、`completed` 或 `failed`。建议每 5 秒查询一次。完成后 `video_url` 为网关相对下载路径，下载同样需要 API key。
+
+## 取消生成
+
+排队中或进行中的任务可以取消，取消后预扣额度自动退回：
+
+```bash
+curl -X DELETE 'https://api.darl.cn/v1/videos/YOUR_TASK_ID' \
+  -H 'Authorization: Bearer YOUR_GATEWAY_API_KEY'
+```
+
+成功返回 `{"id":"YOUR_TASK_ID","action":"cancel","status":"cancelled"}`，任务状态变为 `cancelled`（查询接口显示 `failed` 且失败原因为 `cancelled by user`）。已结束的任务返回 409 `task_already_finished`。

@@ -828,6 +828,16 @@ func TestTaskAdaptorPreservesOpenAIVideoFailureSlotsAndOwnsLifecycle(t *testing.
 	assert.JSONEq(t, `{"id":"task_public","object":"video","model":"origin-model","status":"failed","progress":0,"created_at":10,"error":{"message":"provider rejected request","code":"provider_error"}}`, string(rendered))
 }
 
+func TestLocalH3CancelledTaskRendersCancelled(t *testing.T) {
+	source := strings.Replace(mockPlugin, `key: "mock-task"`, `key: "local-h3"`, 1)
+	source = strings.Replace(source, `render: function(ctx, task) { return {id: task.task_id, status: "completed"}; }`, `render: function(ctx, task) { return {error: {message: "failed"}}; }`, 1)
+	plugin, err := pluginruntime.NewRegistry().Register(source, pluginruntime.Options{})
+	require.NoError(t, err)
+	rendered, err := New(plugin).ConvertToOpenAIVideo(&model.Task{TaskID: "task_public", Status: model.TaskStatusFailure, FailReason: "cancelled by user"})
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"id":"task_public","object":"video","model":"","status":"cancelled","progress":0,"created_at":0}`, string(rendered))
+}
+
 func TestTaskAdaptorBoundsNativeUsageBeforeQuotaCalculation(t *testing.T) {
 	source := `
 export const meta = {
@@ -2374,4 +2384,106 @@ func TestTaskAdaptorChainsSunoBatchFetchThroughNewAPIUpstream(t *testing.T) {
 	require.Contains(t, results, "task_up_public")
 	assert.Equal(t, "SUCCESS", results["task_up_public"].TaskInfo.Status)
 	assert.Equal(t, []string{"POST /suno/submit/MUSIC", "POST /suno/fetch"}, seen)
+}
+
+func TestTaskAdaptorCancelPluginTask(t *testing.T) {
+	cancellable := `
+export const meta = {apiVersion:1,key:"cancellable",name:"Cancellable",version:"1.0.0",author:{name:"Test"},models:["cancellable-v1"],fetchMode:"per_task"};
+export function buildSubmitRequest(ctx){return {url:ctx.baseUrl+"/submit"}}
+export function parseSubmitResponse(){return {taskId:"up-1"}}
+export function buildQueryRequest(){return {url:"https://example.com"}}
+export function parseTaskResult(){return {status:"SUCCESS"}}
+export function buildCancelRequest(ctx){return {url:ctx.baseUrl+"/task/cancel",method:"POST",headers:{"Content-Type":"application/json"},body:{apiKey:ctx.apiKey,taskId:ctx.taskId}}}
+export function parseCancelResponse(ctx,body){if(body.code!==0){throw new Error("cancel rejected: "+body.msg)}return {action:"cancel",status:"cancelled"}}
+`
+	plugin, err := pluginruntime.NewRegistry().Register(cancellable, pluginruntime.Options{})
+	require.NoError(t, err)
+	adaptor := New(plugin)
+
+	var upstreamTaskID string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.Equal(t, http.MethodPost, r.Method)
+		require.Equal(t, "/task/cancel", r.URL.Path)
+		var body map[string]any
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+		upstreamTaskID, _ = body["taskId"].(string)
+		assert.Equal(t, "stored-task-key", body["apiKey"], "the task's pinned credential wins, like polling")
+		_, _ = w.Write([]byte(`{"code":0,"msg":"success"}`))
+	}))
+	defer upstream.Close()
+
+	task := &model.Task{
+		TaskID:     "task_public",
+		Action:     "video_generation",
+		Status:     model.TaskStatusInProgress,
+		Properties: model.Properties{OriginModelName: "cancellable-v1", UpstreamModelName: "cancellable-v1"},
+		PrivateData: model.TaskPrivateData{
+			UpstreamTaskID: "up-1",
+			Key:            "stored-task-key",
+		},
+	}
+	result, taskErr := adaptor.CancelPluginTask(task, upstream.URL, "vendor-key", "")
+	require.Nil(t, taskErr)
+	require.NotNil(t, result)
+	assert.Equal(t, "cancel", result.Action)
+	assert.Equal(t, "cancelled", result.Status)
+	assert.Equal(t, "up-1", upstreamTaskID, "the hook receives the upstream task id, not the public one")
+
+	// The vendor's rejection of a finished or unknown task surfaces as a 502
+	// with the plugin's own message.
+	rejecting := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"code":817,"msg":"APIKEY_TASK_CANCEL_NOT_ALLOWED"}`))
+	}))
+	defer rejecting.Close()
+	result, taskErr = adaptor.CancelPluginTask(task, rejecting.URL, "vendor-key", "")
+	require.NotNil(t, taskErr)
+	assert.Nil(t, result)
+	assert.Equal(t, http.StatusBadGateway, taskErr.StatusCode)
+	assert.Contains(t, taskErr.Message, "cancel rejected")
+
+	// A finished gateway task is refused locally without touching the upstream.
+	finished := &model.Task{TaskID: "task_public", Status: model.TaskStatusSuccess, PrivateData: model.TaskPrivateData{UpstreamTaskID: "up-1"}}
+	result, taskErr = adaptor.CancelPluginTask(finished, upstream.URL, "vendor-key", "")
+	require.NotNil(t, taskErr)
+	assert.Nil(t, result)
+	assert.Equal(t, http.StatusConflict, taskErr.StatusCode)
+	assert.Equal(t, "task_already_finished", taskErr.Code)
+
+	// A plugin without the cancel hooks reports an unsupported channel.
+	plain, err := pluginruntime.NewRegistry().Register(`
+export const meta = {apiVersion:1,key:"plain",name:"Plain",version:"1.0.0",author:{name:"Test"},models:["plain-v1"],fetchMode:"per_task"};
+export function buildSubmitRequest(ctx){return {url:ctx.baseUrl+"/submit"}}
+export function parseSubmitResponse(){return {taskId:"up-1"}}
+export function buildQueryRequest(){return {url:"https://example.com"}}
+export function parseTaskResult(){return {status:"SUCCESS"}}
+`, pluginruntime.Options{})
+	require.NoError(t, err)
+	result, taskErr = New(plain).CancelPluginTask(task, upstream.URL, "vendor-key", "")
+	require.NotNil(t, taskErr)
+	assert.Nil(t, result)
+	assert.Equal(t, http.StatusNotImplemented, taskErr.StatusCode)
+	assert.Equal(t, "task_cancellation_not_supported", taskErr.Code)
+}
+
+func TestTaskAdaptorRendersCancelledForCancellablePlugin(t *testing.T) {
+	source := `
+export const meta = {apiVersion:1,key:"cancellable-render",name:"Cancellable Render",version:"1.0.0",author:{name:"Test"},models:["cancellable-v1"],fetchMode:"per_task",protocols:["openai_video"]};
+export function buildSubmitRequest(ctx){return {url:ctx.baseUrl+"/submit"}}
+export function parseSubmitResponse(){return {taskId:"up-1"}}
+export function buildQueryRequest(){return {url:"https://example.com"}}
+export function parseTaskResult(){return {status:"SUCCESS"}}
+export function buildCancelRequest(ctx){return {url:ctx.baseUrl+"/task/cancel"}}
+export function parseCancelResponse(){return {action:"cancel",status:"cancelled"}}
+export function decodeRequest(ctx){return {kind:"submit",model:ctx.model,requestBody:ctx.body.value}}
+export function render(ctx,task){return {object:"video"}}
+export function listArtifacts(task){return []}
+export function buildContentRequest(){throw new Error("artifact_not_found")}
+export const protocols = {openai_video:{decodeRequest,render}};
+`
+	plugin, err := pluginruntime.NewRegistry().Register(source, pluginruntime.Options{})
+	require.NoError(t, err)
+	task := &model.Task{TaskID: "task_public", Status: model.TaskStatusFailure, FailReason: "cancelled by user"}
+	rendered, err := New(plugin).ConvertToOpenAIVideo(task)
+	require.NoError(t, err)
+	assert.Contains(t, string(rendered), `"status":"cancelled"`)
 }

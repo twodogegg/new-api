@@ -133,6 +133,23 @@ type TaskCancellationAdaptor interface {
 	CancelTask(baseURL string, key string, taskID string, proxy string) (*http.Response, error)
 }
 
+// TaskPluginCancellationResult is the normalized outcome of a JS plugin cancel
+// request. Action and Status use the same vocabulary as the envelope the
+// TaskCancellationAdaptor implementations return: "cancel" with "cancelled",
+// or "delete" with "succeeded" / "failed" / "expired".
+type TaskPluginCancellationResult struct {
+	Action string
+	Status string
+}
+
+// TaskPluginCancellationAdaptor is implemented by JS task plugins whose source
+// exports buildCancelRequest and parseCancelResponse. The adaptor performs the
+// upstream cancellation itself and returns the plugin's normalized outcome, so
+// the controller can settle the task and refund without reading vendor shapes.
+type TaskPluginCancellationAdaptor interface {
+	CancelPluginTask(task *model.Task, baseURL string, key string, proxy string) (*TaskPluginCancellationResult, *taskdto.TaskError)
+}
+
 type CompletionBillingAdaptor interface {
 	UseCompletionBilling()
 }

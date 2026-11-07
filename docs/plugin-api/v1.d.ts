@@ -87,6 +87,9 @@ export declare function parseSubmitEventDelta(ctx: DriverContext, event: SubmitE
 export declare function parseSubmitEvent(ctx: DriverContext, event: SubmitEvent, previousState: JSONValue | null): {state: JSONValue; done: boolean};
 export declare function parseSubmitResponse(ctx: DriverContext, response: UpstreamResponse): {taskId: string; taskData?: unknown; immediate?: NormalizedTaskResult; state?: unknown};
 export declare function buildQueryRequest(ctx: TaskQueryContext): RequestDescriptor;
+/** Optional cancellation hooks; export both or neither. DELETE /v1/videos/:task_id settles and refunds on a returned result. */
+export declare function buildCancelRequest(ctx: TaskQueryContext): RequestDescriptor;
+export declare function parseCancelResponse(ctx: TaskQueryContext, body: unknown, response: HookHTTPResponse): {action: "cancel" | "delete"; status: string};
 export declare function buildBatchQueryRequest(ctx: BatchQueryContext, tasks: readonly TaskQueryContext[]): RequestDescriptor;
 export declare function parseTaskResult(ctx: TaskQueryContext, body: unknown, response: HookHTTPResponse): NormalizedTaskResult;
 export declare function parseBatchResult(ctx: BatchQueryContext, body: unknown, response: HookHTTPResponse): readonly (NormalizedTaskResult & {taskId: string; data?: unknown; state?: unknown})[];

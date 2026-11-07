@@ -675,6 +675,66 @@ func (a *TaskAdaptor) FetchTask(baseURL, key string, task *model.Task, proxy str
 	return a.doFetchDescriptor(baseURL, proxy, descriptor)
 }
 
+// CancelPluginTask cancels a submitted task at the upstream through the
+// plugin's buildCancelRequest / parseCancelResponse hooks. The plugin owns the
+// vendor shape; the adaptor owns the transport and returns the normalized
+// action/status the controller needs to settle and refund the task.
+func (a *TaskAdaptor) CancelPluginTask(task *model.Task, baseURL, key, proxy string) (*channel.TaskPluginCancellationResult, *dto.TaskError) {
+	if !a.hasHook(context.Background(), "buildCancelRequest") {
+		return nil, service.TaskErrorWrapperLocal(fmt.Errorf("task cancellation is not supported by this plugin"), "task_cancellation_not_supported", http.StatusNotImplemented)
+	}
+	if task == nil {
+		return nil, service.TaskErrorWrapperLocal(fmt.Errorf("task not found"), "task_not_found", http.StatusNotFound)
+	}
+	if task.Status == model.TaskStatusSuccess || task.Status == model.TaskStatusFailure {
+		return nil, service.TaskErrorWrapperLocal(fmt.Errorf("task already finished"), "task_already_finished", http.StatusConflict)
+	}
+	started := time.Now()
+	ctx, err := a.queryContext(task, key, baseURL, proxy)
+	if err != nil {
+		return nil, service.TaskErrorWrapperLocal(fmt.Errorf("task state is invalid"), "cancel_task_failed", http.StatusBadGateway)
+	}
+	hookCtx := pluginruntime.WithFetcher(context.Background(), a.hookFetcher(baseURL, proxy))
+	descriptor, err := a.requestDescriptor(hookCtx, "buildCancelRequest", ctx)
+	if err != nil {
+		logger.LogDebug(context.Background(), "task_plugin subsystem=adaptor event=cancel_request_failed plugin=%q hook=buildCancelRequest elapsed_ms=%d", a.plugin.Meta.Key, time.Since(started).Milliseconds())
+		return nil, service.TaskErrorWrapper(err, "cancel_task_failed", http.StatusBadGateway)
+	}
+	resp, err := a.doFetchDescriptor(baseURL, proxy, descriptor)
+	if err != nil {
+		return nil, service.TaskErrorWrapper(err, "cancel_task_failed", http.StatusBadGateway)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, pluginruntime.MaxFetchBodyBytes+1))
+	if err != nil {
+		return nil, service.TaskErrorWrapper(err, "read_cancel_response_failed", http.StatusBadGateway)
+	}
+	input := any(string(body))
+	var decoded any
+	if common.Unmarshal(body, &decoded) == nil {
+		input = decoded
+	}
+	value, err := a.plugin.Engine.Call(hookCtx, "parseCancelResponse", ctx, input, hookHTTPResponse(resp))
+	if err != nil {
+		logger.LogDebug(context.Background(), "task_plugin subsystem=adaptor event=parse_cancel_failed plugin=%q reason=hook_failed status=%d body_bytes=%d elapsed_ms=%d", a.plugin.Meta.Key, resp.StatusCode, len(body), time.Since(started).Milliseconds())
+		return nil, service.TaskErrorWrapper(err, "cancel_task_failed", http.StatusBadGateway)
+	}
+	var parsed struct {
+		Action string `json:"action"`
+		Status string `json:"status"`
+	}
+	if err = convert(value, &parsed); err != nil {
+		return nil, service.TaskErrorWrapperLocal(fmt.Errorf("invalid upstream cancellation response"), "invalid_cancel_response", http.StatusBadGateway)
+	}
+	if parsed.Action != "cancel" && parsed.Action != "delete" {
+		return nil, service.TaskErrorWrapperLocal(fmt.Errorf("invalid upstream cancellation response"), "invalid_cancel_response", http.StatusBadGateway)
+	}
+	if strings.TrimSpace(parsed.Status) == "" {
+		return nil, service.TaskErrorWrapperLocal(fmt.Errorf("invalid upstream cancellation response"), "invalid_cancel_response", http.StatusBadGateway)
+	}
+	return &channel.TaskPluginCancellationResult{Action: parsed.Action, Status: parsed.Status}, nil
+}
+
 // hookFetcher sends a driver hook's utils.fetch requests to the hosts its
 // request descriptors may use, through the channel's proxy like poll requests.
 func (a *TaskAdaptor) hookFetcher(baseURL, proxy string) pluginruntime.Fetcher {
@@ -992,6 +1052,10 @@ func (a *TaskAdaptor) ConvertToOpenAIVideo(task *model.Task) ([]byte, error) {
 	rendered["object"] = host.Object
 	delete(rendered, "task_id")
 	rendered["status"] = host.Status
+	if task.Status == model.TaskStatusFailure && task.FailReason == "cancelled by user" && (a.plugin.Meta.Key == "local-h3" || a.hasHook(context.Background(), "buildCancelRequest")) {
+		rendered["status"] = "cancelled"
+		delete(rendered, "error")
+	}
 	rendered["progress"] = host.Progress
 	rendered["created_at"] = host.CreatedAt
 	rendered["model"] = host.Model
@@ -1454,6 +1518,17 @@ func (a *TaskAdaptor) submitContext(c *gin.Context, info *relaycommon.RelayInfo)
 		}
 		if taskRequest, exists := c.Get("task_request"); exists {
 			routeRequest.RequestBody = taskRequest
+		}
+		if a.plugin.Meta.Key == "local-h3" {
+			if info.Action == constant.TaskActionSecondSampling {
+				if request, exists := c.Get("second_sampling_request"); exists {
+					routeRequest.RequestBody = jsonValue(request)
+				}
+			} else if info.Action == constant.TaskActionContinuation {
+				if request, exists := c.Get("continuation_request"); exists {
+					routeRequest.RequestBody = request
+				}
+			}
 		}
 		a.requestBodyText = nil
 		if text, exists := c.Get(pluginruntime.ContextKeyRequestBodyText); exists && a.plugin.Meta.PreservesJSONOrder() {

@@ -24,6 +24,13 @@ const H3_GRAPH = {
   "149": {"inputs": {"steps": 3, "start_at_sigma": 0.65, "end_at_sigma": 0, "spacing": "linear", "sigmas": ["124", 0]}, "class_type": "ExtendIntermediateSigmas"}
 };
 
+// API graph exported from workflow 2118783699809558529. It is the 2115734062940909570
+// graph with one extra LoRA (MysticXXX ref2va) chained between the turbo LoRA (148)
+// and the attention backend (147). Reference nodes are added per request.
+const FLASH_GRAPH = JSON.parse(JSON.stringify(H3_GRAPH));
+FLASH_GRAPH["147"].inputs.model = ["152", 0];
+FLASH_GRAPH["152"] = {"inputs": {"lora_name": "MysticXXX_MMH3-V5-ref2va.safetensors", "strength_model": 0.5, "model": ["148", 0]}, "class_type": "LoraLoaderModelOnly"};
+
 const WORKFLOWS = {
   "h3": { id: "2115734062940909570", images: Array(9), audio: Array(3), videos: Array(3), aspectRatio: "16:9", resolution: "480", megapixels: { 480: 0.4, 768: 1, 1080: 2 }, v2: true, graph: true },
   "minimax-h3-standard": {
@@ -69,18 +76,15 @@ const WORKFLOWS = {
     instanceType: "plus",
   },
   "minimax-h3-flash": {
-    id: "2108950814713798657",
-    images: ["172", "173", "139", "167", "137", "171", "186", "188", "187"],
-    audio: ["174", "182", "183"],
-    videos: ["175", "184", "185"],
-    promptNode: "138",
-    promptField: "value",
-    resolutionNode: "115",
-    secondsNode: "132",
+    id: "2118783699809558529",
+    images: Array(9),
+    audio: Array(3),
+    videos: Array(3),
     aspectRatio: "9:16",
-    resolution: "768",
-    megapixels: { 480: 0.4, 768: 1 },
+    resolution: "480",
+    megapixels: { 480: 0.4, 768: 1, 1080: 2 },
     v2: true,
+    graph: "flash",
   },
 };
 // A separate routing identity lets the channel optimizer target only this variant.
@@ -95,7 +99,7 @@ export const meta = {
   key: "runninghub-h3",
   name: "MiniMax H3",
   icon: "text:H3",
-  version: "1.7.3",
+  version: "1.9.0",
   author: { name: "new-api" },
   description: { en: "MiniMax H3 video generation", zh: "生成 MiniMax H3 视频" },
   baseUrl: "https://www.runninghub.cn",
@@ -257,7 +261,7 @@ function videoRequest(body, model) {
     model: modelName,
     prompt: prompt,
     seconds: seconds,
-    resolution: modelName === "minimax-h3-flash" ? "480" : videoResolution(body.resolution === undefined ? body.size === undefined ? workflow.resolution : body.size : body.resolution, workflow.graph),
+    resolution: videoResolution(body.resolution === undefined ? body.size === undefined ? workflow.resolution : body.size : body.resolution, workflow.graph),
     aspect_ratio: aspectRatio,
     reference_images: mediaURLs(referenceImages, workflow.images.length, "reference_images"),
     reference_audio: mediaURLs(referenceAudio, 3, "reference_audio"),
@@ -299,7 +303,8 @@ export function buildSubmitRequest(ctx) {
   const request = videoRequest(ctx.requestBody, ctx.upstreamModel || ctx.model);
   const workflow = WORKFLOWS[request.model];
   if (workflow.graph) {
-    const graph = JSON.parse(JSON.stringify(H3_GRAPH));
+    const base = workflow.graph === "flash" ? FLASH_GRAPH : H3_GRAPH;
+    const graph = JSON.parse(JSON.stringify(base));
     const nodes = [
       { nodeId: "138", fieldName: "value", fieldValue: request.prompt },
       { nodeId: "115", fieldName: "megapixels", fieldValue: workflow.megapixels[request.resolution] },
@@ -395,10 +400,41 @@ export function buildQueryRequest(ctx) {
   };
 }
 
+// RunningHub cancels queued and running tasks from one taskId space; the v1
+// envelope carries the key in the body. A task that already ended is reported
+// by code 817 and an unknown task by 807 — both surface as user-readable
+// failures because the gateway refuses to settle an unknown upstream state.
+export function buildCancelRequest(ctx) {
+  if (typeof ctx.taskId !== "string" || !/^\d+$/.test(ctx.taskId)) throw new Error("Invalid video taskId");
+  return {
+    url: ctx.baseUrl.replace(/\/+$/, "") + "/task/openapi/cancel",
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: { apiKey: ctx.apiKey, taskId: ctx.taskId },
+  };
+}
+
+export function parseCancelResponse(ctx, body) {
+  if (!body || typeof body !== "object") throw new Error("Video task cancellation returned an unrecognized response");
+  const code = body.code === undefined ? body.errorCode : body.code;
+  if (code === 807) throw new Error("upstream task not found for this credential");
+  if (code === 817) throw new Error("upstream task already finished");
+  if (code !== 0) {
+    const message = body.errorMessage || body.msg || body.message;
+    throw new Error("Video task cancellation failed" + (message ? ": " + message : " (code " + String(code) + ")"));
+  }
+  return { action: "cancel", status: "cancelled" };
+}
+
 export function parseTaskResult(_ctx, body) {
   if (!body || typeof body !== "object") return { status: "UNKNOWN" };
+  // A cancelled task leaves the query space entirely: RunningHub answers with
+  // an empty status and errorCode 1004. Treat it as a user cancellation so
+  // out-of-band cancels (vendor console) settle instead of poll-failing.
+  if (!body.status && body.errorCode === "1004") return { status: "FAILURE", reason: "cancelled by user" };
   if (body.status === "SUCCESS") return videoURL(body) ? { status: "SUCCESS", progress: "100%", url: videoURL(body) } : { status: "UNKNOWN" };
   if (body.status === "FAILED") return { status: "FAILURE", reason: "Video generation failed (code " + String(body.errorCode || "unknown") + ")" };
+  if (body.status === "CANCEL" || body.status === "CANCELLED") return { status: "FAILURE", reason: "cancelled by user" };
   if (body.status === "QUEUED") return { status: "QUEUED" };
   if (body.status === "RUNNING") return { status: "IN_PROGRESS" };
   return { status: "UNKNOWN" };
