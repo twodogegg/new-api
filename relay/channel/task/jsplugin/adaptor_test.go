@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"math"
 	"mime"
@@ -63,6 +64,83 @@ export const protocols = {openai_video: {
   render: function(ctx, task) { return {id: task.task_id, status: "completed"}; }
 }};
 `
+
+func TestH3OptimizedModelsStopWhenOptimizationFails(t *testing.T) {
+	service.InitHttpClient()
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "optimizer unavailable", http.StatusBadGateway)
+	}))
+	defer upstream.Close()
+	plugin, err := pluginruntime.NewRegistry().Register(strings.Replace(mockPlugin, `key: "mock-task"`, `key: "local-h3"`, 1), pluginruntime.Options{})
+	require.NoError(t, err)
+
+	for _, modelName := range []string{"h3-opt", "h3-nsfw-opt"} {
+		for _, configured := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/configured=%t", modelName, configured), func(t *testing.T) {
+				optimizer := &dto.TaskPromptOptimizer{Enabled: configured, Models: []string{modelName}, BaseURL: upstream.URL, APIKey: "test", Model: "test"}
+				info := &relaycommon.RelayInfo{OriginModelName: modelName, ChannelMeta: &relaycommon.ChannelMeta{ChannelBaseUrl: "https://example.com", ChannelSetting: dto.ChannelSettings{TaskPromptOptimizer: optimizer}}, TaskRelayInfo: &relaycommon.TaskRelayInfo{}}
+				adaptor := New(plugin)
+				adaptor.Init(info)
+				c, _ := gin.CreateTestContext(httptest.NewRecorder())
+				c.Request = httptest.NewRequest(http.MethodPost, "/v1/videos", nil)
+				c.Set("task_request", map[string]any{"model": modelName, "prompt": "original"})
+
+				taskErr := adaptor.ValidateRequestAndSetAction(c, info)
+				require.NotNil(t, taskErr)
+				assert.Equal(t, "prompt_optimization_failed", taskErr.Code)
+				assert.True(t, taskErr.NoRetry)
+				assert.Nil(t, adaptor.submit)
+			})
+		}
+	}
+}
+
+func TestH3ContinuationOptimizesBeforeForwarding(t *testing.T) {
+	service.InitHttpClient()
+	calls := 0
+	optimizer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		assert.Equal(t, "/v1/chat/completions", r.URL.Path)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"subject_definitions: subject\nsummary: motion"}}]}`))
+	}))
+	defer optimizer.Close()
+	source := `
+export const meta = {apiVersion: 1, key: "local-h3", name: "H3", version: "1.0.0", author: {name:"Test"}, models: ["h3-opt", "h3-nsfw-opt"], fetchMode:"per_task"};
+export function buildSubmitRequest(ctx) { return {url: ctx.baseUrl + "/continue", method:"POST", body:ctx.requestBody}; }
+export function parseSubmitResponse() { return {taskId:"test"}; }
+export function buildQueryRequest(ctx) { return {url:ctx.baseUrl + "/query",method:"GET"}; }
+export function parseTaskResult() { return {status:"SUCCESS"}; }
+`
+	plugin, err := pluginruntime.NewRegistry().Register(source, pluginruntime.Options{})
+	require.NoError(t, err)
+	for _, modelName := range []string{"h3-opt", "h3-nsfw-opt"} {
+		t.Run(modelName, func(t *testing.T) {
+			info := &relaycommon.RelayInfo{OriginModelName: modelName, ChannelMeta: &relaycommon.ChannelMeta{ChannelBaseUrl: "https://example.com", ChannelSetting: dto.ChannelSettings{TaskPromptOptimizer: &dto.TaskPromptOptimizer{Enabled: true, Models: []string{modelName}, BaseURL: optimizer.URL + "/v1", APIKey: "test", Model: "test"}}}, TaskRelayInfo: &relaycommon.TaskRelayInfo{}}
+			info.Action = constant.TaskActionContinuation
+			adaptor := New(plugin)
+			adaptor.Init(info)
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/videos/id/continue", nil)
+			c.Set("task_request", relaycommon.TaskSubmitReq{Model: modelName, Duration: 8})
+			c.Set("continuation_request", map[string]any{"duration": float64(8), "content": []any{map[string]any{"type": "text", "text": "A bird flies over a forest."}}})
+			taskErr := adaptor.ValidateRequestAndSetAction(c, info)
+			require.Nil(t, taskErr)
+			require.NotNil(t, adaptor.submit)
+			body, ok := adaptor.submit.Body.(map[string]any)
+			require.True(t, ok)
+			content, ok := body["content"].([]any)
+			require.True(t, ok)
+			assert.Equal(t, "subject_definitions: subject\nsummary: motion", content[0].(map[string]any)["text"])
+			assert.Equal(t, float64(8), body["duration"])
+			beforeRetry := calls
+			retry := New(plugin)
+			retry.Init(info)
+			require.Nil(t, retry.ValidateRequestAndSetAction(c, info))
+			assert.Equal(t, beforeRetry, calls)
+		})
+	}
+}
 
 func TestTaskAdaptorRejectsDeprecatedClientResponse(t *testing.T) {
 	source := strings.Replace(mockPlugin, `taskData: {accepted: true, status: resp.statusCode},`, `taskData: {}, clientResponse: {id: ctx.publicTaskId},`, 1)

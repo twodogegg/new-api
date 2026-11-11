@@ -175,6 +175,42 @@ func TestTaskPromptOptimizerFailuresLeaveTheRequestUntouched(t *testing.T) {
 	}
 }
 
+func TestH3OptimizersUseConfiguredModelAndDoNotFallback(t *testing.T) {
+	for _, modelName := range []string{"h3-opt", "h3-nsfw-opt"} {
+		t.Run(modelName, func(t *testing.T) {
+			calls := 0
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				var request taskPromptOptimizerChatRequest
+				require.NoError(t, common.DecodeJson(r.Body, &request))
+				assert.Equal(t, "configured-model", request.Model)
+				http.Error(w, "optimizer unavailable", http.StatusBadGateway)
+			}))
+			defer upstream.Close()
+			optimizer := kitdto.TaskPromptOptimizer{BaseURL: upstream.URL, APIKey: "test", Model: "configured-model"}
+			request := map[string]any{"model": modelName, "prompt": "original"}
+			require.Error(t, OptimizeTaskPrompt(t.Context(), optimizer, "", request))
+			assert.Equal(t, 1, calls)
+			assert.Equal(t, "original", request["prompt"])
+		})
+	}
+}
+
+func TestH3OptimizersAcceptStructuredOutput(t *testing.T) {
+	for _, modelName := range []string{"h3-opt", "h3-nsfw-opt"} {
+		t.Run(modelName, func(t *testing.T) {
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"subject_definitions: subject\nsummary: rewritten"}}]}`))
+			}))
+			defer upstream.Close()
+			optimizer := kitdto.TaskPromptOptimizer{BaseURL: upstream.URL, APIKey: "test", Model: "configured-model"}
+			request := map[string]any{"model": modelName, "prompt": "original"}
+			require.NoError(t, OptimizeTaskPrompt(t.Context(), optimizer, "", request))
+			assert.Equal(t, "subject_definitions: subject\nsummary: rewritten", request["prompt"])
+		})
+	}
+}
+
 func TestTaskPromptOptimizerSkipsRequestsWithoutATextPrompt(t *testing.T) {
 	optimizer := kitdto.TaskPromptOptimizer{Enabled: true, Models: []string{"minimax-h3"}, APIKey: "k", Model: "m"}
 	for _, request := range []map[string]any{{}, {"prompt": "   "}, {"prompt": 42}} {

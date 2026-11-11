@@ -159,15 +159,72 @@ func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycom
 	}
 	request, hasRequest := c.Get("task_request")
 	hasUsageProfiles := len(a.plugin.Meta.UsageProfiles) > 0
-	// A channel-level optimizer rewrites the decoded prompt before the submit
-	// descriptor is built, so the vendor nodes and the task log both carry the
-	// optimized text. A failure leaves the user's own prompt in place: paying
-	// for a video is worse than shipping the prompt the caller wrote.
-	if hasRequest && info.HasChannelMeta() && info.ChannelSetting.TaskPromptOptimizer.AppliesTo(info.OriginModelName) {
+	// The optimized H3 variants must never submit the unoptimized prompt.
+	requiresOptimization := a.plugin.Meta.Key == "local-h3" &&
+		(info.OriginModelName == "h3-opt" || info.OriginModelName == "h3-nsfw-opt")
+	optimizerEnabled := info.HasChannelMeta() && info.ChannelSetting.TaskPromptOptimizer.AppliesTo(info.OriginModelName)
+	if requiresOptimization && (!hasRequest || !optimizerEnabled) {
+		taskErr := service.TaskErrorWrapperLocal(errors.New("prompt optimization is not configured for this model"), "prompt_optimization_failed", http.StatusBadGateway)
+		taskErr.NoRetry = true
+		return taskErr
+	}
+	alreadyOptimized := a.plugin.Meta.Key == "local-h3" && info.Action == constant.TaskActionContinuation && c.GetBool("local_h3_continuation_prompt_optimized")
+	if hasRequest && optimizerEnabled && !alreadyOptimized && !(a.plugin.Meta.Key == "local-h3" && info.Action == constant.TaskActionSecondSampling) {
 		body, isObject := request.(map[string]any)
+		var continuationText map[string]any
+		if a.plugin.Meta.Key == "local-h3" && info.Action == constant.TaskActionContinuation {
+			continuation, _ := c.Get("continuation_request")
+			fields, _ := continuation.(map[string]any)
+			content, _ := fields["content"].([]any)
+			for _, item := range content {
+				entry, _ := item.(map[string]any)
+				if entry["type"] == "text" {
+					if continuationText != nil {
+						continuationText = nil
+						break
+					}
+					continuationText = entry
+				}
+			}
+			if continuationText != nil {
+				prompt, _ := continuationText["text"].(string)
+				if strings.TrimSpace(prompt) != "" {
+					body = map[string]any{"model": info.OriginModelName, "prompt": prompt, "seconds": fields["duration"]}
+					for _, item := range content {
+						entry, _ := item.(map[string]any)
+						if entry["type"] == "image_url" {
+							image, _ := entry["image_url"].(map[string]any)
+							if url, ok := image["url"].(string); ok {
+								images, _ := body["reference_images"].([]string)
+								body["reference_images"] = append(images, url)
+							}
+						}
+					}
+					isObject = true
+				} else {
+					isObject = false
+				}
+			} else {
+				isObject = false
+			}
+		}
+		if requiresOptimization && !isObject {
+			taskErr := service.TaskErrorWrapperLocal(errors.New("prompt optimization requires a valid request"), "prompt_optimization_failed", http.StatusBadRequest)
+			taskErr.NoRetry = true
+			return taskErr
+		}
 		if isObject {
 			if err := service.OptimizeTaskPrompt(c.Request.Context(), *info.ChannelSetting.TaskPromptOptimizer, info.ChannelSetting.Proxy, body); err != nil {
+				if requiresOptimization {
+					logger.LogWarn(c, common.LogText("task_prompt_optimizer model=%s channel_id=%d failed: %s", info.OriginModelName, info.ChannelId, err.Error()))
+					taskErr := service.TaskErrorWrapperLocal(fmt.Errorf("prompt optimization failed: %w", err), "prompt_optimization_failed", http.StatusBadGateway)
+					taskErr.NoRetry = true
+					return taskErr
+				}
 				logger.LogWarn(c, common.LogText("task_prompt_optimizer model=%s channel_id=%d failed, keeping the original prompt: %s", info.OriginModelName, info.ChannelId, err.Error()))
+			} else if continuationText != nil {
+				continuationText["text"] = body["prompt"]
+				c.Set("local_h3_continuation_prompt_optimized", true)
 			}
 		}
 	}

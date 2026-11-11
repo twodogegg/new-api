@@ -289,6 +289,14 @@ func ResolveOriginTask(c *gin.Context, info *relaycommon.RelayInfo) *dto.TaskErr
 		return service.TaskErrorWrapperLocal(errors.New("the channel of the origin task is disabled"), "task_channel_disable", http.StatusBadRequest)
 	}
 	info.LockedChannel = ch
+	// Origin-task routes can bind the channel before the distributor has set
+	// its settings. Preserve prepared settings but populate missing metadata.
+	if _, ok := common.GetContextKeyType[kitdto.ChannelSettings](c, constant.ContextKeyChannelSetting); !ok {
+		common.SetContextKey(c, constant.ContextKeyChannelSetting, ch.GetSetting())
+	}
+	if _, ok := common.GetContextKeyType[kitdto.ChannelOtherSettings](c, constant.ContextKeyChannelOtherSetting); !ok {
+		common.SetContextKey(c, constant.ContextKeyChannelOtherSetting, ch.GetOtherSettings())
+	}
 	if ch.Type == constant.ChannelTypeTaskPlugin && (info.Action == constant.TaskActionSecondSampling || info.Action == constant.TaskActionContinuation) {
 		key := ch.GetSetting().TaskPluginKey
 		if key == "" || key != string(originTask.Platform) {

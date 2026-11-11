@@ -1,10 +1,16 @@
 #!/usr/bin/env python3
-"""经 New API 统一视频入口调用 MiniMax-H3。凭证只从环境变量读取。"""
+"""经 New API 统一视频入口调用 MiniMax H3（h3-nsfw / h3-nsfw-opt / minimax-h3-flash）。
+
+凭证只从环境变量 NEWAPI_BASE_URL / NEWAPI_VIDEO_KEY 或 --base-url / --api-key 读取，
+不落盘、不回显 Authorization 头。
+"""
 
 import argparse
 import json
 import mimetypes
 import os
+import re
+import sys
 import time
 import urllib.error
 import urllib.parse
@@ -12,25 +18,18 @@ import urllib.request
 import uuid
 from pathlib import Path
 
-VIDEO_MODELS = (
-    "MiniMax-H3",
-    "minimax-h3-ultra",
-    "h3-goldfish",
-    "h3-singularity",
-    "h3-qwen-nfsw-10eros",
-    "h3-qwen-nfsw-fused",
-    "h3-fused",
-    "h3-10eros",
-    "h3-singularity-quality",
-    "h3-singularity-fast",
-    "h3-test-model",
-    "h3-singularity-combat",
-    "h3-singularity-dualpass",
-    "h3-goldfish-dualpass",
-)
-REF2VA_ONLY_MODELS = set(VIDEO_MODELS) - {"MiniMax-H3", "minimax-h3-ultra"}
-DUALPASS_MODELS = {"h3-singularity-dualpass", "h3-goldfish-dualpass"}
-CONTINUATION_MODELS = {"MiniMax-H3", "h3-goldfish", "h3-singularity", "minimax-h3-ultra"}
+LOCAL_MODELS = ("h3-nsfw", "h3-nsfw-opt")
+FLASH_MODELS = ("minimax-h3-flash",)
+VIDEO_MODELS = LOCAL_MODELS + FLASH_MODELS
+
+CREATE_SIZES = {"480": "480P", "480P": "480P", "768": "768P", "768P": "768P"}
+SECOND_SAMPLE_SIZES = ("480P", "720P", "768P", "1080P")
+LOCAL_RATIOS = ("16:9", "9:16")
+FLASH_RATIOS = ("16:9", "9:16", "21:9", "4:3", "1:1", "3:4", "adaptive")
+
+ASSET_PATH = "/runninghub/v1/h3/assets"
+PUBLIC_URL = re.compile(r"^https?://\S+$")
+ASSET_NAME = re.compile(r"^(api|openapi)/[A-Za-z0-9_./-]+$")
 
 
 def get_config(args):
@@ -57,27 +56,50 @@ def call(base, headers, method, path, body=None, timeout=90):
         raise SystemExit(f"请求失败: {exc.reason}") from exc
 
 
-def parse_media(value):
-    try:
-        role, url = value.split("=", 1)
-    except ValueError as exc:
-        raise argparse.ArgumentTypeError("媒体格式为 role=url") from exc
-    if role in {"first_frame", "last_frame", "reference_image"}:
-        return {"type": "image_url", "image_url": {"url": url}, "role": role}
-    if role == "reference_video":
-        return {"type": "video_url", "video_url": {"url": url}, "role": role}
-    if role == "reference_audio":
-        return {"type": "audio_url", "audio_url": {"url": url}, "role": role}
-    raise argparse.ArgumentTypeError("role 仅支持 first_frame、last_frame、reference_image、reference_video、reference_audio")
+def check_seconds(value, low, high):
+    if not isinstance(value, int) or isinstance(value, bool):
+        raise SystemExit(f"seconds 必须是整数：{value}")
+    if not low <= value <= high:
+        raise SystemExit(f"seconds 取值范围 {low}–{high}")
+    return value
 
 
-def reject_local_refs(url):
-    lowered = url.strip().lower()
-    for prefix in ("mm_file://", "asset://", "file-"):
-        if lowered.startswith(prefix):
-            raise SystemExit(f"网关不接受 {url}，请先 upload 再用 file-url 返回的 url")
-    if lowered.startswith("file_"):
-        raise SystemExit(f"网关不接受文件 ID {url}，请先 file-url 查询再用返回的 url")
+def normalize_size(value):
+    size = str(value).strip().upper()
+    if size not in CREATE_SIZES:
+        raise SystemExit("首采 size 仅支持 480P 或 768P")
+    return CREATE_SIZES[size]
+
+
+def resolve_media(values, limit, name, allow_asset):
+    if len(values) > limit:
+        raise SystemExit(f"{name} 最多 {limit} 个")
+    resolved = []
+    for value in values:
+        item = value.strip()
+        if PUBLIC_URL.match(item) or (allow_asset and ASSET_NAME.match(item)):
+            resolved.append(item)
+            continue
+        hint = "公网 http(s) URL" + ("或 RunningHub 上传返回的 api/… 文件名" if allow_asset else "")
+        raise SystemExit(f"{name} 只接受{hint}：{value}")
+    return resolved
+
+
+def resolve_model(args, origin_model=None):
+    model = args.model or origin_model
+    if not model:
+        raise SystemExit("请用 --model 指定模型，或确认原任务响应中带有 model")
+    if model not in VIDEO_MODELS:
+        raise SystemExit(f"不支持的模型 {model}；可选 {'、'.join(VIDEO_MODELS)}")
+    return model
+
+
+def origin_task(base, headers, task_id, timeout):
+    result = call(base, headers, "GET", f"/v1/videos/{urllib.parse.quote(task_id)}", timeout=timeout)
+    status = str(result.get("status") or "").lower()
+    if status != "succeeded":
+        raise SystemExit(f"原任务状态为 {status or 'unknown'}，只有 succeeded 的任务可以续接或二次采样")
+    return result
 
 
 def upload(args, base, headers):
@@ -86,261 +108,206 @@ def upload(args, base, headers):
         raise SystemExit(f"文件不存在: {path}")
     boundary = f"----newapi-{uuid.uuid4().hex}"
     content_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
-    parts = [
+    payload = b"".join([
         f"--{boundary}\r\n".encode(),
         f'Content-Disposition: form-data; name="file"; filename="{path.name}"\r\n'.encode(),
         f"Content-Type: {content_type}\r\n\r\n".encode(),
         path.read_bytes(),
-        f"\r\n--{boundary}\r\n".encode(),
-        b'Content-Disposition: form-data; name="purpose"\r\n\r\nvision\r\n',
-        f"--{boundary}--\r\n".encode(),
-    ]
+        f"\r\n--{boundary}--\r\n".encode(),
+    ])
     request = urllib.request.Request(
-        f"{base}/v1/files", data=b"".join(parts),
+        f"{base}{ASSET_PATH}", data=payload,
         headers={**headers, "Content-Type": f"multipart/form-data; boundary={boundary}"}, method="POST",
     )
     try:
-        with urllib.request.urlopen(request, timeout=args.timeout) as response:
-            print(response.read().decode("utf-8", "replace"))
+        with urllib.request.urlopen(request, timeout=max(args.timeout, 120)) as response:
+            print(json.dumps(json.loads(response.read() or b"{}"), ensure_ascii=False, indent=2))
     except urllib.error.HTTPError as exc:
         raise SystemExit(f"HTTP {exc.code}: {exc.read().decode('utf-8', 'replace')}") from exc
+    except urllib.error.URLError as exc:
+        raise SystemExit(f"请求失败: {exc.reason}") from exc
 
 
 def create(args, base, headers):
-    media = [parse_media(item) for item in args.media]
-    for item in media:
-        for key in ("image_url", "video_url", "audio_url"):
-            if key in item:
-                reject_local_refs(item[key]["url"])
-    has_frames = any(item["role"] in {"first_frame", "last_frame"} for item in media)
-    has_references = any(item["role"].startswith("reference_") for item in media)
-    has_visual_reference = any(item["role"] in {"reference_image", "reference_video"} for item in media)
-    if args.turbo_lora is not None and args.model != "minimax-h3-ultra":
-        raise SystemExit("--turbo-lora 仅支持 minimax-h3-ultra")
-    if args.base_model == "10eros" and args.turbo_lora not in (None, "default"):
-        raise SystemExit("10eros 仅支持专属 Turbo，请省略 --turbo-lora 或使用 default")
-    if args.base_model and args.model != "minimax-h3-ultra":
-        raise SystemExit("--base-model 仅支持 minimax-h3-ultra")
-    if args.model == "minimax-h3-ultra":
-        if not (has_frames or has_visual_reference):
-            raise SystemExit("Ultra 需要首尾帧或图片/视频参考")
-        if args.base_model == "singularity" and (has_frames or not has_visual_reference):
-            raise SystemExit("Ultra 的 singularity 底模仅支持多参考")
-        if args.speed_mode not in (None, "fast") or args.turbo or args.lora_preset != "none" or args.lora_strength is not None:
-            raise SystemExit("Ultra 仅支持默认或 fast；Turbo 与 LoRA 由服务端配置")
-    if args.model in REF2VA_ONLY_MODELS and not has_visual_reference:
-        raise SystemExit(f"{args.model} 仅支持 Ref2VA；请提供 reference_image 或 reference_video")
-    if args.ratio == "adaptive" and not media:
-        raise SystemExit("文生视频不能使用 --ratio adaptive")
-    if has_frames and (args.ratio != "adaptive" or has_references):
-        raise SystemExit("首尾帧必须使用 adaptive，且不能与参考素材混用")
-    if args.enable_continuation:
-        if args.model not in CONTINUATION_MODELS:
-            raise SystemExit("网关续接支持 MiniMax-H3、h3-goldfish、h3-singularity；Ultra 需目标网关已开放")
-        if not any(item["role"] in {"reference_image", "reference_video"} for item in media):
-            raise SystemExit("--enable-continuation 需要参考图片或参考视频")
-    steps = args.steps
-    if args.speed_mode:
-        if args.model not in {"MiniMax-H3", "h3-goldfish", "h3-singularity", "minimax-h3-ultra"}:
-            raise SystemExit("--speed-mode 支持 MiniMax-H3、h3-goldfish、h3-singularity；Ultra 只支持 fast")
-        if args.turbo:
-            raise SystemExit("--speed-mode 不能与 --turbo 同时使用")
-        if args.model == "h3-singularity":
-            if steps is not None and steps != 8:
-                raise SystemExit("奇异三档首采固定 8 步；请省略 --steps 或传 --steps 8")
-            steps = 8
-    if args.model in DUALPASS_MODELS:
-        if args.speed_mode or args.turbo or args.enable_continuation or args.lora_preset != "none" or args.lora_strength is not None:
-            raise SystemExit(f"{args.model} 使用固定双采工作流，不支持速度档、Turbo、续接或额外 LoRA")
-        if steps is not None and steps != 8:
-            raise SystemExit(f"{args.model} 固定首采 8 步、二采 4 步")
-        steps = 8
-    if args.model == "h3-test-model":
-        if args.speed_mode or args.turbo or args.enable_continuation or args.lora_preset != "none" or args.lora_strength is not None:
-            raise SystemExit("h3-test-model 使用固定工作流，不支持速度档、Turbo、网关续接或额外 LoRA")
-        if steps is not None and steps != 12:
-            raise SystemExit("h3-test-model 固定 12 步；请省略 --steps 或传 --steps 12")
-        steps = 12
-    if args.model in {"h3-singularity-quality", "h3-singularity-fast", "h3-singularity-combat"}:
-        if not has_visual_reference:
-            raise SystemExit(f"{args.model} 仅支持 Ref2VA；请提供 reference_image 或 reference_video")
-        if has_frames:
-            raise SystemExit(f"{args.model} 不支持首帧或尾帧，请改用参考素材")
-        if args.turbo:
-            raise SystemExit(f"{args.model} 已内置固定加速配置，不能使用 --turbo")
-    if args.model in {"h3-singularity-quality", "h3-singularity-combat"}:
-        if steps is None:
-            steps = 20
-        if not 1 <= steps <= 50:
-            raise SystemExit(f"{args.model} 的 --steps 必须在 1～50")
-    if args.model == "h3-singularity-fast":
-        if steps is not None and steps != 8:
-            raise SystemExit("h3-singularity-fast 固定 8 步；请省略 --steps 或传 --steps 8")
-        steps = 8
-    if args.model == "h3-goldfish":
-        if args.turbo:
-            raise SystemExit("h3-goldfish 固定使用 8 步，不能使用 --turbo")
-        if args.speed_mode is None:
-            steps = 8
-    if args.turbo and steps is None:
-        steps = 4
-    if args.turbo and steps != 4:
-        raise SystemExit("网关 turbo=true 时步数必须为 4")
-    body = {
-        "model": args.model,
-        "content": [{"type": "text", "text": args.prompt}, *media],
-        "resolution": args.resolution,
-        "duration": args.duration,
-        "ratio": args.ratio,
-    }
-    if args.speed_mode:
-        body["speed_mode"] = args.speed_mode
-    if args.turbo_lora is not None:
-        body["turbo_lora"] = args.turbo_lora
-    if args.base_model is not None:
-        body["base_model"] = args.base_model
-    if steps is not None:
-        body["num_inference_steps"] = steps
-    if args.turbo:
-        body["turbo"] = True
-    if args.lora_preset != "none":
-        body["lora_preset"] = args.lora_preset
-    if args.lora_strength is not None:
-        body["lora_strength"] = args.lora_strength
-    if args.enable_continuation:
-        body["enable_continuation"] = True
+    model = resolve_model(args)
+    local = model in LOCAL_MODELS
+    body = {"model": model, "prompt": args.prompt}
+    if args.seconds is not None:
+        body["seconds"] = check_seconds(args.seconds, 4, 15)
+    if args.size is not None:
+        body["size"] = normalize_size(args.size)
+    if args.ratio is not None:
+        allowed = LOCAL_RATIOS if local else FLASH_RATIOS
+        if args.ratio not in allowed:
+            raise SystemExit(f"{model} 的 ratio 仅支持 {'、'.join(allowed)}")
+        body["ratio"] = args.ratio
+    images = resolve_media(args.image, 9, "image", allow_asset=not local)
+    videos = resolve_media(args.video, 3, "video", allow_asset=not local)
+    audio = resolve_media(args.audio, 3, "audio", allow_asset=not local)
+    if audio and not (images or videos):
+        raise SystemExit("参考音频不能作为唯一素材，请同时提供参考图片或参考视频")
+    if images:
+        body["images"] = images
+    if videos or audio:
+        body["metadata"] = {}
+        if videos:
+            body["metadata"]["reference_video"] = videos
+        if audio:
+            body["metadata"]["reference_audio"] = audio
+    if args.no_continuation:
+        if not local:
+            raise SystemExit("只有 h3-nsfw / h3-nsfw-opt 有续接准备开关")
+        body["enable_continuation"] = False
     print(json.dumps(call(base, headers, "POST", "/v1/videos", body, args.timeout), ensure_ascii=False, indent=2))
+
+
+def continue_task(args, base, headers):
+    origin = origin_task(base, headers, args.task_id, args.timeout)
+    model = resolve_model(args, origin.get("model"))
+    if model not in LOCAL_MODELS:
+        raise SystemExit("视频续接仅支持 h3-nsfw / h3-nsfw-opt")
+    body = {
+        "model": model,
+        "prompt": args.prompt,
+        "seconds": check_seconds(args.seconds, 4, 30),
+        "reference_mode": args.reference_mode,
+    }
+    images = resolve_media(args.image, 9, "image", allow_asset=False)
+    videos = resolve_media(args.video, 3, "video", allow_asset=False)
+    audio = resolve_media(args.audio, 3, "audio", allow_asset=False)
+    if audio and not (images or videos):
+        raise SystemExit("参考音频不能作为唯一素材，请同时提供参考图片或参考视频")
+    if images:
+        body["images"] = images
+    if videos or audio:
+        body["metadata"] = {}
+        if videos:
+            body["metadata"]["reference_video"] = videos
+        if audio:
+            body["metadata"]["reference_audio"] = audio
+    query = urllib.parse.quote(args.task_id)
+    print(json.dumps(call(base, headers, "POST", f"/local-h3/v1/videos/{query}/continue", body, args.timeout), ensure_ascii=False, indent=2))
+
+
+def second_sample(args, base, headers):
+    origin = origin_task(base, headers, args.task_id, args.timeout)
+    model = resolve_model(args, origin.get("model"))
+    if model not in LOCAL_MODELS:
+        raise SystemExit("独立二次采样仅支持 h3-nsfw / h3-nsfw-opt")
+    body = {"model": model, "size": args.size}
+    if args.dit_steps is not None:
+        body["dit_steps"] = args.dit_steps
+    if args.scale is not None:
+        body["scale"] = args.scale
+    if args.redraw is not None:
+        body["redraw"] = args.redraw
+    query = urllib.parse.quote(args.task_id)
+    print(json.dumps(call(base, headers, "POST", f"/local-h3/v1/videos/{query}/second-sampling", body, args.timeout), ensure_ascii=False, indent=2))
 
 
 def run_task(args, base, headers):
     task_id = urllib.parse.quote(args.task_id)
     if args.command == "query":
-        result = call(base, headers, "GET", f"/v1/videos/{task_id}", timeout=args.timeout)
-    elif args.command == "cancel":
-        result = call(base, headers, "DELETE", f"/v1/videos/{task_id}", timeout=args.timeout)
-    elif args.command == "file-url":
-        result = call(base, headers, "GET", f"/v1/files/{task_id}", timeout=args.timeout)
-    elif args.command == "second-sample":
-        body = {"target_resolution": args.target_resolution, "dit_steps": args.dit_steps, "scale": args.scale, "redraw": args.redraw}
-        result = call(base, headers, "POST", f"/v1/videos/{task_id}/second-sampling", body, args.timeout)
-    elif args.command == "continue":
-        media = [parse_media(item) for item in args.media]
-        if any(item["role"] in {"first_frame", "last_frame"} for item in media):
-            raise SystemExit("视频续接只接受参考素材，不能使用首帧或尾帧")
-        for item in media:
-            for key in ("image_url", "video_url", "audio_url"):
-                if key in item:
-                    reject_local_refs(item[key]["url"])
-        body = {
-            "content": [{"type": "text", "text": args.prompt}, *media],
-            "duration": args.duration,
-            "reference_mode": args.reference_mode,
-        }
-        if args.steps is not None:
-            body["num_inference_steps"] = args.steps
-        result = call(base, headers, "POST", f"/v1/videos/{task_id}/continue", body, args.timeout)
-    elif args.command == "download":
+        print(json.dumps(call(base, headers, "GET", f"/v1/videos/{task_id}", timeout=args.timeout), ensure_ascii=False, indent=2))
+        return
+    if args.command == "cancel":
+        origin = call(base, headers, "GET", f"/v1/videos/{task_id}", timeout=args.timeout)
+        model = origin.get("model")
+        if model and model not in LOCAL_MODELS:
+            raise SystemExit("取消仅支持 h3-nsfw / h3-nsfw-opt 的排队中或生成中任务")
+        print(json.dumps(call(base, headers, "DELETE", f"/v1/videos/{task_id}", timeout=args.timeout), ensure_ascii=False, indent=2))
+        return
+    if args.command == "download":
         request = urllib.request.Request(f"{base}/v1/videos/{task_id}/content", headers=headers)
         try:
-            with urllib.request.urlopen(request, timeout=args.timeout) as response:
+            with urllib.request.urlopen(request, timeout=max(args.timeout, 300)) as response:
                 Path(args.output).write_bytes(response.read())
         except urllib.error.HTTPError as exc:
             raise SystemExit(f"HTTP {exc.code}: {exc.read().decode('utf-8', 'replace')}") from exc
         print(args.output)
         return
-    else:
-        deadline = time.monotonic() + args.wait_timeout
-        while True:
-            result = call(base, headers, "GET", f"/v1/videos/{task_id}", timeout=args.timeout)
-            print(json.dumps(result, ensure_ascii=False))
-            status = str(result.get("status") or "").lower()
-            if status in {"succeeded", "failed", "cancelled", "expired"} or time.monotonic() >= deadline:
-                return
-            time.sleep(args.interval)
-    print(json.dumps(result, ensure_ascii=False, indent=2))
+    deadline = time.monotonic() + args.wait_timeout
+    while True:
+        result = call(base, headers, "GET", f"/v1/videos/{task_id}", timeout=args.timeout)
+        print(json.dumps(result, ensure_ascii=False))
+        sys.stdout.flush()
+        status = str(result.get("status") or "").lower()
+        if status == "succeeded":
+            return 0
+        if status in {"failed", "cancelled", "expired"}:
+            return 1
+        if time.monotonic() >= deadline:
+            print(f"等待超时，最后状态 {status or 'unknown'}", file=sys.stderr)
+            return 1
+        time.sleep(args.interval)
 
 
 def make_parser():
     common = argparse.ArgumentParser(add_help=False)
-    common.add_argument("--base-url")
-    common.add_argument("--api-key")
+    common.add_argument("--base-url", help="网关根地址，默认取 NEWAPI_BASE_URL")
+    common.add_argument("--api-key", help="网关令牌，默认取 NEWAPI_VIDEO_KEY")
     common.add_argument("--timeout", type=int, default=90)
-    parser = argparse.ArgumentParser(description=__doc__)
+
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
-    upload_parser = commands.add_parser("upload", parents=[common], help="上传素材到网关 /v1/files")
-    upload_parser.add_argument("file")
-    file_url_parser = commands.add_parser("file-url", parents=[common], help="查询文件 url")
-    file_url_parser.add_argument("task_id", help="file_* ID")
-    create_parser = commands.add_parser("create", parents=[common])
+
+    create_parser = commands.add_parser("create", parents=[common], help="提交视频任务 POST /v1/videos")
     create_parser.add_argument("--prompt", required=True)
-    create_parser.add_argument("--model", choices=VIDEO_MODELS, default="MiniMax-H3")
-    create_parser.add_argument("--base-model", choices=["hybrid", "singularity", "10eros"])
-    create_parser.add_argument("--turbo-lora", choices=["default", "lightx2v_8step", "lightx2v_4step"])
-    create_parser.add_argument("--resolution", choices=["384P", "480P", "576P", "720P", "768P", "1080P", "2K"], default="480P")
-    create_parser.add_argument("--duration", type=int, choices=range(4, 31), default=6)
-    create_parser.add_argument("--ratio", default="16:9")
-    create_parser.add_argument("--steps", type=int, default=None)
-    create_parser.add_argument("--speed-mode", choices=["full", "normal", "fast"])
-    create_parser.add_argument("--turbo", action="store_true")
-    create_parser.add_argument("--lora-preset", choices=["none", "momo_face", "aftermidnight", "hearmeman_hmcumshot"], default="none")
-    create_parser.add_argument("--lora-strength", type=float)
-    create_parser.add_argument("--media", action="append", default=[], metavar="ROLE=URL")
-    create_parser.add_argument("--enable-continuation", action="store_true", help="保存运动上下文以便成功后续接；支持 MiniMax-H3、h3-goldfish、h3-singularity")
-    list_parser = commands.add_parser("list", parents=[common], help="查询当前 API key 的任务列表")
-    list_parser.add_argument("--status", default=None, help="按状态筛选，如 queued/processing/succeeded/failed")
-    list_parser.add_argument("--page", type=int, default=1)
-    list_parser.add_argument("--size", type=int, default=20)
-    list_parser.add_argument("--platform", default=None)
-    list_parser.add_argument("--action", default=None)
-    for name in ("query", "cancel", "wait", "download", "continue", "second-sample", "file-url", "list"):
-        if name in {"file-url", "list"}:
-            continue
+    create_parser.add_argument("--model", choices=VIDEO_MODELS, default="h3-nsfw")
+    create_parser.add_argument("--seconds", type=int, help="4–15 秒；省略时本地 H3 默认 10、RunningHub 默认 5")
+    create_parser.add_argument("--size", help="480P 或 768P")
+    create_parser.add_argument("--ratio", help="本地 H3：16:9 / 9:16；Flash 另支持 adaptive、21:9、4:3、1:1、3:4")
+    create_parser.add_argument("--image", action="append", default=[], metavar="URL", help="参考图片，最多 9 个")
+    create_parser.add_argument("--video", action="append", default=[], metavar="URL", help="参考视频，最多 3 个")
+    create_parser.add_argument("--audio", action="append", default=[], metavar="URL", help="参考音频，最多 3 个，不能单独使用")
+    create_parser.add_argument("--no-continuation", action="store_true", help="首段不保存续接数据（仅本地 H3）")
+
+    for name in ("query", "wait", "cancel", "download"):
         item = commands.add_parser(name, parents=[common])
-        item.add_argument("task_id", help="网关公开任务 ID")
+        item.add_argument("task_id", help="网关返回的任务 ID")
         if name == "wait":
             item.add_argument("--interval", type=int, default=5)
-            item.add_argument("--wait-timeout", type=int, default=900)
+            item.add_argument("--wait-timeout", type=int, default=900, help="等待上限秒数，默认 900")
         if name == "download":
             item.add_argument("--output", required=True)
-        if name == "second-sample":
-            item.add_argument("--target-resolution", choices=["480P", "768P", "1080P", "2K"], default="768P")
-            item.add_argument("--dit-steps", type=int, choices=range(1, 9), default=4)
-            item.add_argument("--scale", type=float, choices=[v / 10 for v in range(10, 41)], default=2.0)
-            item.add_argument("--redraw", default="保真")
-        if name == "continue":
-            item.add_argument("--prompt", required=True)
-            item.add_argument("--duration", type=int, choices=range(4, 31), required=True)
-            item.add_argument("--reference-mode", choices=["inherit", "append", "replace"], default="inherit")
-            item.add_argument("--steps", type=int, choices=range(1, 51))
-            item.add_argument("--media", action="append", default=[], metavar="ROLE=URL")
+
+    continue_parser = commands.add_parser("continue", parents=[common], help="视频续接，创建新任务 ID")
+    continue_parser.add_argument("task_id", help="首段/上一段成功的任务 ID")
+    continue_parser.add_argument("--prompt", required=True)
+    continue_parser.add_argument("--seconds", type=int, required=True, help="本段时长 4–30 秒")
+    continue_parser.add_argument("--model", choices=VIDEO_MODELS, help="省略时读取原任务的 model")
+    continue_parser.add_argument("--reference-mode", choices=["inherit", "append", "replace"], default="inherit")
+    continue_parser.add_argument("--image", action="append", default=[], metavar="URL")
+    continue_parser.add_argument("--video", action="append", default=[], metavar="URL")
+    continue_parser.add_argument("--audio", action="append", default=[], metavar="URL")
+
+    second_parser = commands.add_parser("second-sample", parents=[common], help="独立二次采样，创建新任务 ID")
+    second_parser.add_argument("task_id", help="首采成功的任务 ID")
+    second_parser.add_argument("--model", choices=VIDEO_MODELS, help="省略时读取原任务的 model")
+    second_parser.add_argument("--size", choices=SECOND_SAMPLE_SIZES, default="768P")
+    second_parser.add_argument("--dit-steps", type=int, choices=range(1, 9))
+    second_parser.add_argument("--scale", type=float)
+    second_parser.add_argument("--redraw", choices=["保真", "标准"])
+
+    upload_parser = commands.add_parser("upload", parents=[common], help="上传 RunningHub 素材 POST /runninghub/v1/h3/assets")
+    upload_parser.add_argument("file", help="本地文件，返回 fileName 可放入 images / metadata.*")
+
     return parser
 
 
+def main():
+    args = make_parser().parse_args()
+    base, headers = get_config(args)
+    if args.command == "upload":
+        return upload(args, base, headers)
+    if args.command == "create":
+        return create(args, base, headers)
+    if args.command == "continue":
+        return continue_task(args, base, headers)
+    if args.command == "second-sample":
+        return second_sample(args, base, headers)
+    return run_task(args, base, headers)
 
-
-def run_task_list(args, base, headers):
-    params = []
-    if args.status:
-        params.append(('status', args.status))
-    if args.platform:
-        params.append(('platform', args.platform))
-    if args.action:
-        params.append(('action', args.action))
-    params.append(('page', str(args.page)))
-    params.append(('size', str(args.size)))
-    qs = urllib.parse.urlencode(params)
-    print(json.dumps(call(base, headers, 'GET', f'/api/task/token?{qs}', timeout=args.timeout), ensure_ascii=False, indent=2))
 
 if __name__ == "__main__":
-    arguments = make_parser().parse_args()
-    if arguments.command == "list":
-        api_base, auth_headers = get_config(arguments)
-        run_task_list(arguments, api_base, auth_headers)
-    else:
-        api_base, auth_headers = get_config(arguments)
-        if arguments.command == "upload":
-            upload(arguments, api_base, auth_headers)
-        elif arguments.command == "create":
-            create(arguments, api_base, auth_headers)
-        else:
-            run_task(arguments, api_base, auth_headers)
+    sys.exit(main() or 0)

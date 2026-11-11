@@ -1,7 +1,6 @@
 const WORKFLOWS = {
   "h3-nsfw": {images: Array(9), audio: Array(3), videos: Array(3), aspectRatio: "16:9", resolution: "480", v2: true, graph: true},
   "h3-nsfw-opt": {images: Array(9), audio: Array(3), videos: Array(3), aspectRatio: "16:9", resolution: "480", v2: true, graph: true},
-  "h3-eros": {images: Array(9), audio: Array(3), videos: Array(3), aspectRatio: "16:9", resolution: "480", v2: true, graph: true},
 };
 const ASPECT_RATIOS = {
   "9:16": "9:16 (Portrait Widescreen)",
@@ -13,13 +12,14 @@ export const meta = {
   key: "local-h3",
   name: "Local MiniMax H3",
   icon: "text:H3",
-  version: "1.7.7",
+  version: "1.9.1",
   author: { name: "new-api" },
   description: { en: "MiniMax H3 video generation", zh: "生成 MiniMax H3 视频" },
   
   models: Object.keys(WORKFLOWS),
   fetchMode: "per_task",
   auth: "api_key",
+  upstreams: ["vendor", "new_api"],
   // Reference media is a public URL the vendor fetches itself, so this plugin
   // has no upload surface and owns no asset handles.
   routes: [],
@@ -27,6 +27,17 @@ export const meta = {
   usageSchema: {
     seconds: { type: "number", unit: "second", description: { en: "Video generation unit price", zh: "视频生成单价" } },
   },
+  usageProfiles: [{
+    models: ["h3-nsfw", "h3-nsfw-opt"],
+    schema: {
+      seconds: { type: "number", unit: "second", description: { en: "Video generation unit price", zh: "视频生成单价" } },
+      resolution: { enum: ["480P", "768P"], description: { en: "Output video resolution", zh: "输出视频分辨率" } },
+    },
+    examples: [
+      { label: "480P", facts: { seconds: 5, resolution: "480P" } },
+      { label: "768P", facts: { seconds: 5, resolution: "768P" } },
+    ],
+  }],
 };
 
 function numberField(value, fallback, name, min, max) {
@@ -97,9 +108,9 @@ function nativeContent(content) {
 
 // Accept both the workflow preset ("480"/"768") and the H3 native unit suffix
 // ("480P"/"768P"). The unified document also calls this "size".
-function videoResolution(value, allow1080) {
+function videoResolution(value) {
   const resolution = typeof value === "string" ? value.trim().replace(/[Pp]$/, "") : value;
-  if (!["480", "768"].includes(resolution) && !(allow1080 && resolution === "1080")) {
+  if (!["480", "768"].includes(resolution)) {
     if (resolution === "1080") throw new Error("resolution 1080P is not supported by these workflows; use 480P or 768P");
     throw new Error("resolution must be 480 or 768");
   }
@@ -176,7 +187,7 @@ function videoRequest(body, model) {
     enable_continuation: body.enable_continuation !== false,
     prompt: prompt,
     seconds: seconds,
-    resolution: modelName === "minimax-h3-flash" ? "480" : videoResolution(body.resolution === undefined ? body.size === undefined ? workflow.resolution : body.size : body.resolution, workflow.graph),
+    resolution: modelName === "minimax-h3-flash" ? "480" : videoResolution(body.resolution === undefined ? body.size === undefined ? workflow.resolution : body.size : body.resolution),
     aspect_ratio: aspectRatio,
     reference_images: mediaURLs(referenceImages, workflow.images.length, "reference_images"),
     reference_audio: mediaURLs(referenceAudio, 3, "reference_audio"),
@@ -212,31 +223,42 @@ export function buildSubmitRequest(ctx) {
   for (const url of request.reference_images) content.push({type:"image_url",image_url:{url},role:"reference_image"});
   for (const url of request.reference_videos) content.push({type:"video_url",video_url:{url},role:"reference_video"});
   for (const url of request.reference_audio) content.push({type:"audio_url",audio_url:{url},role:"reference_audio"});
-  return {url: root + "/v2/video_generation", method:"POST", headers, body:{model:request.model === "h3-nsfw-opt" ? "h3-nsfw" : request.model,content,duration:request.seconds,resolution:request.resolution+"P",ratio:request.aspect_ratio,enable_continuation:request.enable_continuation}};
+  const gateway = ctx.upstream && ctx.upstream.kind === "new_api";
+  return {url: root + (gateway ? "/v1/videos" : "/v2/video_generation"), method:"POST", headers, body:{model:!gateway && request.model === "h3-nsfw-opt" ? "h3-nsfw" : request.model,content,duration:request.seconds,resolution:request.resolution+"P",ratio:request.aspect_ratio,enable_continuation:request.enable_continuation}};
 }
 export function parseSubmitResponse(_ctx, response) {
   const body = response.body || {};
-  if (typeof body.task_id !== "string" || !body.task_id) throw new Error("Video submission did not return a task ID");
-  return {taskId:body.task_id, taskData:body};
+  const taskId = body.task_id || body.id;
+  if (typeof taskId !== "string" || !taskId) throw new Error("Video submission did not return a task ID");
+  return {taskId, taskData:body};
 }
 export function buildQueryRequest(ctx) {
-  return {url:ctx.baseUrl.replace(/\/+$/, "") + "/v2/query/video_generation/" + encodeURIComponent(ctx.taskId),method:"GET",headers:{Authorization:"Bearer " + ctx.apiKey}};
+  const path = ctx.upstream && ctx.upstream.kind === "new_api" ? "/v1/videos/" : "/v2/query/video_generation/";
+  return {url:ctx.baseUrl.replace(/\/+$/, "") + path + encodeURIComponent(ctx.taskId),method:"GET",headers:{Authorization:"Bearer " + ctx.apiKey}};
 }
-export function parseTaskResult(_ctx, body) {
-  const t = body && body.task || {}; const status = {queued:"QUEUED",running:"IN_PROGRESS",processing:"IN_PROGRESS",succeeded:"SUCCESS",failed:"FAILURE",cancelled:"FAILURE"}[t.status] || "UNKNOWN";
+export function parseTaskResult(ctx, body) {
+  const t = ctx.upstream && ctx.upstream.kind === "new_api" ? body || {} : body && body.task || {};
+  const status = {queued:"QUEUED",pending:"QUEUED",running:"IN_PROGRESS",processing:"IN_PROGRESS",in_progress:"IN_PROGRESS",succeeded:"SUCCESS",completed:"SUCCESS",failed:"FAILURE",cancelled:"FAILURE"}[t.status] || "UNKNOWN";
   const out = {status};
   if (status === "FAILURE") out.reason = t.error && t.error.message || "Video generation failed";
-  const percent = typeof t.progress === "number" ? t.progress : t.progress && t.progress.percent;
+  const percent = typeof t.progress === "number" ? t.progress : typeof t.progress === "string" && /^\d+(?:\.\d+)?%$/.test(t.progress) ? Number(t.progress.slice(0, -1)) : t.progress && t.progress.percent;
   if (typeof percent === "number" && Number.isFinite(percent) && percent >= 0 && percent <= 100) out.progress = String(percent) + "%";
   return out;
 }
 export function listArtifacts(task) { return task.status === "SUCCESS" ? [{key:"video",type:"video",mimeType:"video/mp4"}] : []; }
 export function buildContentRequest(ctx) {
   if (ctx.artifactKey !== "video") throw new Error("artifact_not_found");
-  return {url:ctx.baseUrl.replace(/\/+$/, "") + "/v2/video_generation/" + encodeURIComponent(ctx.upstreamTaskId) + "/content",method:ctx.clientRequest.method,headers:{Authorization:"Bearer " + ctx.apiKey}};
+  const path = ctx.upstream && ctx.upstream.kind === "new_api" ? "/v1/videos/" : "/v2/video_generation/";
+  return {url:ctx.baseUrl.replace(/\/+$/, "") + path + encodeURIComponent(ctx.upstreamTaskId) + "/content",method:ctx.clientRequest.method,headers:{Authorization:"Bearer " + ctx.apiKey}};
 }
 export function extractUsage(ctx) {
-  const seconds = Number((ctx.requestBody || {}).seconds || (ctx.requestBody || {}).duration || 4);
+  const body = ctx.requestBody || {};
+  const model = ctx.upstreamModel || body.model || ctx.model;
+  if (model === "h3-nsfw" || model === "h3-nsfw-opt") {
+    const request = videoRequest(body, model);
+    return {seconds: request.seconds, resolution: request.resolution + "P"};
+  }
+  const seconds = Number(body.seconds || body.duration || 4);
   return {seconds:Number.isFinite(seconds) && seconds > 0 ? seconds : 4};
 }
 export const protocols = {openai_video:{

@@ -11,6 +11,7 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	kitdto "github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -39,6 +40,28 @@ func TestResolveOriginTaskBoundsContinuationDurationBeforeLookup(t *testing.T) {
 
 	require.NotNil(t, taskErr)
 	require.Equal(t, "invalid_duration", taskErr.Code)
+}
+
+func TestResolveContinuationBindsOriginChannelSettings(t *testing.T) {
+	db := setupRelayChannelDB(t)
+	require.NoError(t, db.AutoMigrate(&model.Task{}))
+	setting := `{"task_prompt_optimizer":{"enabled":true,"models":["h3-opt"]}}`
+	channel := &model.Channel{Name: "origin", Key: "test-key", Status: common.ChannelStatusEnabled, Type: constant.ChannelTypeDoubaoVideo, Setting: &setting}
+	require.NoError(t, db.Create(channel).Error)
+	task := &model.Task{UserId: 1, TaskID: "task-origin", ChannelId: channel.Id, Status: model.TaskStatusSuccess, PrivateData: model.TaskPrivateData{UpstreamTaskID: "upstream-origin"}}
+	task.Properties.OriginModelName = "h3-opt"
+	require.NoError(t, db.Create(task).Error)
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/videos/task-origin/continue", strings.NewReader(`{"duration":5,"content":[{"type":"text","text":"A bird flies."}]}`))
+	c.Request.Header.Set("Content-Type", "application/json")
+	c.Params = gin.Params{{Key: "video_id", Value: "task-origin"}}
+	defer common.CleanupBodyStorage(c)
+	info := &relaycommon.RelayInfo{UserId: 1, TaskRelayInfo: &relaycommon.TaskRelayInfo{}}
+	require.Nil(t, ResolveOriginTask(c, info))
+	settings, ok := common.GetContextKeyType[kitdto.ChannelSettings](c, constant.ContextKeyChannelSetting)
+	require.True(t, ok)
+	require.NotNil(t, settings.TaskPromptOptimizer)
+	assert.True(t, settings.TaskPromptOptimizer.AppliesTo("h3-opt"))
 }
 
 func TestRelayTaskSubmitRejectsNonUnifiedChannelOnV1Videos(t *testing.T) {

@@ -109,7 +109,7 @@ func OptimizeTaskPrompt(ctx context.Context, optimizer kitdto.TaskPromptOptimize
 	if err != nil {
 		return err
 	}
-	plainReferenceInput := request["model"] == "h3-nsfw-opt"
+	plainReferenceInput := request["model"] == "h3-nsfw-opt" || request["model"] == "h3-opt"
 	userContent, err := taskPromptOptimizerContentWithOptions(prompt, request, plainReferenceInput)
 	if err != nil {
 		return err
@@ -131,15 +131,7 @@ func OptimizeTaskPrompt(ctx context.Context, optimizer kitdto.TaskPromptOptimize
 			}
 		}
 	}
-	if plainReferenceInput {
-		optimizer.Model = "deepseek-v4.1-flash-n"
-	}
 	optimized, err := RequestOptimizedTaskPrompt(ctx, client, optimizer, userContent)
-	if plainReferenceInput && (err != nil || !strings.Contains(optimized, "subject_definitions") || !strings.Contains(optimized, "summary")) {
-		logger.LogWarn(ctx, common.LogText("task prompt optimizer primary failed or returned missing fields; trying fallback"))
-		optimizer.Model = "grok-4.7"
-		optimized, err = RequestOptimizedTaskPrompt(ctx, client, optimizer, userContent)
-	}
 	if err != nil {
 		return err
 	}
