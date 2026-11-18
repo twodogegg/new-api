@@ -25,7 +25,7 @@ curl 'https://api.darl.cn/v1/videos' \
     "model": "minimax-h3-flash",
     "prompt": "<Picture 1> 中的人物在花园散步。",
     "seconds": 4,
-    "resolution": "768",
+    "resolution": "480",
     "aspect_ratio": "9:16",
     "reference_images": ["https://media.example.com/reference.jpg"]
   }'
@@ -36,7 +36,7 @@ curl 'https://api.darl.cn/v1/videos' \
 | `model` | — | 必填，`minimax-h3-flash` |
 | `prompt` | — | 必填，非空字符串 |
 | `seconds` | `10` | 整数，4–15 秒；也接受数字字符串 |
-| `resolution` | `"480"` | 可选 `"480"`、`"768"` 或 `"1080"`，表示最终视频短边/像素档位，也接受 `"480P"`、`"768P"`、`"1080P"` 写法 |
+| `resolution` | `"480"` | 支持 `"480"`、`"768"` 或 `"480P"`、`"768P"`，短边分别为 480、768 像素 |
 | `aspect_ratio` | `9:16` | 只支持 `16:9`、`9:16` |
 | `reference_images` | `[]` | 最多 9 个图片 URL，按顺序对应提示词中的 `<Picture N>` |
 | `reference_audio` | `[]` | 最多 3 个音频 URL |
@@ -45,13 +45,15 @@ curl 'https://api.darl.cn/v1/videos' \
 
 创建仅接受 JSON。参考 URL 须能被公网直接下载，不支持本地路径或 base64。不接受 `megapixels`、`upscale` 或其他未列出的字段。
 
-也接受 H3 原生请求体：`content` 数组承载提示词与参考素材，`duration` 代替 `seconds`，`ratio` 代替 `aspect_ratio`，`resolution` 可写 `"768P"`、`"1080P"`。`content` 与扁平的 `reference_*` 字段不能混用；`first_frame`、`last_frame` 角色不支持。字段对照见 [MiniMax H3](./h3#h3-原生请求体)。
+视频按 24 帧/秒生成，帧数向上对齐到模型支持的 `17n + 5` 格式，因此实际视频时长可能略长于请求的秒数。计费用量按请求的 `seconds` 记录。
+
+也接受 H3 原生请求体：`content` 数组承载提示词与参考素材，`duration` 代替 `seconds`，`ratio` 代替 `aspect_ratio`，`resolution` 可写 `"480P"`。`content` 与扁平的 `reference_*` 字段不能混用；`first_frame`、`last_frame` 角色不支持。字段对照见 [MiniMax H3](./h3#h3-原生请求体)。
 
 也接受 `size`、`images` 和 `metadata.reference_video` / `metadata.reference_audio` 格式，限制和互斥规则见 [MiniMax H3](./h3#创建视频)。
 
 ## 提示词自动优化
 
-将 `model` 改为 `minimax-h3-flash-optimized`，即可使用 Flash 的提示词优化版。它与 `minimax-h3-flash` 共用工作流，提交前由渠道配置的提示词优化器改写 `prompt`。分辨率可选 `480`、`768` 或 `1080`，默认 `480`。
+将 `model` 改为 `minimax-h3-flash-optimized`，即可使用 Flash 的提示词优化版。它与 `minimax-h3-flash` 共用工作流，提交前由渠道配置的提示词优化器改写 `prompt`。分辨率支持 `480` 或 `768`。
 
 渠道需要同时支持 `minimax-h3-flash-optimized`，并将它加入已启用的提示词优化器的模型名单。优化器可复用 `minimax-h3-optimized` 的对话模型、密钥和系统提示词；仅更换请求模型名不会自动启用优化。
 

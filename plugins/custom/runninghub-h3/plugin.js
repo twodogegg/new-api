@@ -24,15 +24,42 @@ const H3_GRAPH = {
   "149": {"inputs": {"steps": 3, "start_at_sigma": 0.65, "end_at_sigma": 0, "spacing": "linear", "sigmas": ["124", 0]}, "class_type": "ExtendIntermediateSigmas"}
 };
 
-// API graph exported from workflow 2118783699809558529. It is the 2115734062940909570
-// graph with one extra LoRA (MysticXXX ref2va) chained between the turbo LoRA (148)
-// and the attention backend (147). Reference nodes are added per request.
-const FLASH_GRAPH = JSON.parse(JSON.stringify(H3_GRAPH));
-FLASH_GRAPH["147"].inputs.model = ["152", 0];
-FLASH_GRAPH["152"] = {"inputs": {"lora_name": "MysticXXX_MMH3-V5-ref2va.safetensors", "strength_model": 0.5, "model": ["148", 0]}, "class_type": "LoraLoaderModelOnly"};
+// H3pika workflow 2121984535545368578, with example media and prompt removed.
+const FLASH_GRAPH = {
+  "36": {"inputs": {"vae_name": "minimax_h3_video_vae_fp16.safetensors"}, "class_type": "VAELoader"},
+  "37": {"inputs": {"vae_name": "minimax_h3_audio_vae_fp32.safetensors"}, "class_type": "VAELoader"},
+  "38": {"inputs": {"clip_name": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors", "type": "minimax", "device": "default"}, "class_type": "CLIPLoader"},
+  "147": {"inputs": {"sigmas": "1.0, 0.972973, 0.923077, 0.8, 0.685714, 0.571429, 0.333333, 0.166667, 0.0"}, "class_type": "ManualSigmas"},
+  "223": {"inputs": {"model": ["9310", 0], "conditioning": ["265", 0]}, "class_type": "BasicGuider"},
+  "226": {"inputs": {"noise": ["256", 0], "guider": ["223", 0], "sampler": ["255", 0], "sigmas": ["147", 0], "latent_image": ["265", 1]}, "class_type": "SamplerCustomAdvanced"},
+  "253": {"inputs": {"samples": ["226", 0], "vae": ["36", 0]}, "class_type": "VAEDecode"},
+  "254": {"inputs": {"samples": ["226", 0], "vae": ["37", 0]}, "class_type": "VAEDecodeAudio"},
+  "255": {"inputs": {"sampler_name": "lcm"}, "class_type": "KSamplerSelect"},
+  "256": {"inputs": {"noise_seed": 946820207569900}, "class_type": "RandomNoise"},
+  "264": {"inputs": {"images": ["253", 0], "audio": ["254", 0], "frame_rate": 24, "loop_count": 0, "filename_prefix": "video/api/h3_pika", "format": "video/h264-mp4", "pix_fmt": "yuv420p", "crf": 19, "save_metadata": true, "trim_to_audio": false, "pingpong": false, "save_output": true}, "class_type": "VHS_VideoCombine"},
+  "265": {"inputs": {"prompt": "", "width": 480, "height": 864, "length": 124, "ref_image_size": "max", "clip": ["38", 0], "vae": ["36", 0], "audio_vae": ["37", 0]}, "class_type": "MiniMaxH3ReferenceToVideo"},
+  "9300": {"inputs": {"attention": "comfy kitchen attention", "model": ["9313", 0]}, "class_type": "ModelAttentionBackend"},
+  "9310": {"inputs": {"lora_name": "pika_h3_flex_ref2va_comfy_bf16.safetensors", "strength_model": 1, "model": ["9312", 0]}, "class_type": "LoraLoaderModelOnly"},
+  "9312": {"inputs": {"lora_name": "MysticXXX_MMH3-V5.1.safetensors", "strength_model": 0.5, "model": ["9300", 0]}, "class_type": "LoraLoaderModelOnly"},
+  "9313": {"inputs": {"unet_name": "Cobijada_H3_Hybrid_Uncensored_pruned_hybrid_int8_convrot_pruned.safetensors", "weight_dtype": "default"}, "class_type": "UNETLoader"},
+};
+
+// The second exported workflow, with optional references added per request.
+const NSFW_GRAPH = JSON.parse(JSON.stringify(H3_GRAPH));
+delete NSFW_GRAPH["146"];
+delete NSFW_GRAPH["148"];
+NSFW_GRAPH["124"].inputs.model = ["147", 0];
+NSFW_GRAPH["125"].inputs.sigmas = ["124", 0];
+NSFW_GRAPH["126"].inputs.model = ["147", 0];
+NSFW_GRAPH["130"].inputs.chroma_subsampling = "auto";
+NSFW_GRAPH["136"].inputs.ref_image_size = "max";
+NSFW_GRAPH["147"].inputs.model = ["150", 0];
+delete NSFW_GRAPH["149"];
+NSFW_GRAPH["150"] = {"inputs": {"lora_name": "MysticXXX_MMH3-V5-ref2va.safetensors", "strength_model": 0.5, "model": ["127", 0]}, "class_type": "LoraLoaderModelOnly"};
 
 const WORKFLOWS = {
-  "h3": { id: "2115734062940909570", images: Array(9), audio: Array(3), videos: Array(3), aspectRatio: "16:9", resolution: "480", megapixels: { 480: 0.4, 768: 1, 1080: 2 }, v2: true, graph: true },
+  "h3": { id: "2122337108617953281", images: Array(9), audio: Array(3), videos: Array(3), aspectRatio: "16:9", resolution: "480", v2: true, graph: "flash" },
+  "h3-nsfw": { id: "2122320220512944129", images: Array(9), audio: Array(3), videos: Array(3), aspectRatio: "16:9", resolution: "480", megapixels: { 480: 0.4, 768: 1 }, v2: true, graph: "nsfw" },
   "minimax-h3-standard": {
     id: "2110357037929558018",
     images: ["51", "49", "50", "43", "19", "23"],
@@ -76,39 +103,40 @@ const WORKFLOWS = {
     instanceType: "plus",
   },
   "minimax-h3-flash": {
-    id: "2118783699809558529",
+    id: "2121984535545368578",
     images: Array(9),
     audio: Array(3),
     videos: Array(3),
     aspectRatio: "9:16",
     resolution: "480",
-    megapixels: { 480: 0.4, 768: 1, 1080: 2 },
     v2: true,
     graph: "flash",
   },
 };
 // A separate routing identity lets the channel optimizer target only this variant.
+WORKFLOWS["h3-opt"] = WORKFLOWS["h3"];
+WORKFLOWS["h3-nsfw-opt"] = WORKFLOWS["h3-nsfw"];
 WORKFLOWS["minimax-h3-flash-optimized"] = WORKFLOWS["minimax-h3-flash"];
 const ASPECT_RATIOS = {
   "9:16": "9:16 (Portrait Widescreen)",
   "16:9": "16:9 (Widescreen)",
 };
+const ASSET_TTL_SECONDS = 86400;
+const ASSET_LIMITS = { image: 30, audio: 15, video: 50 };
 
 export const meta = {
   apiVersion: 1,
   key: "runninghub-h3",
   name: "MiniMax H3",
   icon: "text:H3",
-  version: "1.9.0",
+  version: "1.10.7",
   author: { name: "new-api" },
   description: { en: "MiniMax H3 video generation", zh: "生成 MiniMax H3 视频" },
   baseUrl: "https://www.runninghub.cn",
   models: Object.keys(WORKFLOWS),
   fetchMode: "per_task",
   auth: "api_key",
-  // Reference media is a public URL the vendor fetches itself, so this plugin
-  // has no upload surface and owns no asset handles.
-  routes: [],
+  routes: [{ method: "POST", path: "/runninghub/v1/h3/assets", type: "submit", bodyTypes: ["multipart"], decode: "upload", render: "uploaded" }],
   protocols: ["openai_video"],
   usageSchema: {
     seconds: { type: "number", unit: "second", description: { en: "Video generation unit price", zh: "视频生成单价" } },
@@ -121,20 +149,43 @@ function numberField(value, fallback, name, min, max) {
   return number;
 }
 
-// Reference media must be a public http(s) URL. Callers upload once through the
-// platform file API (/v1/files), read the URL back, and pass it here; the vendor
-// downloads that URL while running the workflow. Nothing is stored under a
-// vendor account, so a reference is not tied to the channel or key that will
-// submit the video.
+function isAssetID(value) {
+  return typeof value === "string" && /^task_[A-Za-z0-9]{1,64}$/.test(value);
+}
+
+function isMediaURL(value) {
+  return typeof value === "string" && value.length <= 2048 && /^https?:\/\/\S+$/.test(value);
+}
+
 function mediaURLs(value, max, name) {
   if (value === undefined) return [];
   if (!Array.isArray(value) || value.length > max) throw new Error(name + " must be an array with at most " + max + " URLs");
   return value.map(function (url) {
-    if (typeof url !== "string") throw new Error(name + " must contain public http(s) URLs");
+    if (typeof url !== "string") throw new Error(name + " must contain public http(s) URLs or uploaded asset IDs");
     const trimmed = url.trim();
-    if (trimmed.length > 2048 || !/^https?:\/\/\S+$/.test(trimmed)) throw new Error(name + " must contain public http(s) URLs");
+    if (!isMediaURL(trimmed) && !isAssetID(trimmed)) throw new Error(name + " must contain public http(s) URLs or uploaded asset IDs");
     return trimmed;
   });
+}
+
+function assetCredential(ctx) {
+  return utils.hmacSHA256(ctx.baseUrl.replace(/\/+$/, ""), ctx.apiKey);
+}
+
+function resolveAsset(ctx, value, type) {
+  if (!isAssetID(value)) return value;
+  const asset = (ctx.originTasks || []).find(function (task) { return task.taskId === value; });
+  if (!asset || asset.status !== "SUCCESS" || asset.action !== "material_upload" || !asset.data || asset.data.type !== type)
+    throw new Error("Reference must be a successful RunningHub " + type + " upload");
+  if (asset.data.expiresAt <= Date.now()) throw new Error("RunningHub asset expired; upload it again");
+  if (asset.data.credential !== assetCredential(ctx)) throw new Error("RunningHub upload credential changed; upload the asset again");
+  return asset.data.fileName;
+}
+
+function driverVideoRequest(ctx) {
+  const { runninghub_image_assets: images, ...body } = ctx.requestBody;
+  if (images) body.reference_images = images;
+  return videoRequest(body, ctx.upstreamModel || ctx.model);
 }
 
 // H3 native clients send the prompt and media inside a `content` array with
@@ -183,9 +234,9 @@ function nativeContent(content) {
 
 // Accept both the workflow preset ("480"/"768") and the H3 native unit suffix
 // ("480P"/"768P"). The unified document also calls this "size".
-function videoResolution(value, allow1080) {
+function videoResolution(value) {
   const resolution = typeof value === "string" ? value.trim().replace(/[Pp]$/, "") : value;
-  if (!["480", "768"].includes(resolution) && !(allow1080 && resolution === "1080")) {
+  if (!["480", "768"].includes(resolution)) {
     if (resolution === "1080") throw new Error("resolution 1080P is not supported by these workflows; use 480P or 768P");
     throw new Error("resolution must be 480 or 768");
   }
@@ -261,7 +312,7 @@ function videoRequest(body, model) {
     model: modelName,
     prompt: prompt,
     seconds: seconds,
-    resolution: videoResolution(body.resolution === undefined ? body.size === undefined ? workflow.resolution : body.size : body.resolution, workflow.graph),
+    resolution: videoResolution(body.resolution === undefined ? body.size === undefined ? workflow.resolution : body.size : body.resolution),
     aspect_ratio: aspectRatio,
     reference_images: mediaURLs(referenceImages, workflow.images.length, "reference_images"),
     reference_audio: mediaURLs(referenceAudio, 3, "reference_audio"),
@@ -300,21 +351,50 @@ function submitFailureMessage(body) {
 }
 
 export function buildSubmitRequest(ctx) {
-  const request = videoRequest(ctx.requestBody, ctx.upstreamModel || ctx.model);
+  if (ctx.action === "material_upload") {
+    return {
+      url: ctx.baseUrl.replace(/\/+$/, "") + "/openapi/v2/media/upload/binary",
+      method: "POST",
+      headers: { Authorization: "Bearer " + ctx.apiKey },
+      bodyType: "multipart",
+      parts: [{ name: "file", fileRef: ctx.requestBody.fileRef, filename: ctx.requestBody.filename }],
+    };
+  }
+  const request = driverVideoRequest(ctx);
+  request.reference_images = request.reference_images.map(value => resolveAsset(ctx, value, "image"));
+  request.reference_audio = request.reference_audio.map(value => resolveAsset(ctx, value, "audio"));
+  if (request.reference_videos) request.reference_videos = request.reference_videos.map(value => resolveAsset(ctx, value, "video"));
+  else request.reference_video = resolveAsset(ctx, request.reference_video, "video");
   const workflow = WORKFLOWS[request.model];
   if (workflow.graph) {
-    const base = workflow.graph === "flash" ? FLASH_GRAPH : H3_GRAPH;
+    const base = workflow.graph === "flash" ? FLASH_GRAPH : workflow.graph === "nsfw" ? NSFW_GRAPH : H3_GRAPH;
     const graph = JSON.parse(JSON.stringify(base));
-    const nodes = [
-      { nodeId: "138", fieldName: "value", fieldValue: request.prompt },
-      { nodeId: "115", fieldName: "megapixels", fieldValue: workflow.megapixels[request.resolution] },
-      { nodeId: "115", fieldName: "aspect_ratio", fieldValue: ASPECT_RATIOS[request.aspect_ratio] },
-      { nodeId: "132", fieldName: "value", fieldValue: request.seconds },
-    ];
+    if (workflow.graph === "nsfw") graph["129"].inputs.noise_seed = Math.floor(Math.random() * 1125899906842624);
+    let nodes;
+    let referenceNode = "136";
+    if (workflow.graph === "flash") {
+      const portrait = request.aspect_ratio === "9:16";
+      const dimensions = request.resolution === "480" ? [480, 864] : [768, 1376];
+      referenceNode = "265";
+      graph["256"].inputs.noise_seed = Math.floor(Math.random() * 1125899906842624);
+      nodes = [
+        { nodeId: referenceNode, fieldName: "prompt", fieldValue: request.prompt },
+        { nodeId: referenceNode, fieldName: "width", fieldValue: dimensions[portrait ? 0 : 1] },
+        { nodeId: referenceNode, fieldName: "height", fieldValue: dimensions[portrait ? 1 : 0] },
+        { nodeId: referenceNode, fieldName: "length", fieldValue: 5 + Math.ceil((request.seconds * 24 - 5) / 17) * 17 },
+      ];
+    } else {
+      nodes = [
+        { nodeId: "138", fieldName: "value", fieldValue: request.prompt },
+        { nodeId: "115", fieldName: "megapixels", fieldValue: workflow.megapixels[request.resolution] },
+        { nodeId: "115", fieldName: "aspect_ratio", fieldValue: ASPECT_RATIOS[request.aspect_ratio] },
+        { nodeId: "132", fieldName: "value", fieldValue: request.seconds },
+      ];
+    }
     for (let i = 0; i < request.reference_images.length; i++) {
       const id = String(200 + i);
       graph[id] = { class_type: "LoadImage", inputs: { image: "" } };
-      graph["136"].inputs["ref_images.ref_image_" + i] = [id, 0];
+      graph[referenceNode].inputs["ref_images.ref_image_" + i] = [id, 0];
       nodes.push({ nodeId: id, fieldName: "image", fieldValue: request.reference_images[i] });
     }
     for (let i = 0; i < request.reference_videos.length; i++) {
@@ -322,13 +402,13 @@ export function buildSubmitRequest(ctx) {
       const frames = String(221 + i * 2);
       graph[id] = { class_type: "LoadVideo", inputs: { file: "" } };
       graph[frames] = { class_type: "GetVideoComponents", inputs: { video: [id, 0] } };
-      graph["136"].inputs["ref_videos.ref_video_" + i] = [frames, 0];
+      graph[referenceNode].inputs["ref_videos.ref_video_" + i] = [frames, 0];
       nodes.push({ nodeId: id, fieldName: "file", fieldValue: request.reference_videos[i] });
     }
     for (let i = 0; i < request.reference_audio.length; i++) {
       const id = String(240 + i);
       graph[id] = { class_type: "LoadAudio", inputs: { audio: "" } };
-      graph["136"].inputs["ref_audios.ref_audio_" + i] = [id, 0];
+      graph[referenceNode].inputs["ref_audios.ref_audio_" + i] = [id, 0];
       nodes.push({ nodeId: id, fieldName: "audio", fieldValue: request.reference_audio[i] });
     }
     return {
@@ -373,7 +453,22 @@ export function buildSubmitRequest(ctx) {
 
 export function parseSubmitResponse(ctx, response) {
   const body = response.body;
-  const request = videoRequest(ctx.requestBody, ctx.upstreamModel || ctx.model);
+  if (ctx.action === "material_upload") {
+    const data = body && body.data;
+    const fileName = data && (data.fileName || data.filename);
+    if (!body || (body.code !== 0 && body.code !== 200) || typeof fileName !== "string" || !/^(api|openapi)\/[A-Za-z0-9_-]+\.[A-Za-z0-9]+$/.test(fileName) || data.type !== ctx.requestBody.mediaType)
+      throw new Error("RunningHub upload did not return a valid asset");
+    return {
+      taskId: ctx.publicTaskId,
+      taskData: {
+        fileName: fileName, type: data.type, size: ctx.requestBody.size,
+        previewURL: isMediaURL(data.download_url) ? data.download_url : "",
+        expiresAt: Date.now() + ASSET_TTL_SECONDS * 1000, credential: assetCredential(ctx),
+      },
+      immediate: { status: "SUCCESS", progress: "100%" },
+    };
+  }
+  const request = driverVideoRequest(ctx);
   const workflow = WORKFLOWS[request.model];
   if (
     !body ||
@@ -441,15 +536,39 @@ export function parseTaskResult(_ctx, body) {
 }
 
 export function extractUsage(ctx) {
-  return { seconds: videoRequest(ctx.requestBody, ctx.upstreamModel || ctx.model).seconds };
+  return { seconds: ctx.action === "material_upload" ? 0 : driverVideoRequest(ctx).seconds };
 }
 
 export function extractUsageOnComplete(task, result) {
+  if (task && task.action === "material_upload") return { seconds: 0 };
   if (!task || !task.state || !result || result.status !== "SUCCESS") return null;
   // taskCostTime is GPU execution time, not output video duration. Retain the
   // submitted duration even when RunningHub reports costs or render timings.
   return { seconds: numberField(task.state.seconds, undefined, "seconds", 4, 15) };
 }
+
+export const native = {
+  upload: function (ctx) {
+    if (ctx.body.kind !== "multipart") throw new Error("Upload requires multipart/form-data");
+    const { fields, files } = ctx.body;
+    const model = fields.model ? fields.model[0] : "h3";
+    if (!Object.hasOwn(WORKFLOWS, model) || (fields.model && fields.model.length !== 1) || Object.keys(fields).some(key => key !== "model"))
+      throw new Error("Upload accepts only one supported model field");
+    if (files.length !== 1 || files[0].field !== "file" || files[0].size <= 0)
+      throw new Error("Upload exactly one non-empty file in the file field");
+    const file = files[0];
+    const mediaType = file.mimeType.split("/")[0];
+    if (!Object.hasOwn(ASSET_LIMITS, mediaType) || file.size > ASSET_LIMITS[mediaType] * 1024 * 1024)
+      throw new Error("Upload a supported image, audio or video within its size limit");
+    return { kind: "submit", model: model, action: "material_upload", requestBody: {
+      fileRef: file.ref, filename: file.filename, mediaType: mediaType, size: file.size,
+    } };
+  },
+  uploaded: function (_ctx, task) {
+    return { id: task.task_id, type: task.data.type, size: task.data.size, expires_in: ASSET_TTL_SECONDS,
+      preview_url: task.data.previewURL };
+  },
+};
 
 export function listArtifacts(task) {
   return task.status === "SUCCESS" && videoURL(task.data) ? [{ key: "video", type: "video", mimeType: "video/mp4" }] : [];
@@ -464,13 +583,27 @@ export function buildContentRequest(ctx) {
 export const protocols = {
   openai_video: {
     decodeRequest: function (ctx) {
-      if (!ctx.body || ctx.body.kind !== "json") throw new Error("JSON body required; pass reference media as public URLs");
-      return {
+      if (!ctx.body || ctx.body.kind !== "json") throw new Error("JSON body required");
+      const { reference_image_previews: previews, ...body } = ctx.body.value;
+      const request = videoRequest(body, ctx.upstreamModel || ctx.model);
+      const references = request.reference_images.concat(request.reference_audio, request.reference_videos || [request.reference_video]);
+      const assetIDs = references.filter(isAssetID);
+      if (request.reference_images.some(isAssetID)) {
+        if (previews !== undefined && (!Array.isArray(previews) || previews.length !== request.reference_images.length || !previews.every(isMediaURL)))
+          throw new Error("Reference image previews must contain one public URL per reference image");
+        request.runninghub_image_assets = request.reference_images;
+        request.reference_images = previews || [];
+      } else if (previews !== undefined) {
+        throw new Error("Reference image previews require an uploaded image ID");
+      }
+      const intent = {
         kind: "submit",
         model: ctx.model,
         action: "video_generation",
-        requestBody: videoRequest(ctx.body.value, ctx.upstreamModel || ctx.model),
+        requestBody: request,
       };
+      if (assetIDs.length) intent.originTaskIds = assetIDs;
+      return intent;
     },
     render: function (_ctx, task) {
       const output = { object: "video" };
