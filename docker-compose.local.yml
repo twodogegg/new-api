@@ -24,6 +24,9 @@ services:
       ERROR_LOG_ENABLED: "true"
       BATCH_UPDATE_ENABLED: "true"
       NODE_NAME: new-api-local
+      HTTP_PROXY: "http://host.docker.internal:7897"
+      HTTPS_PROXY: "http://host.docker.internal:7897"
+      NO_PROXY: "localhost,127.0.0.1,::1,postgres,redis,host.docker.internal,192.168.0.0/16,10.0.0.0/8,172.16.0.0/12,.local"
     depends_on:
       postgres:
         condition: service_healthy
