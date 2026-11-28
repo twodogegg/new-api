@@ -28,6 +28,22 @@ func TestIsH3SecondSamplingResolution(t *testing.T) {
 	}
 }
 
+func TestResolveSecondSamplingAfterBodyWasCached(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/videos/task_123/second-sampling", strings.NewReader(`{"target_resolution":"4K"}`))
+	c.Request.Header.Set("Content-Type", "application/json")
+	c.Params = gin.Params{{Key: "video_id", Value: "task_123"}}
+	defer common.CleanupBodyStorage(c)
+	_, err := common.GetBodyStorage(c)
+	require.NoError(t, err)
+
+	taskErr := ResolveOriginTask(c, &relaycommon.RelayInfo{TaskRelayInfo: &relaycommon.TaskRelayInfo{}})
+
+	require.NotNil(t, taskErr)
+	require.Equal(t, "invalid_target_resolution", taskErr.Code)
+}
+
 func TestResolveOriginTaskBoundsContinuationDurationBeforeLookup(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	context, _ := gin.CreateTestContext(httptest.NewRecorder())

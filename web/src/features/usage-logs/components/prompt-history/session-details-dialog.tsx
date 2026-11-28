@@ -19,6 +19,7 @@ import { Button } from '@/components/ui/button'
 import { toIntlLocale } from '@/i18n/languages'
 import { formatCompactNumber, formatTimestampToDate } from '@/lib/format'
 
+import { RequestRecordButton } from '../../records/request-record-details'
 import { DetailRow, DetailSection } from '../dialogs/log-detail-layout'
 import { ModelBadge } from '../model-badge'
 import {
@@ -86,7 +87,7 @@ function PromptRequestRawBody(props: {
   )
 }
 
-function PromptRequestItem(props: { request: PromptRequest }) {
+function PromptRequestItem(props: { request: PromptRequest; userId: number }) {
   const { t, i18n } = useTranslation()
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const [showRawBody, setShowRawBody] = useState(false)
@@ -134,6 +135,11 @@ function PromptRequestItem(props: { request: PromptRequest }) {
       >
         {showRawBody ? t('Hide raw JSON') : t('View raw JSON')}
       </Button>
+      <RequestRecordButton
+        requestId={request.request_id}
+        userId={props.userId}
+        isAdmin
+      />
       {showRawBody && (
         <PromptRequestRawBody
           requestId={request.id}
@@ -144,7 +150,7 @@ function PromptRequestItem(props: { request: PromptRequest }) {
   )
 }
 
-function PromptSessionRequests(props: { sessionId: number }) {
+function PromptSessionRequests(props: { sessionId: number; userId: number }) {
   const { t } = useTranslation()
   const query = useQuery({
     queryKey: ['prompt-history', 'session', props.sessionId],
@@ -188,7 +194,11 @@ function PromptSessionRequests(props: { sessionId: number }) {
   return (
     <div className='space-y-2'>
       {query.data.requests.map((request) => (
-        <PromptRequestItem key={request.id} request={request} />
+        <PromptRequestItem
+          key={request.id}
+          request={request}
+          userId={props.userId}
+        />
       ))}
     </div>
   )
@@ -255,7 +265,10 @@ function PromptSessionDetailsContent(props: { session: PromptSession }) {
       </DetailSection>
 
       <DetailSection label={t('Requests')}>
-        <PromptSessionRequests sessionId={session.id} />
+        <PromptSessionRequests
+          sessionId={session.id}
+          userId={session.user_id}
+        />
       </DetailSection>
     </div>
   )

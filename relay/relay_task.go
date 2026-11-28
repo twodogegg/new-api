@@ -162,16 +162,11 @@ func ResolveOriginTask(c *gin.Context, info *relaycommon.RelayInfo) *dto.TaskErr
 			Redraw           string  `json:"redraw"`
 			Front            bool    `json:"front"`
 		}
-		body, err := io.ReadAll(c.Request.Body)
-		if err != nil {
-			return service.TaskErrorWrapperLocal(err, "invalid_request", http.StatusBadRequest)
-		}
-		c.Request.Body = io.NopCloser(bytes.NewReader(body))
-		if err := common.Unmarshal(body, &req); err != nil {
+		if err := common.UnmarshalBodyReusable(c, &req); err != nil {
 			return service.TaskErrorWrapperLocal(err, "invalid_request", http.StatusBadRequest)
 		}
 		var supplied map[string]any
-		if err := common.Unmarshal(body, &supplied); err != nil {
+		if err := common.UnmarshalBodyReusable(c, &supplied); err != nil {
 			return service.TaskErrorWrapperLocal(err, "invalid_request", http.StatusBadRequest)
 		}
 		_, scaleSupplied := supplied["scale"]

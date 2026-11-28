@@ -46,6 +46,7 @@ import { SettingsSection } from '../components/settings-section'
 import { useUpdateOption } from '../hooks/use-update-option'
 import { safeNumberFieldProps } from '../utils/numeric-field'
 import { HistoryLogCleanup } from './history-log-cleanup'
+import { RequestRecordCleanup } from './request-record-cleanup'
 import { ServerLogFiles } from './server-log-files'
 
 const logSettingsSchema = z.object({
@@ -53,6 +54,11 @@ const logSettingsSchema = z.object({
   log_setting: z.object({
     user_export_enabled: z.boolean(),
     max_range_days: z.number().int().min(1),
+  }),
+  request_record_setting: z.object({
+    enabled: z.boolean(),
+    retention_days: z.number().int().min(1).max(3650),
+    max_body_mb: z.number().int().min(1).max(64),
   }),
 })
 
@@ -63,6 +69,9 @@ type LogSettingsSectionProps = {
     LogConsumeEnabled: boolean
     'log_setting.user_export_enabled': boolean
     'log_setting.max_range_days': number
+    'request_record_setting.enabled'?: boolean
+    'request_record_setting.retention_days'?: number
+    'request_record_setting.max_body_mb'?: number
   }
 }
 
@@ -70,6 +79,7 @@ export function LogSettingsSection(props: LogSettingsSectionProps) {
   const { t } = useTranslation()
   const updateOption = useUpdateOption()
   const recordingTitleId = useId()
+  const requestRecordingTitleId = useId()
   const searchTitleId = useId()
   const formDefaults = useMemo<LogSettingsFormValues>(
     () => ({
@@ -78,6 +88,13 @@ export function LogSettingsSection(props: LogSettingsSectionProps) {
         user_export_enabled:
           props.defaultValues['log_setting.user_export_enabled'],
         max_range_days: props.defaultValues['log_setting.max_range_days'],
+      },
+      request_record_setting: {
+        enabled: props.defaultValues['request_record_setting.enabled'] ?? false,
+        retention_days:
+          props.defaultValues['request_record_setting.retention_days'] ?? 7,
+        max_body_mb:
+          props.defaultValues['request_record_setting.max_body_mb'] ?? 16,
       },
     }),
     [props.defaultValues]
@@ -92,6 +109,15 @@ export function LogSettingsSection(props: LogSettingsSectionProps) {
   }, [formDefaults, form])
 
   const onSubmit = async (values: LogSettingsFormValues) => {
+    const previous = {
+      ...props.defaultValues,
+      'request_record_setting.enabled':
+        formDefaults.request_record_setting.enabled,
+      'request_record_setting.retention_days':
+        formDefaults.request_record_setting.retention_days,
+      'request_record_setting.max_body_mb':
+        formDefaults.request_record_setting.max_body_mb,
+    }
     const changes = [
       ['LogConsumeEnabled', values.LogConsumeEnabled],
       [
@@ -99,9 +125,18 @@ export function LogSettingsSection(props: LogSettingsSectionProps) {
         values.log_setting.user_export_enabled,
       ],
       ['log_setting.max_range_days', values.log_setting.max_range_days],
+      ['request_record_setting.enabled', values.request_record_setting.enabled],
+      [
+        'request_record_setting.retention_days',
+        values.request_record_setting.retention_days,
+      ],
+      [
+        'request_record_setting.max_body_mb',
+        values.request_record_setting.max_body_mb,
+      ],
     ] as const
     for (const [key, value] of changes) {
-      if (value === props.defaultValues[key]) continue
+      if (value === previous[key]) continue
       await updateOption.mutateAsync({ key, value })
     }
   }
@@ -150,6 +185,97 @@ export function LogSettingsSection(props: LogSettingsSectionProps) {
 
           <Separator />
 
+          <div
+            role='group'
+            aria-labelledby={requestRecordingTitleId}
+            className='flex min-w-0 flex-col gap-4'
+          >
+            <h4 id={requestRecordingTitleId} className='font-medium'>
+              {t('Request and response recording')}
+            </h4>
+            <FormField
+              control={form.control}
+              name='request_record_setting.enabled'
+              render={({ field }) => (
+                <SettingsSwitchItem>
+                  <SettingsSwitchContent>
+                    <FormLabel>
+                      {t('Save request and response bodies')}
+                    </FormLabel>
+                    <FormDescription>
+                      {t(
+                        'Keep prompts, responses, and media in private local files. Repeated context is deduplicated. Recording is disabled by default.'
+                      )}
+                    </FormDescription>
+                  </SettingsSwitchContent>
+                  <FormControl>
+                    <Switch
+                      checked={field.value}
+                      onCheckedChange={field.onChange}
+                    />
+                  </FormControl>
+                  <FormMessage />
+                </SettingsSwitchItem>
+              )}
+            />
+            <SettingsFormGrid>
+              <FormField
+                control={form.control}
+                name='request_record_setting.retention_days'
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>
+                      {t('Maximum recording retention (days)')}
+                    </FormLabel>
+                    <FormControl>
+                      <Input
+                        type='number'
+                        min={1}
+                        max={3650}
+                        step={1}
+                        {...safeNumberFieldProps(field)}
+                      />
+                    </FormControl>
+                    <FormDescription>
+                      {t(
+                        'Expired bodies and unreferenced media are cleaned automatically. Usage logs and task summaries remain available.'
+                      )}
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={form.control}
+                name='request_record_setting.max_body_mb'
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>
+                      {t('Maximum captured body size (MB)')}
+                    </FormLabel>
+                    <FormControl>
+                      <Input
+                        type='number'
+                        min={1}
+                        max={64}
+                        step={1}
+                        {...safeNumberFieldProps(field)}
+                      />
+                    </FormControl>
+                    <FormDescription>
+                      {t(
+                        'Content above this limit is marked as truncated. Recording failures do not interrupt model requests.'
+                      )}
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            </SettingsFormGrid>
+          </div>
+          <Separator />
+          <RequestRecordCleanup />
+          <Separator />
           <div
             role='group'
             aria-labelledby={searchTitleId}

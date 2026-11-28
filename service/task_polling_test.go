@@ -5,6 +5,7 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -17,6 +18,8 @@ import (
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/QuantumNous/new-api/setting/config"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/bytedance/gopkg/util/gopool"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -731,6 +734,16 @@ func TestRunTaskPollingOnceDoesNotRefundHistoricalFailedTask(t *testing.T) {
 
 func TestSweepTimedOutTasksHonorsRefundRolloutBoundary(t *testing.T) {
 	truncate(t)
+	require.NoError(t, model.DB.AutoMigrate(&model.RequestRecord{}, &model.RequestRecordBlob{}, &model.RequestRecordBlobLink{}))
+	require.NoError(t, model.ClearRequestRecords())
+	t.Setenv("REQUEST_RECORD_DIR", t.TempDir())
+	wasRecording := operation_setting.GetRequestRecordSetting().Enabled
+	require.NoError(t, config.GlobalConfig.Update("request_record_setting", map[string]string{"enabled": "true"}))
+	t.Cleanup(func() {
+		require.NoError(t, FlushRequestRecords(context.Background()))
+		require.NoError(t, model.ClearRequestRecords())
+		require.NoError(t, config.GlobalConfig.Update("request_record_setting", map[string]string{"enabled": strconv.FormatBool(wasRecording)}))
+	})
 
 	const (
 		userID          = 403
@@ -749,6 +762,7 @@ func TestSweepTimedOutTasksHonorsRefundRolloutBoundary(t *testing.T) {
 	modernTask := makeTask(userID, 0, modernTaskQuota, 0, BillingSourceWallet, 0)
 	modernTask.TaskID = "modern_timeout_with_refund"
 	modernTask.Progress = "50%"
+	modernTask.PrivateData.Execution = &model.TaskExecutionSnapshot{RequestID: "timeout-record"}
 	modernTask.SubmitTime = 1771718400 // 2026-02-22 00:00:00 UTC
 	require.NoError(t, model.DB.Create(modernTask).Error)
 
@@ -770,6 +784,13 @@ func TestSweepTimedOutTasksHonorsRefundRolloutBoundary(t *testing.T) {
 	assert.Equal(t, "Task timed out", reloadedModern.FailReason)
 	assert.Equal(t, initialQuota+modernTaskQuota, getUserQuota(t, userID))
 	assert.Equal(t, int64(1), countLogs(t))
+	require.NoError(t, FlushRequestRecords(context.Background()))
+	record, err := model.GetRequestRecord(userID, "timeout-record:result")
+	require.NoError(t, err)
+	detail, err := LoadRequestRecordDetail(record)
+	require.NoError(t, err)
+	require.Len(t, detail.Snapshots, 1)
+	assert.Equal(t, "task_result", detail.Snapshots[0].Stage)
 }
 
 type scriptedPollingAdaptor struct {

@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { api } from '@/lib/api'
+import { requireServerSuccess } from '@/lib/server-error-message'
 
 import type {
   ConfirmPaymentComplianceResponse,
@@ -123,5 +124,23 @@ export async function fetchUpstreamRatios(request: FetchUpstreamRatiosRequest) {
     '/api/ratio_sync/fetch',
     request
   )
+  return res.data
+}
+
+export async function getRequestRecordStorage() {
+  const res = await api.get<{
+    success: boolean
+    message?: string
+    data: { bytes: number; node_name?: string }
+  }>('/api/request-record/storage')
+  return requireServerSuccess(res.data)
+}
+
+export async function clearRequestRecords() {
+  const res = await api.post<{
+    success: boolean
+    message?: string
+    data?: { freed_bytes: number }
+  }>('/api/request-record/cleanup')
   return res.data
 }

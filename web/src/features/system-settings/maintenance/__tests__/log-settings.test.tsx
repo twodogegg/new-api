@@ -78,13 +78,15 @@ beforeEach(() => {
   vi.spyOn(api, 'put').mockResolvedValue({ data: { success: true } })
 })
 
-test('the page shows the four log modules in order, each with its own controls', async () => {
+test('the page shows the log modules in order, each with its own controls', async () => {
   await renderSettings()
 
   expect(
     screen.getAllByRole('heading', { level: 4 }).map((h) => h.textContent)
   ).toEqual([
     'Log recording',
+    'Request and response recording',
+    'Request record storage',
     'Log search and export',
     'Clean history logs',
     'Server Log Management',
@@ -110,6 +112,19 @@ test('the page shows the four log modules in order, each with its own controls',
   const server = screen.getByRole('group', { name: 'Server Log Management' })
   expect(
     await within(server).findByRole('button', { name: 'Clean Up Log Files' })
+  ).toBeVisible()
+})
+
+test('shows a recording storage error when the server rejects the request', async () => {
+  vi.mocked(api.get).mockImplementation(async (url) => ({
+    data:
+      url === '/api/request-record/storage'
+        ? { success: false, message: 'Storage unavailable' }
+        : { success: true, data: null },
+  }))
+  await renderSettings()
+  expect(
+    await screen.findByText('Failed to load recording storage usage')
   ).toBeVisible()
 })
 

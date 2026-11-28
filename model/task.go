@@ -366,6 +366,7 @@ type SyncTaskQueryParams struct {
 	StartTimestamp int64
 	EndTimestamp   int64
 	UserIDs        []int
+	RecordFilter   *RequestRecordFilter
 }
 
 func InitTask(platform constant.TaskPlatform, relayInfo *commonRelay.RelayInfo) *Task {
@@ -422,6 +423,9 @@ func InitTask(platform constant.TaskPlatform, relayInfo *commonRelay.RelayInfo) 
 }
 
 func applyTaskListFilters(query *gorm.DB, queryParams SyncTaskQueryParams) *gorm.DB {
+	if queryParams.RecordFilter != nil {
+		query = query.Where("EXISTS (?)", queryParams.RecordFilter.apply(DB.Model(&RequestRecord{}).Select("1")).Where("request_records.task_id = tasks.task_id AND request_records.user_id = tasks.user_id"))
+	}
 	// The task log answers "which tasks ran". Internal bookkeeping rows, such as
 	// retired H3 asset uploads, only exist as lookup handles for a later video
 	// task, so every listing and its matching count excludes them.

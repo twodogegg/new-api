@@ -173,6 +173,15 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"GET /api/prompt-history/requests/:id":    accessTokenScopeRule("ops:read"),
 	"DELETE /api/prompt-history/requests/:id": accessTokenScopeRule("ops:write"),
 
+	// Request bodies can contain sensitive user content and require a browser session.
+	"GET /api/request-record/lookup":          accessTokenSessionRule,
+	"GET /api/request-record/list":            accessTokenSessionRule,
+	"GET /api/request-record/storage":         accessTokenSessionRule,
+	"POST /api/request-record/cleanup":        accessTokenSessionRule,
+	"GET /api/request-record/:id":             accessTokenSessionRule,
+	"GET /api/request-record/:id/media/:blob": accessTokenSessionRule,
+	"GET /api/task/:task_id/records":          accessTokenSessionRule,
+
 	// router/api-router.go: /api/custom-oauth-provider, /api/ratio_sync
 	"POST /api/custom-oauth-provider/discovery": accessTokenScopeRule("option:write"),
 	"GET /api/custom-oauth-provider/":           accessTokenScopeRule("option:read"),

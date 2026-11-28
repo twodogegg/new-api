@@ -101,6 +101,14 @@ function mockApi(options: { items?: unknown[] } = {}) {
         data: { success: true, data: { enabled: true } },
       } as never
     }
+    if (url === '/api/request-record/lookup') {
+      return {
+        data: {
+          success: true,
+          data: { record: null, snapshots: [], media: [] },
+        },
+      } as never
+    }
     if (url === '/api/prompt-history/sessions') {
       sessionCalls.push((config?.params ?? {}) as SessionParams)
       const items =
@@ -231,6 +239,28 @@ it('opens session details and lazily loads the raw request body', async () => {
       within(dialog).getByText(/"model": "deepseek-v4\.1-flash"/)
     ).toBeVisible()
   )
+})
+
+it('opens the matching request recording from a prompt session', async () => {
+  mockApi()
+  await renderPromptHistory('/usage-logs/prompt')
+  const user = userEvent.setup()
+  const [details] = await screen.findAllByRole('button', { name: 'Details' })
+  await user.click(details)
+  const dialog = await screen.findByRole('dialog', {
+    name: 'Prompt session details',
+  })
+  await user.click(
+    await within(dialog).findByRole('button', { name: 'Request details' })
+  )
+  expect(
+    await screen.findByText(
+      'Recording may have been disabled when this request was made.'
+    )
+  ).toBeVisible()
+  expect(api.get).toHaveBeenCalledWith('/api/request-record/lookup', {
+    params: { request_id: 'req-101', user_id: 1 },
+  })
 })
 
 it('explains how to populate an empty history', async () => {

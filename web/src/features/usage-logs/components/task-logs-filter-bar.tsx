@@ -22,8 +22,12 @@ import type { Table } from '@tanstack/react-table'
 import { useState, useEffect, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
+
 import { buildSearchParams } from '../lib/filter'
+import { taskStatusMapper } from '../lib/mappers'
 import { getDefaultTimeRange } from '../lib/utils'
+import { RequestContentFilterFields } from '../records/request-content-filters'
 import type { DrawingLogFilters, LogCategory, TaskLogFilters } from '../types'
 import { CompactDateTimeRangePicker } from './compact-date-time-range-picker'
 import {
@@ -98,6 +102,12 @@ export function TaskLogsFilterBar<TData>(props: TaskLogsFilterBarProps<TData>) {
         : {
             ...baseFilters,
             ...(searchParams.filter ? { taskId: searchParams.filter } : {}),
+            contentKeyword: searchParams.contentKeyword,
+            requestKind: searchParams.requestKind,
+            bodyState: searchParams.bodyState,
+            conversationId: searchParams.conversationId,
+            runId: searchParams.runId,
+            status: searchParams.taskStatus,
             ...(searchParams.model ? { model: searchParams.model } : {}),
             ...(searchParams.duration
               ? { duration: searchParams.duration }
@@ -113,6 +123,12 @@ export function TaskLogsFilterBar<TData>(props: TaskLogsFilterBarProps<TData>) {
     searchParams.filter,
     searchParams.model,
     searchParams.duration,
+    searchParams.contentKeyword,
+    searchParams.requestKind,
+    searchParams.bodyState,
+    searchParams.conversationId,
+    searchParams.runId,
+    searchParams.taskStatus,
   ])
 
   const handleChange = useCallback(
@@ -171,11 +187,53 @@ export function TaskLogsFilterBar<TData>(props: TaskLogsFilterBarProps<TData>) {
     props.logCategory === 'drawing'
       ? t('Filter by MjProxy task ID')
       : t('Filter by task ID')
+  const contentFilters = filters as TaskLogFilters
+  const advancedCount = [
+    contentFilters.contentKeyword,
+    contentFilters.requestKind,
+    contentFilters.bodyState,
+    contentFilters.conversationId,
+    contentFilters.runId,
+    contentFilters.status,
+  ].filter(Boolean).length
+  const advancedFilters =
+    props.logCategory === 'task' ? (
+      <>
+        <RequestContentFilterFields
+          filters={contentFilters}
+          onChange={handleChange}
+          onKeyDown={handleKeyDown}
+        />
+        <LogsFilterField>
+          <NativeSelect
+            aria-label={t('Status')}
+            value={contentFilters.status ?? ''}
+            onChange={(event) => handleChange('status', event.target.value)}
+          >
+            <NativeSelectOption value=''>{t('All Status')}</NativeSelectOption>
+            {[
+              'NOT_START',
+              'SUBMITTED',
+              'QUEUED',
+              'IN_PROGRESS',
+              'SUCCESS',
+              'FAILURE',
+              'UNKNOWN',
+            ].map((value) => (
+              <NativeSelectOption key={value} value={value}>
+                {t(taskStatusMapper.getLabel(value, value))}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+        </LogsFilterField>
+      </>
+    ) : null
   const hasAdditionalFilters =
     !!filterValue ||
     !!filters.channel ||
     !!(filters as TaskLogFilters).model ||
-    !!(filters as TaskLogFilters).duration
+    !!(filters as TaskLogFilters).duration ||
+    advancedCount > 0
   const dateRangeFilter = (
     <LogsFilterField wide>
       <CompactDateTimeRangePicker
@@ -254,6 +312,7 @@ export function TaskLogsFilterBar<TData>(props: TaskLogsFilterBarProps<TData>) {
           {modelFilter}
           {durationFilter}
           {channelFilter}
+          {advancedFilters}
         </>
       }
       mobileFilterCount={
@@ -262,8 +321,11 @@ export function TaskLogsFilterBar<TData>(props: TaskLogsFilterBarProps<TData>) {
           filters.channel,
           (filters as TaskLogFilters).model,
           (filters as TaskLogFilters).duration,
-        ].filter(Boolean).length
+        ].filter(Boolean).length + advancedCount
       }
+      advancedFilters={advancedFilters}
+      advancedFilterCount={advancedCount}
+      hasAdvancedActiveFilters={advancedCount > 0}
       hasActiveFilters={hasAdditionalFilters}
       onSearch={handleApply}
       searchLoading={fetchingLogs > 0}

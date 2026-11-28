@@ -46,6 +46,9 @@ const defaultOperationsSettings: OperationsSettings = {
   LogConsumeEnabled: false,
   'log_setting.user_export_enabled': true,
   'log_setting.max_range_days': 365,
+  'request_record_setting.enabled': false,
+  'request_record_setting.retention_days': 7,
+  'request_record_setting.max_body_mb': 16,
   'performance_setting.disk_cache_enabled': false,
   'performance_setting.disk_cache_threshold_mb': 10,
   'performance_setting.disk_cache_max_size_mb': 1024,
@@ -74,7 +77,7 @@ export function OperationsSettings() {
 
   return (
     <SettingsPage
-      routePath="/_authenticated/system-settings/operations/$section"
+      routePath='/_authenticated/system-settings/operations/$section'
       defaultSettings={defaultOperationsSettings}
       defaultSection={OPERATIONS_DEFAULT_SECTION}
       getSectionContent={getOperationsSectionContent}
@@ -83,7 +86,7 @@ export function OperationsSettings() {
         status?.version as string | undefined,
         status?.start_time as number | null | undefined,
       ]}
-      loadingMessage="Loading maintenance settings..."
+      loadingMessage='Loading maintenance settings...'
     />
   )
 }

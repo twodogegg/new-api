@@ -70,6 +70,7 @@ func geminiRelayHandler(c *gin.Context, info *relaycommon.RelayInfo) *types.NewA
 }
 
 func Relay(c *gin.Context, relayFormat types.RelayFormat) {
+	defer service.BeginRequestRecord(c, string(relayFormat))()
 
 	requestId := c.GetString(common.RequestIdKey)
 	//group := common.GetContextKeyString(c, constant.ContextKeyUsingGroup)
@@ -303,6 +304,7 @@ func processChannelError(c *gin.Context, channelError types.ChannelError, err *t
 }
 
 func RelayMidjourney(c *gin.Context) {
+	defer service.BeginRequestRecord(c, "mj_proxy")()
 	policy := service.RequestPolicy(c)
 	defer func() {
 		if policy.Attempts > 0 && !policy.Successful {
@@ -403,8 +405,10 @@ func RelayTaskPluginEndpoint(c *gin.Context, fallback gin.HandlerFunc) {
 	}
 	switch pinned.Protocol {
 	case "openai_responses":
+		defer service.BeginRequestRecord(c, "openai_responses")()
 		serveTaskPluginProtocol(c, pinned, defaultPluginProtocolBridgeDeps())
 	case pluginruntime.ProtocolOpenAIImage:
+		defer service.BeginRequestRecord(c, "openai_image")()
 		serveTaskPluginImageProtocol(c, pinned, defaultPluginProtocolBridgeDeps())
 	default:
 		fallback(c)
@@ -433,6 +437,7 @@ type taskSubmissionOutcome struct {
 }
 
 func RelayTask(c *gin.Context) {
+	defer service.BeginRequestRecord(c, "task")()
 	relayInfo, err := relaycommon.GenRelayInfo(c, types.RelayFormatTask, nil, nil)
 	if err != nil {
 		respondTaskSubmissionError(c, &taskdto.TaskError{
@@ -726,6 +731,10 @@ func executeTaskSubmissionWith(
 		return nil, taskErr
 	}
 	durable = true
+	service.AttachRequestRecordTask(c, task)
+	if immediateTerminal {
+		defer service.RecordTaskCompletion(task)
+	}
 	stage = "settle"
 	diagnostics.durable(task)
 	diagnostics.settleStart(task, result.Quota)
