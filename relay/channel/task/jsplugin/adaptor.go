@@ -160,7 +160,7 @@ func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycom
 	request, hasRequest := c.Get("task_request")
 	hasUsageProfiles := len(a.plugin.Meta.UsageProfiles) > 0
 	// The optimized H3 variants must never submit the unoptimized prompt.
-	requiresOptimization := a.plugin.Meta.Key == "local-h3" &&
+	requiresOptimization := (a.plugin.Meta.Key == "local-h3" || a.plugin.Meta.Key == "runninghub-h3") &&
 		(info.OriginModelName == "h3-opt" || info.OriginModelName == "h3-nsfw-opt")
 	optimizerEnabled := info.HasChannelMeta() && info.ChannelSetting.TaskPromptOptimizer.AppliesTo(info.OriginModelName)
 	if requiresOptimization && (!hasRequest || !optimizerEnabled) {

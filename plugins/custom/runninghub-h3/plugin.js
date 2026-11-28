@@ -57,9 +57,27 @@ NSFW_GRAPH["147"].inputs.model = ["150", 0];
 delete NSFW_GRAPH["149"];
 NSFW_GRAPH["150"] = {"inputs": {"lora_name": "MysticXXX_MMH3-V5-ref2va.safetensors", "strength_model": 0.5, "model": ["127", 0]}, "class_type": "LoraLoaderModelOnly"};
 
+// RunningHub workflow 2125630182009696258, with example media and prompt removed.
+const SINGULARITY_PIKA_GRAPH = JSON.parse(JSON.stringify(H3_GRAPH));
+for (const id of ["124", "127", "148", "149"]) delete SINGULARITY_PIKA_GRAPH[id];
+SINGULARITY_PIKA_GRAPH["123"].inputs.sampler_name = "lcm";
+SINGULARITY_PIKA_GRAPH["125"].inputs.sigmas = ["158", 0];
+SINGULARITY_PIKA_GRAPH["130"].inputs.chroma_subsampling = "auto";
+delete SINGULARITY_PIKA_GRAPH["145"].inputs.fw_video_preview;
+delete SINGULARITY_PIKA_GRAPH["145"].inputs["video-preview"];
+SINGULARITY_PIKA_GRAPH["146"] = {"class_type": "SolAttnPatch", "inputs": {"model": ["147", 0], "tau": 1.3, "start_percent": 0.2, "end_percent": 0.9, "min_tokens": 4096, "int8_qk": true, "sink_conditioning": "exact_kv_and_rows", "morton": false, "morton_curve": "2d_frame", "int8_pv": true, "verbose": false, "use_tma": false, "dense_blocks": ""}};
+SINGULARITY_PIKA_GRAPH["147"].inputs.model = ["155", 0];
+SINGULARITY_PIKA_GRAPH["153"] = {"class_type": "LoraLoaderModelOnly", "inputs": {"lora_name": "pika_h3_flex_ref2va_comfy_bf16.safetensors", "strength_model": 1, "model": ["156", 0]}};
+SINGULARITY_PIKA_GRAPH["155"] = {"class_type": "LoraLoaderModelOnly", "inputs": {"lora_name": "MysticXXX_MMH3-V5.1.safetensors", "strength_model": 0.5, "model": ["153", 0]}};
+SINGULARITY_PIKA_GRAPH["156"] = {"class_type": "UNETLoader", "inputs": {"unet_name": "Minimax-h3_Singularity_ref2va_v1.3_int8.safetensors", "weight_dtype": "default"}};
+SINGULARITY_PIKA_GRAPH["158"] = {"class_type": "ManualSigmas", "inputs": {"sigmas": "1.0, 0.972973, 0.923077, 0.8, 0.685714, 0.571429, 0.333333, 0.166667, 0.0"}};
+
 const WORKFLOWS = {
   "h3": { id: "2122337108617953281", images: Array(9), audio: Array(3), videos: Array(3), aspectRatio: "16:9", resolution: "480", v2: true, graph: "flash" },
-  "h3-nsfw": { id: "2122320220512944129", images: Array(9), audio: Array(3), videos: Array(3), aspectRatio: "16:9", resolution: "480", megapixels: { 480: 0.4, 768: 1 }, v2: true, graph: "nsfw" },
+  "h3-nsfw": { id: "2122320220512944129", images: Array(9), audio: Array(3), videos: Array(3), aspectRatio: "16:9", resolution: "480", v2: true, graph: "nsfw" },
+  "h3-singularity-pika": { id: "2125630182009696258", images: Array(9), audio: Array(3), videos: Array(3), aspectRatio: "16:9", resolution: "480", v2: true, graph: "singularity-pika" },
+  "h3-domestic-nsfw": { id: "2115734062940909570", images: Array(9), audio: Array(3), videos: Array(3), aspectRatio: "16:9", resolution: "480", v2: true, graph: "nsfw" },
+  "h3-pika": { id: "2115734062940909570", images: Array(9), audio: Array(3), videos: Array(3), aspectRatio: "16:9", resolution: "480", v2: true, graph: "flash" },
   "minimax-h3-standard": {
     id: "2110357037929558018",
     images: ["51", "49", "50", "43", "19", "23"],
@@ -71,7 +89,6 @@ const WORKFLOWS = {
     secondsNode: "259",
     aspectRatio: "16:9",
     resolution: "480",
-    megapixels: { 480: 0.4, 768: 1 },
     apiV2: true,
     schedulerNode: "261",
     scheduler: "simple",
@@ -95,7 +112,6 @@ const WORKFLOWS = {
     secondsNode: "259",
     aspectRatio: "16:9",
     resolution: "480",
-    megapixels: { 480: 0.4, 768: 1 },
     apiV2: true,
     schedulerNode: "261",
     scheduler: "simple",
@@ -116,6 +132,7 @@ const WORKFLOWS = {
 // A separate routing identity lets the channel optimizer target only this variant.
 WORKFLOWS["h3-opt"] = WORKFLOWS["h3"];
 WORKFLOWS["h3-nsfw-opt"] = WORKFLOWS["h3-nsfw"];
+WORKFLOWS["h3-pika-opt"] = WORKFLOWS["h3-pika"];
 WORKFLOWS["minimax-h3-flash-optimized"] = WORKFLOWS["minimax-h3-flash"];
 const ASPECT_RATIOS = {
   "9:16": "9:16 (Portrait Widescreen)",
@@ -123,13 +140,14 @@ const ASPECT_RATIOS = {
 };
 const ASSET_TTL_SECONDS = 86400;
 const ASSET_LIMITS = { image: 30, audio: 15, video: 50 };
+const OUTPUT_MEGAPIXELS = 0.4;
 
 export const meta = {
   apiVersion: 1,
   key: "runninghub-h3",
   name: "MiniMax H3",
   icon: "text:H3",
-  version: "1.10.7",
+  version: "1.10.10",
   author: { name: "new-api" },
   description: { en: "MiniMax H3 video generation", zh: "生成 MiniMax H3 视频" },
   baseUrl: "https://www.runninghub.cn",
@@ -183,8 +201,10 @@ function resolveAsset(ctx, value, type) {
 }
 
 function driverVideoRequest(ctx) {
-  const { runninghub_image_assets: images, ...body } = ctx.requestBody;
+  const { runninghub_image_assets: images, runninghub_original_prompt: originalPrompt, ...body } = ctx.requestBody;
   if (images) body.reference_images = images;
+  if (ctx.model === "h3-pika-opt" && (typeof originalPrompt !== "string" || body.prompt === originalPrompt))
+    throw new Error("Prompt optimization failed");
   return videoRequest(body, ctx.upstreamModel || ctx.model);
 }
 
@@ -232,15 +252,14 @@ function nativeContent(content) {
   return { prompt: texts.join("\n"), images: images, audios: audios, videos: videos };
 }
 
-// Accept both the workflow preset ("480"/"768") and the H3 native unit suffix
-// ("480P"/"768P"). The unified document also calls this "size".
+// Preserve the older 768P input while running every workflow in 480P mode.
 function videoResolution(value) {
   const resolution = typeof value === "string" ? value.trim().replace(/[Pp]$/, "") : value;
   if (!["480", "768"].includes(resolution)) {
     if (resolution === "1080") throw new Error("resolution 1080P is not supported by these workflows; use 480P or 768P");
     throw new Error("resolution must be 480 or 768");
   }
-  return resolution;
+  return "480";
 }
 
 // The unified document carries reference media and frame hints under
@@ -367,26 +386,25 @@ export function buildSubmitRequest(ctx) {
   else request.reference_video = resolveAsset(ctx, request.reference_video, "video");
   const workflow = WORKFLOWS[request.model];
   if (workflow.graph) {
-    const base = workflow.graph === "flash" ? FLASH_GRAPH : workflow.graph === "nsfw" ? NSFW_GRAPH : H3_GRAPH;
+    const base = workflow.graph === "flash" ? FLASH_GRAPH : workflow.graph === "nsfw" ? NSFW_GRAPH : workflow.graph === "singularity-pika" ? SINGULARITY_PIKA_GRAPH : H3_GRAPH;
     const graph = JSON.parse(JSON.stringify(base));
-    if (workflow.graph === "nsfw") graph["129"].inputs.noise_seed = Math.floor(Math.random() * 1125899906842624);
+    if (workflow.graph === "nsfw" || workflow.graph === "singularity-pika") graph["129"].inputs.noise_seed = Math.floor(Math.random() * 1125899906842624);
     let nodes;
     let referenceNode = "136";
     if (workflow.graph === "flash") {
       const portrait = request.aspect_ratio === "9:16";
-      const dimensions = request.resolution === "480" ? [480, 864] : [768, 1376];
       referenceNode = "265";
       graph["256"].inputs.noise_seed = Math.floor(Math.random() * 1125899906842624);
       nodes = [
         { nodeId: referenceNode, fieldName: "prompt", fieldValue: request.prompt },
-        { nodeId: referenceNode, fieldName: "width", fieldValue: dimensions[portrait ? 0 : 1] },
-        { nodeId: referenceNode, fieldName: "height", fieldValue: dimensions[portrait ? 1 : 0] },
+        { nodeId: referenceNode, fieldName: "width", fieldValue: portrait ? 480 : 864 },
+        { nodeId: referenceNode, fieldName: "height", fieldValue: portrait ? 864 : 480 },
         { nodeId: referenceNode, fieldName: "length", fieldValue: 5 + Math.ceil((request.seconds * 24 - 5) / 17) * 17 },
       ];
     } else {
       nodes = [
         { nodeId: "138", fieldName: "value", fieldValue: request.prompt },
-        { nodeId: "115", fieldName: "megapixels", fieldValue: workflow.megapixels[request.resolution] },
+        { nodeId: "115", fieldName: "megapixels", fieldValue: OUTPUT_MEGAPIXELS },
         { nodeId: "115", fieldName: "aspect_ratio", fieldValue: ASPECT_RATIOS[request.aspect_ratio] },
         { nodeId: "132", fieldName: "value", fieldValue: request.seconds },
       ];
@@ -415,12 +433,12 @@ export function buildSubmitRequest(ctx) {
       url: ctx.baseUrl.replace(/\/+$/, "") + "/task/openapi/create",
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: { apiKey: ctx.apiKey, workflowId: workflow.id, workflow: JSON.stringify(graph), nodeInfoList: nodes, instanceType: request.resolution === "480" ? "default" : "plus" },
+      body: { apiKey: ctx.apiKey, workflowId: workflow.id, workflow: JSON.stringify(graph), nodeInfoList: nodes, instanceType: "default" },
     };
   }
   const nodes = [
     { nodeId: workflow.promptNode, fieldName: workflow.promptField, fieldValue: request.prompt },
-    { nodeId: workflow.resolutionNode, fieldName: "megapixels", fieldValue: String(workflow.megapixels[request.resolution]) },
+    { nodeId: workflow.resolutionNode, fieldName: "megapixels", fieldValue: String(OUTPUT_MEGAPIXELS) },
     { nodeId: workflow.resolutionNode, fieldName: "aspect_ratio", fieldValue: ASPECT_RATIOS[request.aspect_ratio] },
     { nodeId: workflow.secondsNode, fieldName: "value", fieldValue: String(request.seconds) },
   ];
@@ -586,6 +604,12 @@ export const protocols = {
       if (!ctx.body || ctx.body.kind !== "json") throw new Error("JSON body required");
       const { reference_image_previews: previews, ...body } = ctx.body.value;
       const request = videoRequest(body, ctx.upstreamModel || ctx.model);
+      // These variants need their client-facing model for prompt optimization.
+      if (["h3", "h3-opt", "h3-nsfw", "h3-nsfw-opt", "h3-pika", "h3-pika-opt"].includes(ctx.model)) request.model = ctx.model;
+      if (ctx.model === "h3-pika-opt") {
+        request.model = "h3-opt";
+        request.runninghub_original_prompt = request.prompt;
+      }
       const references = request.reference_images.concat(request.reference_audio, request.reference_videos || [request.reference_video]);
       const assetIDs = references.filter(isAssetID);
       if (request.reference_images.some(isAssetID)) {

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
@@ -300,6 +301,38 @@ func callLogTaskConsumption(t *testing.T, info *relaycommon.RelayInfo, task *mod
 	log := getLastLog(t)
 	require.NotNil(t, log)
 	return log
+}
+
+func TestLogTaskConsumptionSkipsOnlyFreeCompletedUploads(t *testing.T) {
+	truncate(t)
+	const userID, channelID = 91, 91
+	seedUser(t, userID, 10_000)
+	seedChannel(t, channelID)
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	ctx.Request = httptest.NewRequest(http.MethodPost, "/runninghub/v1/h3/assets", nil)
+	info := &relaycommon.RelayInfo{
+		UserId: userID, OriginModelName: "h3", UsingGroup: "default",
+		ChannelMeta:   &relaycommon.ChannelMeta{ChannelId: channelID},
+		TaskRelayInfo: &relaycommon.TaskRelayInfo{Action: constant.TaskActionMaterialUpload},
+	}
+	task := makeTask(userID, channelID, 0, 0, BillingSourceWallet, 0)
+	task.Status = model.TaskStatusSuccess
+	LogTaskConsumption(ctx, info, task)
+	var count int64
+	require.NoError(t, model.LOG_DB.Model(&model.Log{}).Where("user_id = ?", userID).Count(&count).Error)
+	assert.Zero(t, count)
+	user, err := model.GetUserById(userID, true)
+	require.NoError(t, err)
+	assert.Zero(t, user.RequestCount)
+
+	info.PriceData.Quota = 5
+	LogTaskConsumption(ctx, info, task)
+	require.NoError(t, model.LOG_DB.Model(&model.Log{}).Where("user_id = ?", userID).Count(&count).Error)
+	assert.EqualValues(t, 1, count, "paid uploads must retain their accounting log")
+	user, err = model.GetUserById(userID, true)
+	require.NoError(t, err)
+	assert.EqualValues(t, 5, user.UsedQuota)
+	assert.Zero(t, user.RequestCount)
 }
 
 func TestLogTaskConsumptionIncludesTieredSnapshotUsageFacts(t *testing.T) {

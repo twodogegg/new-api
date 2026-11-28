@@ -78,3 +78,93 @@ func TestLocalH3GatewayVideoProtocol(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "SUCCESS", alibabaObject(t, result)["status"])
 }
+
+func TestLocalH3FileUploadReference(t *testing.T) {
+	source, err := os.ReadFile("custom/local-h3/plugin.js")
+	require.NoError(t, err)
+	plugin, err := jsplugin.NewRegistry().Register(string(source), jsplugin.Options{Key: "local-h3"})
+	require.NoError(t, err)
+
+	const assetID = "task_uploaded"
+	upload, err := plugin.Engine.CallPath(t.Context(), "native", []string{"upload"}, map[string]any{
+		"body": map[string]any{"kind": "multipart", "fields": map[string]any{"model": []string{"h3-nsfw"}},
+			"files": []any{map[string]any{"field": "file", "filename": "person.png", "mimeType": "image/png", "size": 2048, "ref": "request_file:file"}}},
+	})
+	require.NoError(t, err)
+	intent := alibabaObject(t, upload)
+	assert.Equal(t, "h3-nsfw", intent["model"])
+	assert.Equal(t, "file_upload", intent["action"])
+
+	ctx := map[string]any{"baseUrl": "https://h3.example", "apiKey": "h3-key", "action": intent["action"], "requestBody": intent["requestBody"], "publicTaskId": assetID}
+	descriptor, err := plugin.Engine.Call(t.Context(), "buildSubmitRequest", ctx)
+	require.NoError(t, err)
+	submit := alibabaObject(t, descriptor)
+	assert.Equal(t, "https://h3.example/v1/files", submit["url"])
+	assert.Equal(t, "multipart", submit["bodyType"])
+	part := alibabaObject(t, submit["parts"].([]any)[0])
+	assert.Equal(t, "file", part["name"])
+	assert.Equal(t, "request_file:file", part["fileRef"])
+	assert.Equal(t, "person.png", part["filename"])
+	ctx["upstream"] = map[string]any{"kind": "new_api"}
+	descriptor, err = plugin.Engine.Call(t.Context(), "buildSubmitRequest", ctx)
+	require.NoError(t, err)
+	assert.Equal(t, "https://h3.example/local-h3/v1/files", alibabaObject(t, descriptor)["url"])
+	delete(ctx, "upstream")
+
+	parsed, err := plugin.Engine.Call(t.Context(), "parseSubmitResponse", ctx, map[string]any{"body": map[string]any{
+		"id": "file_abc123", "input_name": "api/file_abc123.png", "kind": "image", "width": 640, "height": 480, "size": 2048,
+	}})
+	require.NoError(t, err)
+	parsedSubmit := alibabaObject(t, parsed)
+	assert.Equal(t, assetID, parsedSubmit["taskId"])
+	assert.Equal(t, "SUCCESS", alibabaObject(t, parsedSubmit["immediate"])["status"])
+	asset := parsedSubmit["taskData"].(map[string]any)
+	assert.Equal(t, "file_abc123", asset["fileId"])
+	assert.Equal(t, "image", asset["kind"])
+	assert.NotEmpty(t, asset["credential"])
+
+	rendered, err := plugin.Engine.CallPath(t.Context(), "native", []string{"uploaded"}, map[string]any{},
+		map[string]any{"task_id": assetID, "action": "file_upload", "status": "SUCCESS", "data": asset})
+	require.NoError(t, err)
+	assert.Equal(t, assetID, alibabaObject(t, rendered)["id"])
+	assert.Equal(t, "file_abc123", alibabaObject(t, rendered)["file_id"])
+
+	usage, err := plugin.Engine.Call(t.Context(), "extractUsage", map[string]any{"action": "file_upload", "requestBody": intent["requestBody"]})
+	require.NoError(t, err)
+	assert.EqualValues(t, 0, alibabaObject(t, usage)["seconds"])
+
+	decoded, err := plugin.Engine.CallPath(t.Context(), "protocols", []string{"openai_video", "decodeRequest"}, map[string]any{
+		"model": "h3-nsfw", "body": map[string]any{"kind": "json", "value": map[string]any{
+			"prompt": "a person", "seconds": 5, "reference_images": []string{assetID, "https://example.com/background.png"},
+		}},
+	})
+	require.NoError(t, err)
+	video := alibabaObject(t, decoded)
+	assert.Equal(t, []any{assetID}, video["originTaskIds"])
+	genCtx := map[string]any{"baseUrl": "https://h3.example", "apiKey": "h3-key", "action": video["action"], "requestBody": video["requestBody"],
+		"originTasks": []any{map[string]any{"taskId": assetID, "action": "file_upload", "status": "SUCCESS", "data": asset}}}
+	submitted, err := plugin.Engine.Call(t.Context(), "buildSubmitRequest", genCtx)
+	require.NoError(t, err)
+	content := alibabaObject(t, submitted)["body"].(map[string]any)["content"].([]any)
+	assert.Equal(t, "mm_file://file_abc123", alibabaObject(t, content[1].(map[string]any))["image_url"].(map[string]any)["url"])
+	assert.Equal(t, "https://example.com/background.png", alibabaObject(t, content[2].(map[string]any))["image_url"].(map[string]any)["url"])
+
+	genCtx["apiKey"] = "another-key"
+	_, err = plugin.Engine.Call(t.Context(), "buildSubmitRequest", genCtx)
+	require.ErrorContains(t, err, "another channel")
+	delete(genCtx, "originTasks")
+	genCtx["apiKey"] = "h3-key"
+	_, err = plugin.Engine.Call(t.Context(), "buildSubmitRequest", genCtx)
+	require.ErrorContains(t, err, "successful H3 image upload")
+
+	for _, body := range []map[string]any{
+		{"kind": "multipart", "fields": map[string]any{"model": []string{"h3-unknown"}}, "files": []any{map[string]any{"field": "file", "filename": "person.png", "mimeType": "image/png", "size": 1, "ref": "request_file:file"}}},
+		{"kind": "multipart", "fields": map[string]any{"model": []string{"h3-nsfw"}}, "files": []any{map[string]any{"field": "file", "filename": "person.bmp", "mimeType": "image/bmp", "size": 1, "ref": "request_file:file"}}},
+		{"kind": "multipart", "fields": map[string]any{"model": []string{"h3-nsfw"}}, "files": []any{}},
+	} {
+		_, err = plugin.Engine.CallPath(t.Context(), "native", []string{"upload"}, map[string]any{"body": body})
+		assert.Error(t, err)
+	}
+	_, err = plugin.Engine.Call(t.Context(), "parseSubmitResponse", ctx, map[string]any{"body": map[string]any{"id": "task_not_a_file", "kind": "image"}})
+	require.ErrorContains(t, err, "file ID")
+}

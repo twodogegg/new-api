@@ -1,4 +1,7 @@
 const WORKFLOWS = {
+  "h3-eros": {images: Array(9), audio: Array(3), videos: Array(3), aspectRatio: "16:9", resolution: "480", v2: true, graph: true},
+  "h3": {images: Array(9), audio: Array(3), videos: Array(3), aspectRatio: "16:9", resolution: "480", v2: true, graph: true},
+  "h3-opt": {images: Array(9), audio: Array(3), videos: Array(3), aspectRatio: "16:9", resolution: "480", v2: true, graph: true},
   "h3-nsfw": {images: Array(9), audio: Array(3), videos: Array(3), aspectRatio: "16:9", resolution: "480", v2: true, graph: true},
   "h3-nsfw-opt": {images: Array(9), audio: Array(3), videos: Array(3), aspectRatio: "16:9", resolution: "480", v2: true, graph: true},
 };
@@ -6,23 +9,33 @@ const ASPECT_RATIOS = {
   "9:16": "9:16 (Portrait Widescreen)",
   "16:9": "16:9 (Widescreen)",
 };
+// Limits mirror the H3 server's own /v1/files validation so an oversized or
+// unsupported file is rejected before it is streamed across the network.
+const ASSET_LIMITS = { image: 30, video: 50, audio: 15 };
+const UPLOAD_SUFFIXES = {
+  image: [".jpg", ".jpeg", ".png", ".webp"],
+  video: [".mp4", ".mov", ".webm", ".mkv"],
+  audio: [".wav", ".mp3", ".flac", ".m4a", ".ogg", ".aac"],
+};
 
 export const meta = {
   apiVersion: 1,
   key: "local-h3",
   name: "Local MiniMax H3",
   icon: "text:H3",
-  version: "1.9.1",
+  version: "1.10.1",
   author: { name: "new-api" },
   description: { en: "MiniMax H3 video generation", zh: "生成 MiniMax H3 视频" },
-  
+
   models: Object.keys(WORKFLOWS),
   fetchMode: "per_task",
   auth: "api_key",
   upstreams: ["vendor", "new_api"],
-  // Reference media is a public URL the vendor fetches itself, so this plugin
-  // has no upload surface and owns no asset handles.
-  routes: [],
+  // The H3 worker downloads public reference URLs itself, which is slow when
+  // its outbound network is poor. This upload route streams a client file
+  // straight to the worker's /v1/files so references never leave the link
+  // between the gateway and the worker.
+  routes: [{ method: "POST", path: "/local-h3/v1/files", type: "submit", bodyTypes: ["multipart"], decode: "upload", render: "uploaded" }],
   protocols: ["openai_video"],
   usageSchema: {
     seconds: { type: "number", unit: "second", description: { en: "Video generation unit price", zh: "视频生成单价" } },
@@ -31,11 +44,11 @@ export const meta = {
     models: ["h3-nsfw", "h3-nsfw-opt"],
     schema: {
       seconds: { type: "number", unit: "second", description: { en: "Video generation unit price", zh: "视频生成单价" } },
-      resolution: { enum: ["480P", "768P"], description: { en: "Output video resolution", zh: "输出视频分辨率" } },
+      resolution: { enum: ["480", "768", "1080"], description: { en: "Output video resolution", zh: "输出视频分辨率" } },
     },
     examples: [
-      { label: "480P", facts: { seconds: 5, resolution: "480P" } },
-      { label: "768P", facts: { seconds: 5, resolution: "768P" } },
+      { label: "480P", facts: { seconds: 5, resolution: "480" } },
+      { label: "768P", facts: { seconds: 5, resolution: "768" } },
     ],
   }],
 };
@@ -46,18 +59,39 @@ function numberField(value, fallback, name, min, max) {
   return number;
 }
 
-// Reference media must be a public http(s) URL. Callers upload once through the
-// platform file API (/v1/files), read the URL back, and pass it here; the vendor
-// downloads that URL while running the workflow. Nothing is stored under a
-// vendor account, so a reference is not tied to the channel or key that will
-// submit the video.
+function isAssetID(value) {
+  return typeof value === "string" && /^task_[A-Za-z0-9]{1,64}$/.test(value);
+}
+
+function assetCredential(ctx) {
+  return utils.hmacSHA256(ctx.baseUrl.replace(/\/+$/, ""), ctx.apiKey);
+}
+
+// A reference is either a public http(s) URL the worker fetches itself or the
+// gateway task ID of a successful upload on this plugin. Uploaded files are
+// resolved to mm_file:// handles so the worker reads them from its own input
+// directory instead of the public network.
+function resolveAsset(ctx, value, kind) {
+  if (!isAssetID(value)) return value;
+  const asset = (ctx.originTasks || []).find(function (task) { return task.taskId === value; });
+  if (!asset || asset.status !== "SUCCESS" || asset.action !== "file_upload" || !asset.data || asset.data.kind !== kind)
+    throw new Error("Reference must be a successful H3 " + kind + " upload");
+  if (asset.data.credential !== assetCredential(ctx))
+    throw new Error("H3 upload belongs to another channel; upload the file again");
+  return "mm_file://" + asset.data.fileId;
+}
+
+// Reference media is a public http(s) URL or an uploaded asset ID. Callers can
+// either let the vendor download a URL or upload once through the plugin's
+// /local-h3/v1/files route and pass the returned ID here.
 function mediaURLs(value, max, name) {
   if (value === undefined) return [];
   if (!Array.isArray(value) || value.length > max) throw new Error(name + " must be an array with at most " + max + " URLs");
   return value.map(function (url) {
-    if (typeof url !== "string") throw new Error(name + " must contain public http(s) URLs");
+    if (typeof url !== "string") throw new Error(name + " must contain public http(s) URLs or uploaded file IDs");
     const trimmed = url.trim();
-    if (trimmed.length > 2048 || !/^https?:\/\/\S+$/.test(trimmed)) throw new Error(name + " must contain public http(s) URLs");
+    if (trimmed.length > 2048 || (!/^https?:\/\/\S+$/.test(trimmed) && !isAssetID(trimmed)))
+      throw new Error(name + " must contain public http(s) URLs or uploaded file IDs");
     return trimmed;
   });
 }
@@ -107,10 +141,11 @@ function nativeContent(content) {
 }
 
 // Accept both the workflow preset ("480"/"768") and the H3 native unit suffix
-// ("480P"/"768P"). The unified document also calls this "size".
-function videoResolution(value) {
+// ("480P"/"768P"). The unified document also calls this "size". Graph workflows
+// additionally accept 1080P.
+function videoResolution(value, allow1080) {
   const resolution = typeof value === "string" ? value.trim().replace(/[Pp]$/, "") : value;
-  if (!["480", "768"].includes(resolution)) {
+  if (!["480", "768"].includes(resolution) && !(allow1080 && resolution === "1080")) {
     if (resolution === "1080") throw new Error("resolution 1080P is not supported by these workflows; use 480P or 768P");
     throw new Error("resolution must be 480 or 768");
   }
@@ -187,7 +222,7 @@ function videoRequest(body, model) {
     enable_continuation: body.enable_continuation !== false,
     prompt: prompt,
     seconds: seconds,
-    resolution: modelName === "minimax-h3-flash" ? "480" : videoResolution(body.resolution === undefined ? body.size === undefined ? workflow.resolution : body.size : body.resolution),
+    resolution: modelName === "minimax-h3-flash" ? "480" : videoResolution(body.resolution === undefined ? body.size === undefined ? workflow.resolution : body.size : body.resolution, workflow.graph),
     aspect_ratio: aspectRatio,
     reference_images: mediaURLs(referenceImages, workflow.images.length, "reference_images"),
     reference_audio: mediaURLs(referenceAudio, 3, "reference_audio"),
@@ -209,8 +244,18 @@ function videoRequest(body, model) {
 
 export function buildSubmitRequest(ctx) {
   const root = ctx.baseUrl.replace(/\/+$/, "");
-  const headers = { "Content-Type": "application/json", Authorization: "Bearer " + ctx.apiKey };
   const req = ctx.requestBody || {};
+  if (ctx.action === "file_upload") {
+    if (typeof req.fileRef !== "string" || !req.fileRef) throw new Error("Upload file is missing");
+    return {
+      url: root + (ctx.upstream && ctx.upstream.kind === "new_api" ? "/local-h3/v1/files" : "/v1/files"),
+      method: "POST",
+      headers: { Authorization: "Bearer " + ctx.apiKey },
+      bodyType: "multipart",
+      parts: [{ name: "file", fileRef: req.fileRef, filename: req.filename }],
+    };
+  }
+  const headers = { "Content-Type": "application/json", Authorization: "Bearer " + ctx.apiKey };
   if (ctx.action === "continuation" || ctx.action === "secondSampling") {
     if (!ctx.originTaskId) throw new Error("origin task is required");
     const body = Object.assign({}, req);
@@ -219,15 +264,41 @@ export function buildSubmitRequest(ctx) {
     return {url: root + "/v2/video_generation/" + encodeURIComponent(ctx.originTaskId) + "/" + suffix, method: "POST", headers, body};
   }
   const request = videoRequest(req, ctx.upstreamModel || ctx.model);
+  request.reference_images = request.reference_images.map(function (value) { return resolveAsset(ctx, value, "image"); });
+  request.reference_audio = request.reference_audio.map(function (value) { return resolveAsset(ctx, value, "audio"); });
+  if (request.reference_videos) request.reference_videos = request.reference_videos.map(function (value) { return resolveAsset(ctx, value, "video"); });
+  else if (request.reference_video) request.reference_video = resolveAsset(ctx, request.reference_video, "video");
   const content = [{type:"text", text:request.prompt}];
   for (const url of request.reference_images) content.push({type:"image_url",image_url:{url},role:"reference_image"});
-  for (const url of request.reference_videos) content.push({type:"video_url",video_url:{url},role:"reference_video"});
+  for (const url of request.reference_videos || []) content.push({type:"video_url",video_url:{url},role:"reference_video"});
   for (const url of request.reference_audio) content.push({type:"audio_url",audio_url:{url},role:"reference_audio"});
   const gateway = ctx.upstream && ctx.upstream.kind === "new_api";
-  return {url: root + (gateway ? "/v1/videos" : "/v2/video_generation"), method:"POST", headers, body:{model:!gateway && request.model === "h3-nsfw-opt" ? "h3-nsfw" : request.model,content,duration:request.seconds,resolution:request.resolution+"P",ratio:request.aspect_ratio,enable_continuation:request.enable_continuation}};
+  const upstreamModel = !gateway && request.model === "h3-nsfw-opt" ? "h3-nsfw" : !gateway && request.model === "h3-opt" ? "h3" : request.model;
+  return {url: root + (gateway ? "/v1/videos" : "/v2/video_generation"), method:"POST", headers, body:{model:upstreamModel,content,duration:request.seconds,resolution:request.resolution+"P",ratio:request.aspect_ratio,enable_continuation:request.enable_continuation}};
 }
-export function parseSubmitResponse(_ctx, response) {
+export function parseSubmitResponse(ctx, response) {
   const body = response.body || {};
+  if (ctx.action === "file_upload") {
+    // The vendor answers {id: "file_...", input_name, kind, ...}; a gateway
+    // upstream answers the presenter shape {id: "task_...", file_id, ...}.
+    const fileId = body.file_id || body.id;
+    if (typeof fileId !== "string" || !/^file_[A-Za-z0-9]+$/.test(fileId)) throw new Error("H3 upload did not return a file ID");
+    const kind = body.kind;
+    if (!Object.hasOwn(ASSET_LIMITS, kind)) throw new Error("H3 upload did not return a media type");
+    return {
+      taskId: ctx.publicTaskId,
+      taskData: {
+        fileId: fileId,
+        inputName: typeof body.input_name === "string" ? body.input_name : "",
+        kind: kind,
+        width: Number(body.width) || 0,
+        height: Number(body.height) || 0,
+        size: Number(body.size) || 0,
+        credential: assetCredential(ctx),
+      },
+      immediate: { status: "SUCCESS", progress: "100%" },
+    };
+  }
   const taskId = body.task_id || body.id;
   if (typeof taskId !== "string" || !taskId) throw new Error("Video submission did not return a task ID");
   return {taskId, taskData:body};
@@ -245,26 +316,59 @@ export function parseTaskResult(ctx, body) {
   if (typeof percent === "number" && Number.isFinite(percent) && percent >= 0 && percent <= 100) out.progress = String(percent) + "%";
   return out;
 }
-export function listArtifacts(task) { return task.status === "SUCCESS" ? [{key:"video",type:"video",mimeType:"video/mp4"}] : []; }
+export function listArtifacts(task) {
+  if (task.action === "file_upload") return [];
+  return task.status === "SUCCESS" ? [{key:"video",type:"video",mimeType:"video/mp4"}] : [];
+}
 export function buildContentRequest(ctx) {
   if (ctx.artifactKey !== "video") throw new Error("artifact_not_found");
   const path = ctx.upstream && ctx.upstream.kind === "new_api" ? "/v1/videos/" : "/v2/video_generation/";
   return {url:ctx.baseUrl.replace(/\/+$/, "") + path + encodeURIComponent(ctx.upstreamTaskId) + "/content",method:ctx.clientRequest.method,headers:{Authorization:"Bearer " + ctx.apiKey}};
 }
 export function extractUsage(ctx) {
+  if (ctx.action === "file_upload") return {seconds: 0};
   const body = ctx.requestBody || {};
   const model = ctx.upstreamModel || body.model || ctx.model;
   if (model === "h3-nsfw" || model === "h3-nsfw-opt") {
     const request = videoRequest(body, model);
-    return {seconds: request.seconds, resolution: request.resolution + "P"};
+    // Facts carry the same enum values as the request body: the host validates
+    // the resolved request against this schema before submission.
+    return {seconds: request.seconds, resolution: request.resolution};
   }
   const seconds = Number(body.seconds || body.duration || 4);
   return {seconds:Number.isFinite(seconds) && seconds > 0 ? seconds : 4};
 }
+export const native = {
+  upload(ctx) {
+    if (!ctx.body || ctx.body.kind !== "multipart") throw new Error("Upload requires multipart/form-data");
+    const { fields, files } = ctx.body;
+    if (Object.keys(fields).some(function (key) { return key !== "model"; })) throw new Error("Upload accepts only a model form field");
+    const model = fields.model ? fields.model[0] : "h3-nsfw";
+    if ((fields.model && fields.model.length !== 1) || !Object.hasOwn(WORKFLOWS, model))
+      throw new Error("model is not supported by this plugin");
+    if (files.length !== 1 || files[0].field !== "file") throw new Error("Upload exactly one file in the file field");
+    const file = files[0];
+    const kind = String(file.mimeType || "").split("/")[0];
+    if (!Object.hasOwn(UPLOAD_SUFFIXES, kind)) throw new Error("Upload an image, video or audio file");
+    const suffix = "." + String(file.filename || "").split(".").pop().toLowerCase();
+    if (!file.filename || !UPLOAD_SUFFIXES[kind].includes(suffix)) throw new Error("Unsupported file extension for this media type");
+    if (!(file.size > 0) || file.size > ASSET_LIMITS[kind] * 1024 * 1024)
+      throw new Error("File is empty or exceeds the " + kind + " size limit");
+    return {kind:"submit", model:model, action:"file_upload", requestBody:{fileRef:file.ref, filename:file.filename}};
+  },
+  uploaded(_ctx, task) {
+    return {id:task.task_id, file_id:task.data.fileId, kind:task.data.kind, width:task.data.width, height:task.data.height, size:task.data.size};
+  },
+};
 export const protocols = {openai_video:{
   decodeRequest(ctx) {
     if (!ctx.body || ctx.body.kind !== "json") throw new Error("JSON body required");
-    return {kind:"submit",model:ctx.model,action:"video_generation",requestBody:videoRequest(ctx.body.value,ctx.upstreamModel || ctx.model)};
+    const request = videoRequest(ctx.body.value, ctx.upstreamModel || ctx.model);
+    const intent = {kind:"submit",model:ctx.model,action:"video_generation",requestBody:request};
+    const references = request.reference_images.concat(request.reference_audio, request.reference_videos || []);
+    const assetIDs = references.filter(isAssetID);
+    if (assetIDs.length) intent.originTaskIds = assetIDs;
+    return intent;
   },
   render(_ctx,task) {
     const output={object:"video"};

@@ -71,26 +71,27 @@ func TestH3OptimizedModelsStopWhenOptimizationFails(t *testing.T) {
 		http.Error(w, "optimizer unavailable", http.StatusBadGateway)
 	}))
 	defer upstream.Close()
-	plugin, err := pluginruntime.NewRegistry().Register(strings.Replace(mockPlugin, `key: "mock-task"`, `key: "local-h3"`, 1), pluginruntime.Options{})
-	require.NoError(t, err)
+	for _, pluginKey := range []string{"local-h3", "runninghub-h3"} {
+		plugin, err := pluginruntime.NewRegistry().Register(strings.Replace(mockPlugin, `key: "mock-task"`, `key: "`+pluginKey+`"`, 1), pluginruntime.Options{})
+		require.NoError(t, err)
+		for _, modelName := range []string{"h3-opt", "h3-nsfw-opt"} {
+			for _, configured := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s/%s/configured=%t", pluginKey, modelName, configured), func(t *testing.T) {
+					optimizer := &dto.TaskPromptOptimizer{Enabled: configured, Models: []string{modelName}, BaseURL: upstream.URL, APIKey: "test", Model: "test"}
+					info := &relaycommon.RelayInfo{OriginModelName: modelName, ChannelMeta: &relaycommon.ChannelMeta{ChannelBaseUrl: "https://example.com", ChannelSetting: dto.ChannelSettings{TaskPromptOptimizer: optimizer}}, TaskRelayInfo: &relaycommon.TaskRelayInfo{}}
+					adaptor := New(plugin)
+					adaptor.Init(info)
+					c, _ := gin.CreateTestContext(httptest.NewRecorder())
+					c.Request = httptest.NewRequest(http.MethodPost, "/v1/videos", nil)
+					c.Set("task_request", map[string]any{"model": modelName, "prompt": "original"})
 
-	for _, modelName := range []string{"h3-opt", "h3-nsfw-opt"} {
-		for _, configured := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s/configured=%t", modelName, configured), func(t *testing.T) {
-				optimizer := &dto.TaskPromptOptimizer{Enabled: configured, Models: []string{modelName}, BaseURL: upstream.URL, APIKey: "test", Model: "test"}
-				info := &relaycommon.RelayInfo{OriginModelName: modelName, ChannelMeta: &relaycommon.ChannelMeta{ChannelBaseUrl: "https://example.com", ChannelSetting: dto.ChannelSettings{TaskPromptOptimizer: optimizer}}, TaskRelayInfo: &relaycommon.TaskRelayInfo{}}
-				adaptor := New(plugin)
-				adaptor.Init(info)
-				c, _ := gin.CreateTestContext(httptest.NewRecorder())
-				c.Request = httptest.NewRequest(http.MethodPost, "/v1/videos", nil)
-				c.Set("task_request", map[string]any{"model": modelName, "prompt": "original"})
-
-				taskErr := adaptor.ValidateRequestAndSetAction(c, info)
-				require.NotNil(t, taskErr)
-				assert.Equal(t, "prompt_optimization_failed", taskErr.Code)
-				assert.True(t, taskErr.NoRetry)
-				assert.Nil(t, adaptor.submit)
-			})
+					taskErr := adaptor.ValidateRequestAndSetAction(c, info)
+					require.NotNil(t, taskErr)
+					assert.Equal(t, "prompt_optimization_failed", taskErr.Code)
+					assert.True(t, taskErr.NoRetry)
+					assert.Nil(t, adaptor.submit)
+				})
+			}
 		}
 	}
 }
