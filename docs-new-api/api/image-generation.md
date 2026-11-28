@@ -1,6 +1,6 @@
 # 图片生成与编辑 API
 
-本文介绍 Qwen-Image-2.1、GPT Image 2.5 Sunburst 和 Seedream V5 Pro N 的图片生成与编辑接口。调用前请通过[模型查询](./models)确认当前 API Key 可访问的模型。
+本文介绍 Qwen-Image-2.1、GPT Image 2.5 Sunburst、Seedream V5 Pro N 和 RunningHub 图像工作流的生成与编辑接口。调用前请通过[模型查询](./models)确认当前 API Key 可访问的模型。
 
 请求地址：`http://99.82.217.53:28494`。所有请求使用平台 API Key，通过 `Authorization: Bearer YOUR_API_KEY` 鉴权。
 
@@ -9,6 +9,7 @@
 | `Qwen-Image-2.1` | 1–4 | 10 | 像素尺寸或预设比例，PNG |
 | `gpt-image-2.5-sunburst` | 1–10 | 16 | 1K、2K、4K，PNG / JPEG / WebP |
 | `seedream-v5-pro-n` | 1 | 10 | 1K、2K，JPEG / PNG |
+| `qwen-image-2.1-runninghub` | 1–10 | 2 | 像素尺寸或 1K、2K、4K 预设，PNG / JPEG / WebP |
 
 ## 接口
 
@@ -141,6 +142,28 @@ curl 'http://99.82.217.53:28494/v1/images/edits' \
 ```
 
 将 `reference.png` 和 `mask.png` 替换为本地文件路径。cURL 会自动设置 multipart boundary，不要手动设置 `Content-Type`。蒙版仅适用于 GPT Image，尺寸须与第一张参考图一致。
+
+## RunningHub 图像工作流
+
+此模型使用 RunningHub 上的 Qwen Image 2.1，接受 GPT Image 风格的请求。调用时使用配置了该模型的网关地址和 API Key。
+
+```json
+{
+  "model": "qwen-image-2.1-runninghub",
+  "prompt": "浅灰色背景上的钴蓝色陶瓷杯",
+  "size": "1024x1024",
+  "quality": "high",
+  "n": 1,
+  "output_format": "png",
+  "response_format": "url"
+}
+```
+
+- 文生图发送到 `/v1/images/generations`。编辑发送到 `/v1/images/edits`，可在 JSON 中传入 `image` URL 或 URL 数组，也可使用 multipart 的 `image` 或 `image[]` 上传一到两张图片，每张最大 10 MiB。
+- `size` 的宽高须为 16 的倍数，每边为 256–3840，总像素不超过 8,294,400，长边最多是短边的 3 倍。省略或填 `auto` 时，按 `resolution` 与 `aspect_ratio` 选尺寸，默认为 1K、1:1。
+- `quality` 支持 `low`、`medium`、`high`、`xhigh`、`max` 和 `auto`，控制工作流的采样步数。
+- `output_format` 支持 `png`、`jpeg`、`webp`。JPEG 和 WebP 可用 `output_compression` 调整质量。默认返回 URL，指定 `response_format=b64_json` 可获取 Base64。
+- `background` 支持 `auto` 和 `opaque`。工作流不支持透明背景、蒙版和流式输出。
 
 ## 响应
 

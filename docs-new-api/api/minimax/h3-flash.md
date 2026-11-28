@@ -36,7 +36,7 @@ curl 'https://api.darl.cn/v1/videos' \
 | `model` | — | 必填，`minimax-h3-flash` |
 | `prompt` | — | 必填，非空字符串 |
 | `seconds` | `10` | 整数，4–15 秒；也接受数字字符串 |
-| `resolution` | `"480"` | 支持 `"480"`、`"768"` 或 `"480P"`、`"768P"`，短边分别为 480、768 像素 |
+| `resolution` | `"480"` | 接受 `"480"`、`"768"`、`"480P"`、`"768P"`，统一按 `480P` 档生成 |
 | `aspect_ratio` | `9:16` | 只支持 `16:9`、`9:16` |
 | `reference_images` | `[]` | 最多 9 个图片 URL，按顺序对应提示词中的 `<Picture N>` |
 | `reference_audio` | `[]` | 最多 3 个音频 URL |
@@ -53,7 +53,7 @@ curl 'https://api.darl.cn/v1/videos' \
 
 ## 提示词自动优化
 
-将 `model` 改为 `minimax-h3-flash-optimized`，即可使用 Flash 的提示词优化版。它与 `minimax-h3-flash` 共用工作流，提交前由渠道配置的提示词优化器改写 `prompt`。分辨率支持 `480` 或 `768`。
+将 `model` 改为 `minimax-h3-flash-optimized`，即可使用 Flash 的提示词优化版。它与 `minimax-h3-flash` 共用工作流，提交前由渠道配置的提示词优化器改写 `prompt`。分辨率按 `480P` 档生成。
 
 渠道需要同时支持 `minimax-h3-flash-optimized`，并将它加入已启用的提示词优化器的模型名单。优化器可复用 `minimax-h3-optimized` 的对话模型、密钥和系统提示词；仅更换请求模型名不会自动启用优化。
 
