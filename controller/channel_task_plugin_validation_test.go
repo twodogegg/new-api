@@ -12,6 +12,8 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	kitdto "github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/QuantumNous/new-api/setting/config"
+	"github.com/QuantumNous/new-api/setting/request_plugin_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -195,4 +197,54 @@ func mustMarshal(t *testing.T, value any) []byte {
 	encoded, err := common.Marshal(value)
 	require.NoError(t, err)
 	return encoded
+}
+
+func TestValidateChannelRequestPlugins(t *testing.T) {
+	plugin, err := jsplugin.DefaultRegistry.Register(`export const meta = {apiVersion: 1, key: "rp-channel", name: "Request only", version: "1.0.0", author: {name: "Test"}};
+export function ingress() { return {action: "continue"}; }`, jsplugin.Options{})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = jsplugin.DefaultRegistry.Unregister(plugin.Meta.Key) })
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{request_plugin_setting.InstancesOption: `[{"id":"rp_known","name":"Known","plugin":"rp-channel","config":{"apiKey":"sk-moderation"}}]`}))
+	t.Cleanup(func() {
+		require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{request_plugin_setting.InstancesOption: "[]"}))
+	})
+	baseURL := "https://example.com"
+
+	// A plugin that only processes requests is no channel type.
+	bound := `{"task_plugin_key":"rp-channel"}`
+	channel := &model.Channel{Type: constant.ChannelTypeTaskPlugin, BaseURL: &baseURL, Setting: &bound}
+	require.ErrorContains(t, validateChannel(channel, false), "only processes requests and cannot be a channel type")
+
+	for setting, message := range map[string]string{
+		`{"request_plugins":["rp_known"]}`:            "",
+		`{"request_plugins":["rp_unknown"]}`:          "Request plugin instance rp_unknown does not exist",
+		`{"request_plugins":["rp_known","rp_known"]}`: "Request plugin instance rp_known is bound more than once",
+	} {
+		channel = &model.Channel{Type: constant.ChannelTypeOpenAI, BaseURL: &baseURL, Setting: &setting}
+		if message == "" {
+			assert.NoError(t, validateChannel(channel, false), setting)
+			continue
+		}
+		assert.ErrorContains(t, validateChannel(channel, false), message, setting)
+	}
+
+	// The list channel editors bind from carries no instance config; only
+	// the root user, who sets the instances up, reads it.
+	for role, config := range map[int]any{common.RoleAdminUser: nil, common.RoleRootUser: map[string]any{"apiKey": "sk-moderation"}} {
+		recorder := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(recorder)
+		c.Request = httptest.NewRequest("GET", "/api/request_plugin/instances", nil)
+		c.Set("role", role)
+		GetRequestPluginInstances(c)
+		var response struct {
+			Data struct {
+				Instances []map[string]any `json:"instances"`
+			} `json:"data"`
+		}
+		require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &response))
+		require.Len(t, response.Data.Instances, 1)
+		assert.Equal(t, "rp_known", response.Data.Instances[0]["id"])
+		assert.Equal(t, config, response.Data.Instances[0]["config"], "role %d", role)
+	}
+	assert.JSONEq(t, `{"apiKey":"sk-moderation"}`, string(request_plugin_setting.GetInstances()[0].Config))
 }

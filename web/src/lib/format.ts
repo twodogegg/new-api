@@ -41,6 +41,7 @@ export function formatNumber(
 
 const BYTE_UNITS = ['B', 'KB', 'MB', 'GB', 'TB']
 
+/** A byte count in decimal units, for example 1.2 MB. */
 export function formatBytes(
   bytes: number,
   locales?: Intl.LocalesArgument

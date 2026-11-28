@@ -23,11 +23,12 @@ func SetRelayRouter(router *gin.Engine) {
 	filesRouter := router.Group("/v1/files")
 	filesRouter.Use(middleware.RouteTag("relay"))
 	filesRouter.Use(middleware.SystemPerformanceCheck())
-	filesRouter.Use(middleware.TokenAuth())
 	{
-		filesRouter.POST("", middleware.UploadRateLimit(), controller.CreateFile)
-		filesRouter.GET("/:file_id", middleware.DownloadRateLimit(), controller.GetFile)
-		filesRouter.GET("/:file_id/content", middleware.DownloadRateLimit(), controller.DownloadFile)
+		filesRouter.POST("", middleware.TokenAuth(), middleware.UploadRateLimit(), controller.CreateFile)
+		// A plugin native route may live under /v1/files (hailuo's retrieve);
+		// its own chain authenticates after the handoff.
+		filesRouter.GET("/:file_id", defaultPluginDispatcher.dispatch, middleware.TokenAuth(), middleware.DownloadRateLimit(), controller.GetFile)
+		filesRouter.GET("/:file_id/content", defaultPluginDispatcher.dispatch, middleware.TokenAuth(), middleware.DownloadRateLimit(), controller.DownloadFile)
 	}
 
 	noTokenFilesRouter := router.Group("/api/v3/files")
@@ -141,6 +142,14 @@ func SetRelayRouter(router *gin.Engine) {
 			controller.Relay(c, types.RelayFormatOpenAIAlphaSearch)
 		})
 
+		// DeepSeek Search and Fetch API routes
+		httpRouter.POST("/tools/search", func(c *gin.Context) {
+			controller.Relay(c, types.RelayFormatDeepSeekTools)
+		})
+		httpRouter.POST("/tools/fetch", func(c *gin.Context) {
+			controller.Relay(c, types.RelayFormatDeepSeekTools)
+		})
+
 		// image related routes. /images/generations and /images/edits are
 		// host protocol endpoints (openai_image) registered by
 		// SetTaskPluginProtocolRouter; unclaimed models fall back to Relay.
@@ -213,6 +222,14 @@ func SetRelayRouter(router *gin.Engine) {
 		if strings.HasSuffix(c.Request.URL.Path, ":countTokens") {
 			controller.RelayNotFound(c)
 			c.Abort()
+		}
+	})
+	// Veo's :predictLongRunning goes to the plugin route that declares it (the
+	// google plugin's POST /v1beta/models/:model) before this group's auth,
+	// rate limit and channel selection; without one it stays with the relay.
+	relayGeminiRouter.Use(func(c *gin.Context) {
+		if strings.HasSuffix(c.Request.URL.Path, ":predictLongRunning") {
+			defaultPluginDispatcher.dispatch(c)
 		}
 	})
 	relayGeminiRouter.Use(middleware.RouteTag("relay"))

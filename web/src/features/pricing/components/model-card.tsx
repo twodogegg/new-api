@@ -45,6 +45,7 @@ import {
   isUTF8BytesModel,
   isVideoPerSecondModel,
 } from '../lib/model-helpers'
+import { withBasePricing } from '../lib/plugin-pricing'
 import {
   formatPrice,
   formatRequestPrice,
@@ -72,10 +73,12 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
   const priceRate = props.priceRate ?? 1
   const usdExchangeRate = props.usdExchangeRate ?? 1
   const showRechargePrice = props.showRechargePrice ?? false
-  const isTokenBased = isTokenBasedModel(props.model)
-  const isImagePerSize = props.model.image_billing_mode === 'per_size'
-  const isVideoPerSecond = isVideoPerSecondModel(props.model)
-  const isUTF8Bytes = isUTF8BytesModel(props.model)
+  // Prices summarise the model-level price when ordinary requests pay it.
+  const model = useMemo(() => withBasePricing(props.model), [props.model])
+  const isTokenBased = isTokenBasedModel(model)
+  const isImagePerSize = model.image_billing_mode === 'per_size'
+  const isVideoPerSecond = isVideoPerSecondModel(model)
+  const isUTF8Bytes = isUTF8BytesModel(model)
   const tokenUnitLabel = tokenUnit === 'K' ? '1K' : '1M'
   const tags = parseTags(props.model.tags)
   const groups = props.model.enable_groups || []
@@ -83,8 +86,8 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
   const modelIconKey = props.model.icon || props.model.vendor_icon
   const modelIcon = modelIconKey ? getLobeIcon(modelIconKey, 28) : null
   const initial = props.model.model_name?.charAt(0).toUpperCase() || '?'
-  const isUnconfiguredTaskUsage = isUnconfiguredTaskUsageModel(props.model)
-  const billingTime = useBillingTime(props.model.billing_expr)
+  const isUnconfiguredTaskUsage = isUnconfiguredTaskUsageModel(model)
+  const billingTime = useBillingTime(model.billing_expr)
   const currency = useSystemConfigStore((state) => state.config.currency)
   const dynamicPriceOptions = useMemo(
     () => ({
@@ -94,12 +97,12 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
       priceRate,
       usdExchangeRate,
       groupRatioMultiplier: getDynamicDisplayGroupRatio(
-        props.model,
+        model,
         props.selectedGroup
       ),
     }),
     [
-      props.model,
+      model,
       props.selectedGroup,
       billingTime,
       tokenUnit,
@@ -112,16 +115,16 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
     () =>
       isVideoPerSecond
         ? null
-        : getDynamicPricingSummary(props.model, dynamicPriceOptions),
+        : getDynamicPricingSummary(model, dynamicPriceOptions),
     // Currency is read indirectly by the price formatter.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [props.model, dynamicPriceOptions, currency]
+    [model, dynamicPriceOptions, currency]
   )
   const cardExamplePrice = useMemo(
-    () => getCardExamplePrice(props.model, dynamicPriceOptions),
+    () => getCardExamplePrice(model, dynamicPriceOptions),
     // Currency is read indirectly by the price formatter.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [props.model, dynamicPriceOptions, currency]
+    [model, dynamicPriceOptions, currency]
   )
   let priceSummary: ReactNode
   if (isImagePerSize && props.model.image_per_size_prices) {
@@ -259,6 +262,7 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
             </span>
           )}
           {dynamicSummary.isTaskUsage &&
+            dynamicSummary.tierCount > 1 &&
             dynamicSummary.tier?.label &&
             !dynamicSummary.primaryEntries.some(
               (entry) => entry.formattedRange
@@ -288,7 +292,7 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
     const prices: { type: PriceType; label: string }[] = [
       { type: 'input', label: t('Input') },
       ...(!isUTF8Bytes ? [{ type: 'output' as const, label: t('Output') }] : []),
-      ...(props.model.cache_ratio != null && !isUTF8Bytes
+      ...(model.cache_ratio != null && !isUTF8Bytes
         ? [{ type: 'cache' as const, label: t('Cached') }]
         : []),
     ]
@@ -297,7 +301,7 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
         <span className='text-muted-foreground text-xs'>{price.label}</span>
         <span className='font-mono text-sm font-semibold tabular-nums'>
           {formatPrice(
-            props.model,
+            model,
             price.type,
             tokenUnit,
             showRechargePrice,
@@ -318,7 +322,7 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
       <div className='col-span-full flex min-w-0 flex-col gap-1'>
         <span className='font-mono text-sm font-semibold tabular-nums'>
           {formatRequestPrice(
-            props.model,
+            model,
             showRechargePrice,
             priceRate,
             usdExchangeRate,
