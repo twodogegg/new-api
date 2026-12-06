@@ -339,14 +339,15 @@ func SetApiRouter(router *gin.Engine) {
 		logRoute.GET("/export", middleware.AdminAuth(), controller.ExportAllLogs)
 		logRoute.GET("/self/export", middleware.UserAuth(), controller.ExportUserLogs)
 		logRoute.GET("/self/search", middleware.UserAuth(), middleware.SearchRateLimit(), controller.SearchUserLogs)
-		recordRoute := apiRouter.Group("/request-record", middleware.UserAuth(), middleware.DisableCache())
+		recordRoute := apiRouter.Group("/request-record", middleware.DisableCache())
+		recordRoute.GET("/storage", middleware.RootAuth(), controller.GetRequestRecordingStatus)
+		recordRoute.POST("/cleanup", middleware.RootAuth(), controller.ClearRequestRecords)
+		recordDetailsRoute := recordRoute.Group("", middleware.AdminAuth())
 		{
-			recordRoute.GET("/lookup", controller.LookupRequestRecord)
-			recordRoute.GET("/list", controller.GetRelatedRequestRecords)
-			recordRoute.GET("/storage", middleware.RootAuth(), controller.GetRequestRecordingStatus)
-			recordRoute.POST("/cleanup", middleware.RootAuth(), controller.ClearRequestRecords)
-			recordRoute.GET("/:id", controller.GetRequestRecordDetail)
-			recordRoute.GET("/:id/media/:blob", controller.GetRequestRecordMedia)
+			recordDetailsRoute.GET("/lookup", controller.LookupRequestRecord)
+			recordDetailsRoute.GET("/list", controller.GetRelatedRequestRecords)
+			recordDetailsRoute.GET("/:id", controller.GetRequestRecordDetail)
+			recordDetailsRoute.GET("/:id/media/:blob", controller.GetRequestRecordMedia)
 		}
 
 		systemTaskRoute := apiRouter.Group("/system-task")
@@ -403,7 +404,7 @@ func SetApiRouter(router *gin.Engine) {
 			taskRoute.GET("/self", middleware.UserAuth(), controller.GetUserTask)
 			taskRoute.GET("", middleware.AdminAuth(), controller.GetAllTask)
 			taskRoute.GET("/:task_id/artifacts", middleware.UserAuth(), controller.GetDashboardTaskArtifacts)
-			taskRoute.GET("/:task_id/records", middleware.UserAuth(), controller.GetTaskRequestRecords)
+			taskRoute.GET("/:task_id/records", middleware.DisableCache(), middleware.AdminAuth(), controller.GetTaskRequestRecords)
 		}
 
 		vendorRoute := apiRouter.Group("/vendors")

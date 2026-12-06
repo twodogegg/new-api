@@ -22,7 +22,14 @@ import {
   getCoreRowModel,
   useReactTable,
 } from '@tanstack/react-table'
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import {
+  act,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  within,
+} from '@testing-library/react'
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
 import { afterAll, afterEach, beforeEach, expect, test, vi } from 'vitest'
@@ -37,6 +44,7 @@ import {
 import type { UsageLog } from '../../data/schema'
 import type { LogOtherData } from '../../types'
 import { useCommonLogsColumns } from '../columns/common-logs-columns'
+import { useTaskLogsColumns } from '../columns/task-logs-columns'
 
 vi.mock('@lobehub/icons', () => ({}))
 vi.hoisted(() => {
@@ -131,6 +139,33 @@ function renderPreview(other: LogOtherData, isAdmin = true, type?: number) {
   )
   return screen.getByRole('button', { name: /./ })
 }
+
+test.each([false, true])(
+  'shows the request details column according to admin view access (%s)',
+  (isAdmin) => {
+    const { result } = renderHook(() => ({
+      common: useCommonLogsColumns(isAdmin, false),
+      task: useTaskLogsColumns(isAdmin, false),
+    }))
+
+    for (const columns of [result.current.common, result.current.task]) {
+      expect(columns.some((column) => column.id === 'request_record')).toBe(
+        isAdmin
+      )
+    }
+  }
+)
+
+test('opens ordinary log details without offering the recorded request body', async () => {
+  fireEvent.click(renderPreview({ model_price: 0.25 }, false))
+
+  const dialog = await screen.findByRole('dialog')
+  expect(within(dialog).getByText('req-1')).toBeVisible()
+  expect(within(dialog).getByText('Total Cost')).toBeVisible()
+  expect(
+    within(dialog).queryByRole('button', { name: 'Request details' })
+  ).not.toBeInTheDocument()
+})
 
 test('keeps log details open when the parent refreshes with unchanged data', async () => {
   const other = { model_price: 0.25 }

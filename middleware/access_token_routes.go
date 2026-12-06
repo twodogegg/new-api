@@ -255,6 +255,15 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"GET /api/data/flow":                        accessTokenScopeRule("log:read"),
 	"GET /api/data/flow/self":                   accessTokenScopeRule("usage:read"),
 
+	// Recorded request content requires a dashboard session.
+	"GET /api/request-record/lookup":          accessTokenSessionRule,
+	"GET /api/request-record/list":            accessTokenSessionRule,
+	"GET /api/request-record/storage":         accessTokenSessionRule,
+	"POST /api/request-record/cleanup":        accessTokenSessionRule,
+	"GET /api/request-record/:id":             accessTokenSessionRule,
+	"GET /api/request-record/:id/media/:blob": accessTokenSessionRule,
+	"GET /api/task/:task_id/records":          accessTokenSessionRule,
+
 	// router/api-router.go: /api/group, /api/prefill_group
 	"GET /api/group/":               accessTokenScopeRule("group:read"),
 	"GET /api/prefill_group/":       accessTokenScopeRule("group:read"),

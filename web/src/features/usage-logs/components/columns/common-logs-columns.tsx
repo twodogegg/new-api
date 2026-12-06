@@ -905,19 +905,21 @@ export function useCommonLogsColumns(
       }
     )
 
-    columns.push({
-      id: 'request_record',
-      header: t('Request details'),
-      size: 140,
-      cell: ({ row }) =>
-        isTimingLogType(row.original.type) ? (
-          <RequestRecordButton
-            requestId={row.original.request_id}
-            userId={row.original.user_id}
-            isAdmin={isAdmin}
-          />
-        ) : null,
-    })
+    if (isAdmin) {
+      columns.push({
+        id: 'request_record',
+        header: t('Request details'),
+        size: 140,
+        cell: ({ row }) =>
+          isTimingLogType(row.original.type) ? (
+            <RequestRecordButton
+              requestId={row.original.request_id}
+              userId={row.original.user_id}
+              isAdmin
+            />
+          ) : null,
+      })
+    }
     return columns
     // Log formatters read currency settings from the store.
     // eslint-disable-next-line react-hooks/exhaustive-deps

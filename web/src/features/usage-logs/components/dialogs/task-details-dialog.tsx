@@ -116,10 +116,9 @@ export function TaskDetailsDialog(props: TaskDetailsDialogProps) {
       bodyClassName='pr-2 sm:pr-4'
     >
       <div className='space-y-3'>
-        <RequestRecordButton
-          taskId={props.log.task_id}
-          isAdmin={props.isAdmin}
-        />
+        {props.isAdmin && (
+          <RequestRecordButton taskId={props.log.task_id} isAdmin />
+        )}
         <DetailSection label={t('Basic Information')}>
           <DetailRow label={t('Task ID')} value={props.log.task_id} mono />
           <DetailRow label={t('Platform')} value={props.log.platform} mono />

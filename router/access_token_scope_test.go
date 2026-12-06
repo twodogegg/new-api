@@ -1,6 +1,7 @@
 package router
 
 import (
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -10,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/middleware"
@@ -179,6 +181,70 @@ func TestDashboardPerfMetricsRequiresAdminReadAccess(t *testing.T) {
 			assert.Contains(t, recorder.Header().Get("Cache-Control"), "no-store")
 		})
 	}
+}
+
+func TestDashboardRequestRecordsRequireAdmin(t *testing.T) {
+	setupRelayRouterTestDB(t)
+	require.NoError(t, model.DB.AutoMigrate(
+		&model.Option{}, &model.UserSession{}, &model.UserAccessToken{}, &model.Log{}, &model.Task{},
+		&model.RequestRecord{}, &model.RequestRecordBlob{}, &model.RequestRecordBlobLink{},
+	))
+	engine := gin.New()
+	SetApiRouter(engine)
+
+	member := model.User{Username: "record-owner", AffCode: "member", Role: common.RoleCommonUser, Status: common.UserStatusEnabled, AuthVersion: 1}
+	admin := model.User{Username: "record-admin", AffCode: "admin", Role: common.RoleAdminUser, Status: common.UserStatusEnabled, AuthVersion: 1}
+	require.NoError(t, model.DB.Create(&member).Error)
+	require.NoError(t, model.DB.Create(&admin).Error)
+	memberSession, err := service.CreateLoginSession(member.Id, "password", "127.0.0.1", "test")
+	require.NoError(t, err)
+	adminSession, err := service.CreateLoginSession(admin.Id, "password", "127.0.0.1", "test")
+	require.NoError(t, err)
+
+	now := time.Now().Unix()
+	record := model.RequestRecord{UserID: member.Id, RequestID: "recorded-request", TaskID: "recorded-task", CreatedAt: now, ExpiresAt: now + 3600, BodyState: "not_captured"}
+	require.NoError(t, model.DB.Create(&record).Error)
+	require.NoError(t, model.DB.Create(&model.Task{UserId: member.Id, TaskID: record.TaskID}).Error)
+	require.NoError(t, model.LOG_DB.Create(&model.Log{UserId: member.Id, CreatedAt: now, Type: model.LogTypeConsume, ModelName: "test-model", PromptTokens: 9, Quota: 50, RequestId: record.RequestID}).Error)
+
+	get := func(path, token string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		response := httptest.NewRecorder()
+		engine.ServeHTTP(response, req)
+		return response
+	}
+	for _, path := range []string{
+		fmt.Sprintf("/api/request-record/lookup?user_id=%d&request_id=%s", member.Id, record.RequestID),
+		fmt.Sprintf("/api/request-record/%d", record.ID),
+		fmt.Sprintf("/api/request-record/%d/media/missing", record.ID),
+		"/api/request-record/list?task_id=" + record.TaskID,
+		"/api/task/" + record.TaskID + "/records",
+	} {
+		t.Run(path, func(t *testing.T) {
+			assert.Equal(t, http.StatusUnauthorized, get(path, "").Code)
+			response := get(path, memberSession.AccessToken)
+			assert.Equal(t, http.StatusForbidden, response.Code)
+			assert.Contains(t, response.Header().Get("Cache-Control"), "no-store")
+		})
+	}
+
+	lookup := get(fmt.Sprintf("/api/request-record/lookup?user_id=%d&request_id=%s", member.Id, record.RequestID), adminSession.AccessToken)
+	assert.Equal(t, http.StatusOK, lookup.Code)
+	assert.Contains(t, lookup.Body.String(), `"request_id":"recorded-request"`)
+	assert.Contains(t, lookup.Header().Get("Cache-Control"), "no-store")
+
+	logs := get(fmt.Sprintf("/api/log/self?start_timestamp=%d", now-60), memberSession.AccessToken)
+	assert.Equal(t, http.StatusOK, logs.Code)
+	assert.Contains(t, logs.Body.String(), `"model_name":"test-model"`)
+	assert.Contains(t, logs.Body.String(), `"prompt_tokens":9`)
+	assert.Contains(t, logs.Body.String(), `"quota":50`)
+
+	filteredLogs := get(fmt.Sprintf("/api/log/self?start_timestamp=%d&content_keyword=missing", now-60), memberSession.AccessToken)
+	assert.Equal(t, http.StatusOK, filteredLogs.Code)
+	assert.JSONEq(t, logs.Body.String(), filteredLogs.Body.String())
 }
 
 func TestAccessTokenCatalogCoversEveryPermission(t *testing.T) {

@@ -17,6 +17,9 @@ import (
 )
 
 func requestRecordFilterFromQuery(c *gin.Context, admin bool) *model.RequestRecordFilter {
+	if c.GetInt("role") < common.RoleAdminUser {
+		return nil
+	}
 	keyword := strings.TrimSpace(c.Query("content_keyword"))
 	kind, state := c.Query("request_kind"), c.Query("body_state")
 	conversation, run := c.Query("conversation_id"), c.Query("run_id")

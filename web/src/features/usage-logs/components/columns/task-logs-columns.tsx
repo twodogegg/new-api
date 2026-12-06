@@ -277,14 +277,16 @@ export function useTaskLogsColumns(
       }
     )
 
-    columns.push({
-      id: 'request_record',
-      header: t('Request details'),
-      size: 140,
-      cell: ({ row }) => (
-        <RequestRecordButton taskId={row.original.task_id} isAdmin={isAdmin} />
-      ),
-    })
+    if (isAdmin) {
+      columns.push({
+        id: 'request_record',
+        header: t('Request details'),
+        size: 140,
+        cell: ({ row }) => (
+          <RequestRecordButton taskId={row.original.task_id} isAdmin />
+        ),
+      })
+    }
     return columns
   }, [t, isAdmin, isRoot])
 }
